@@ -31,16 +31,7 @@ struct ResultStrip: View {
                 ScrollView {
                     LazyVStack(spacing: 8) {
                         ForEach(state.activeJobs) { job in
-                            ShimmerView(cornerRadius: 8)
-                                .frame(height: 96)
-                                .overlay(alignment: .bottomLeading) {
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(job.label).font(.system(size: 9, weight: .semibold))
-                                        Text(job.status).font(.system(size: 9))
-                                    }
-                                    .foregroundStyle(Theme.textPrimary)
-                                    .padding(5)
-                                }
+                            JobTile(job: job)
                         }
                         if state.isGenerating && state.activeJobs.isEmpty {
                             ShimmerView(cornerRadius: 8).frame(height: 96)
@@ -77,7 +68,7 @@ struct ResultStrip: View {
                     .padding(.bottom, 16)
                 }
                 .onChange(of: state.focusedURL) {
-                    if let id = history.items.first(where: { $0.fileURL == state.focusedURL })?.id {
+                    if let id = history.item(for: state.focusedURL)?.id {
                         withAnimation { proxy.scrollTo(id, anchor: .center) }
                     }
                 }
@@ -171,6 +162,95 @@ private struct StripThumb: View {
         .onDrag { fileDragProvider(item.fileURL) }
         .task(id: item.fileURL) {
             thumbnail = await ThumbnailLoader.load(item.fileURL, maxPixelSize: 240)
+        }
+    }
+}
+
+/// Hueco de un trabajo en la tira: en marcha (con ✕ para cancelarlo) o fallido
+/// (con el motivo, «Reintentar» y ✕ para descartarlo).
+private struct JobTile: View {
+    @EnvironmentObject private var state: AppState
+    let job: ActiveJob
+    @State private var showError = false
+
+    var body: some View {
+        Group {
+            if job.isFailed { failed } else { running }
+        }
+        .frame(height: 96)
+        .overlay(alignment: .topTrailing) {
+            Button { state.cancelJob(job.id) } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 18, height: 18)
+                    .background(Circle().fill(Color.black.opacity(0.6)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .padding(4)
+            .help(job.isFailed ? "Descartar" : "Cancelar este trabajo. BFL puede cobrarlo igualmente si ya había empezado.")
+            .accessibilityLabel(job.isFailed ? "Descartar" : "Cancelar este trabajo")
+        }
+    }
+
+    private var running: some View {
+        ShimmerView(cornerRadius: 8)
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(ToolNames.display(job.label)).font(.system(size: 10, weight: .semibold)).lineLimit(1)
+                    Text(job.status).font(.system(size: 10)).lineLimit(1)
+                }
+                .foregroundStyle(Theme.textPrimary)
+                .padding(5)
+            }
+    }
+
+    private var failed: some View {
+        Button { showError = true } label: {
+            VStack(spacing: 4) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.danger)
+                Text(ToolNames.display(job.label))
+                    .font(.system(size: 10, weight: .semibold))
+                    .lineLimit(1)
+                Text("Ha fallado · ver")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            .foregroundStyle(Theme.textPrimary)
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Theme.danger.opacity(0.08)))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.danger.opacity(0.6)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(job.error ?? "")
+        .popover(isPresented: $showError, arrowEdge: .leading) {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionLabel("No se ha podido completar")
+                Text(job.error ?? "")
+                    .font(.system(size: 12))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                HStack {
+                    if state.canRetryJob(job.id) {
+                        Button("Reintentar") {
+                            showError = false
+                            state.retryJob(job.id)
+                        }
+                        .keyboardShortcut(.defaultAction)
+                    }
+                    Button("Descartar") {
+                        showError = false
+                        state.dismissJob(job.id)
+                    }
+                }
+            }
+            .padding(16)
+            .frame(width: 320)
         }
     }
 }

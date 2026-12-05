@@ -17,7 +17,7 @@ struct VideoBar: View {
 
     private var focusedIsVideo: Bool { VideoModel.isVideo(state.focusedURL) }
     private var focusedIsImage: Bool { state.focusedURL != nil && !focusedIsVideo }
-    private var focusedRecord: StoredResult? { history.items.first { $0.fileURL == state.focusedURL } }
+    private var focusedRecord: StoredResult? { history.item(for: state.focusedURL) }
 
     var body: some View {
         ToolBarContainer {

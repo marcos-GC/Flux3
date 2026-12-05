@@ -151,7 +151,10 @@ struct RegionInspector: View {
                 Text("\(region.copies.count + 1) cajas")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.textSecondary)
-                Button("Quitar copias") { model.update(region.id) { $0.copies = [] } }
+                Button("Quitar copias") {
+                    model.registerUndo()
+                    model.update(region.id) { $0.copies = [] }
+                }
                     .buttonStyle(.plain)
                     .font(.system(size: 11, weight: .medium))
             }
@@ -180,7 +183,10 @@ struct RegionInspector: View {
                         .truncationMode(.middle)
                 }
                 Spacer()
-                Button("Quitar") { model.update(region.id) { $0.reference = nil } }
+                Button("Quitar") {
+                    model.registerUndo()
+                    model.update(region.id) { $0.reference = nil }
+                }
                     .buttonStyle(.plain)
                     .font(.system(size: 11, weight: .medium))
             }

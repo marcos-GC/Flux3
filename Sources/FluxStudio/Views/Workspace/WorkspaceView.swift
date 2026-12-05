@@ -85,9 +85,10 @@ struct WorkspaceView: View {
         }
         .confirmationDialog("¿Empezar de nuevo?", isPresented: $confirmReset) {
             Button("Empezar de nuevo", role: .destructive) {
-                let original = preciseEdit.versions.first?.fileURL
-                preciseEdit.reset()
-                if let original { state.focusedURL = original; preciseEdit.load(original) }
+                if let original = preciseEdit.startOver() {
+                    state.focusedURL = original
+                    preciseEdit.sync(with: original)
+                }
             }
         } message: {
             Text("Se quitan las regiones y se vuelve a la imagen original. Los resultados siguen en la tira y en el Historial.")
@@ -384,7 +385,7 @@ private struct ImageCaption: View {
 
     var body: some View {
         if let url = state.focusedURL {
-            let record = history.items.first { $0.fileURL == url }?.record
+            let record = history.record(for: url)
             VStack(spacing: 1) {
                 Text(record?.prompt ?? url.lastPathComponent)
                     .font(.system(size: 12))
@@ -415,7 +416,7 @@ private struct StudioToolbar: View {
     var body: some View {
         HStack(spacing: 0) {
             if let url = state.focusedURL {
-                let record = history.items.first { $0.fileURL == url }?.record
+                let record = history.record(for: url)
                 let isVideo = VideoModel.isVideo(url)
                 if state.compareURL != nil {
                     ToolIconButton(icon: "arrow.left.arrow.right", help: "Intercambiar: cambiar de lado las dos imágenes") {

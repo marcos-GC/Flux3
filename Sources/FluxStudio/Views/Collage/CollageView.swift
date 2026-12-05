@@ -733,8 +733,11 @@ private struct CollageToolbar: View {
         viewer.cancelCrop()
         do {
             let flattened = try model.saveFlattened()
-            if let url = state.saveCrop(of: flattened, rect: rect, label: "Recorte del collage") {
-                state.readyNotice = ReadyNotice(url: url, label: "Recorte del collage")
+            let state = state
+            state.saveCrop(of: flattened, rect: rect, label: "Recorte del collage") { url in
+                if state.focusedURL != url {
+                    state.readyNotice = ReadyNotice(url: url, label: "Recorte del collage")
+                }
             }
         } catch {
             state.alert = AppAlert(title: "No se ha podido recortar", message: error.localizedDescription)

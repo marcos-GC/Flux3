@@ -5,7 +5,13 @@ import Foundation
 /// Lista de resultados guardados en la carpeta de salida.
 @MainActor
 final class HistoryStore: ObservableObject {
-    @Published private(set) var items: [StoredResult] = []
+    @Published private(set) var items: [StoredResult] = [] {
+        didSet { rebuildIndex() }
+    }
+    /// Índice por archivo: evita recorrer toda la lista por cada miniatura visible.
+    private var byURL: [URL: StoredResult] = [:]
+    /// Todo lo guardado agrupado por día, lo más reciente primero (se calcula al cambiar la lista).
+    private(set) var itemsByDay: [DayGroup] = []
     @Published private(set) var isLoading = false
     /// Lo que se ha generado o abierto desde el Historial en esta sesión (la tira del Estudio).
     @Published private(set) var sessionURLs: Set<URL> = []
@@ -37,7 +43,7 @@ final class HistoryStore: ObservableObject {
 
     /// Añade a la tira de esta sesión un resultado guardado (p. ej. abierto desde el Historial).
     func includeInSession(_ url: URL) {
-        guard !sessionURLs.contains(url), items.contains(where: { $0.fileURL == url }) else { return }
+        guard !sessionURLs.contains(url), contains(url) else { return }
         sessionURLs.insert(url)
     }
 
@@ -47,7 +53,7 @@ final class HistoryStore: ObservableObject {
     }
 
     func isFavorite(_ url: URL) -> Bool {
-        items.first { $0.fileURL == url }?.record.isFavorite ?? false
+        byURL[url]?.record.isFavorite ?? false
     }
 
     /// Marca o desmarca el corazón y lo guarda en el .json del resultado.
@@ -69,7 +75,8 @@ final class HistoryStore: ObservableObject {
         var id: Date { day }
     }
 
-    var itemsByDay: [DayGroup] {
+    private func rebuildIndex() {
+        byURL = Dictionary(items.map { ($0.fileURL, $0) }, uniquingKeysWith: { first, _ in first })
         let calendar = Calendar.current
         var groups: [DayGroup] = []
         for item in items {
@@ -80,13 +87,26 @@ final class HistoryStore: ObservableObject {
                 groups.append(DayGroup(day: day, items: [item]))
             }
         }
-        return groups
+        itemsByDay = groups
     }
 
-    /// Mueve el archivo y su .json a la Papelera.
+    /// Resultado guardado de un archivo (nil si se abrió desde el Mac y no es de la app).
+    func item(for url: URL?) -> StoredResult? {
+        guard let url else { return nil }
+        return byURL[url]
+    }
+
+    func record(for url: URL?) -> GenerationRecord? {
+        item(for: url)?.record
+    }
+
+    func contains(_ url: URL) -> Bool { byURL[url] != nil }
+
+    /// Mueve el archivo y su .json a la Papelera (se pueden recuperar desde la Papelera de macOS).
     func moveToTrash(_ result: StoredResult) {
         NSWorkspace.shared.recycle([result.fileURL, result.metadataURL]) { _, _ in }
         items.removeAll { $0.id == result.id }
+        sessionURLs.remove(result.fileURL)
     }
 
     /// Nombres de modelo presentes, para el filtro.

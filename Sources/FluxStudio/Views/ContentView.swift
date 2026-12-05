@@ -13,9 +13,11 @@ struct ContentView: View {
         HStack(spacing: 0) {
             SidebarView()
             Rectangle().fill(Theme.border).frame(width: 1)
-            ZStack {
+            ZStack(alignment: .topLeading) {
                 Theme.background
                 mainView
+                // Errores y avisos: no bloquean, se cierran con ✕ y permiten reintentar.
+                BannerStack()
             }
         }
         .background(Theme.background)
@@ -75,17 +77,6 @@ struct ContentView: View {
         .onDisappear {
             if let clipboardMonitor { NSEvent.removeMonitor(clipboardMonitor) }
             clipboardMonitor = nil
-        }
-        .alert(item: $state.alert) { alert in
-            if alert.opensSettings {
-                return Alert(
-                    title: Text(alert.title),
-                    message: Text(alert.message),
-                    primaryButton: .default(Text("Abrir Ajustes")) { state.mode = .settings },
-                    secondaryButton: .cancel(Text("Cerrar"))
-                )
-            }
-            return Alert(title: Text(alert.title), message: Text(alert.message), dismissButton: .default(Text("OK")))
         }
     }
 

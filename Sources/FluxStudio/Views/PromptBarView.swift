@@ -12,7 +12,22 @@ struct PromptBarView: View {
             if !state.references.isEmpty {
                 ReferenceTray()
             }
-            TextField("Describe la imagen que quieres generar…", text: $state.prompt, axis: .vertical)
+            if state.focusedImageForGenerate != nil {
+                // Con una imagen seleccionada: qué hacer con ella al generar (se recuerda; no se pregunta).
+                HStack(spacing: 8) {
+                    Image(systemName: "photo")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.textSecondary)
+                    Text("Con la imagen seleccionada:")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.textSecondary)
+                    SegmentedPills(options: FocusedImageUse.allCases, selection: $state.focusedUse,
+                                   label: { $0.title }, help: { $0.help })
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 6)
+            }
+            TextField(placeholder, text: $state.prompt, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.textPrimary)
@@ -111,13 +126,14 @@ struct PromptBarView: View {
         .surfaceStyle(cornerRadius: Theme.cornerPromptBar)
         .padding(.horizontal, 28)
         .onAppear { focused = true }
-        .confirmationDialog("¿Qué hago con la imagen seleccionada?", isPresented: $state.askFocusedUse) {
-            Button("Editar esta imagen") { state.generateImage(using: .edit) }
-            Button("Usarla como referencia") { state.generateImage(using: .reference) }
-            Button("Crear una imagen nueva") { state.generateImage(using: .ignore) }
-            Button("Cancelar", role: .cancel) {}
-        } message: {
-            Text("Editar: el prompt describe el cambio que quieres en ella. Referencia: se suma a las referencias para inspirar una imagen nueva. Nueva: se ignora y solo cuenta el prompt.")
+    }
+
+    private var placeholder: String {
+        guard state.focusedImageForGenerate != nil else { return "Describe la imagen que quieres generar…" }
+        switch state.focusedUse {
+        case .ignore: return "Describe la imagen que quieres generar…"
+        case .edit: return "Describe el cambio que quieres en la imagen seleccionada…"
+        case .reference: return "Describe la imagen nueva (la seleccionada se usa como referencia)…"
         }
     }
 }

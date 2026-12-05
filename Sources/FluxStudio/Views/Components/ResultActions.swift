@@ -26,7 +26,7 @@ struct ResultActions: View {
                 Button("Comparar con la imagen en grande") { state.compare(with: fileURL) }
             }
         }
-        if history.items.contains(where: { $0.fileURL == fileURL }) {
+        if history.contains(fileURL) {
             Button(history.isFavorite(fileURL) ? "Quitar de favoritas" : "Marcar como favorita") {
                 history.toggleFavorite(fileURL)
             }

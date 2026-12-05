@@ -134,6 +134,7 @@ struct EditCanvas: View {
                 return (target ? region?.target : region?.rect) ?? .zero
             },
             set: { newValue in
+                model.registerUndo()
                 model.update(id) { region in
                     if target { region.target = newValue } else { region.rect = newValue }
                 }
@@ -149,6 +150,7 @@ struct EditCanvas: View {
                 return region.copies[copy]
             },
             set: { newValue in
+                model.registerUndo()
                 model.update(id) { region in
                     if region.copies.indices.contains(copy) { region.copies[copy] = newValue }
                 }
@@ -230,6 +232,11 @@ struct EditCanvas: View {
                 return true
             }
             return false
+        case .keyDown where !editingText && event.charactersIgnoringModifiers?.lowercased() == "z"
+            && event.modifierFlags.contains(.command):
+            // ⌘Z / ⇧⌘Z: deshacer y rehacer cambios en las regiones (escribiendo, deshace el texto).
+            if event.modifierFlags.contains(.shift) { model.redo() } else { model.undo() }
+            return true
         case .keyDown where (event.keyCode == 51 || event.keyCode == 117) && !editingText:
             // Borrar la región seleccionada con ⌫ / Supr.
             if let id = model.selectedRegionID { model.removeRegion(id); return true }

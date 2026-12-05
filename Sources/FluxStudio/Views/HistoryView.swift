@@ -271,7 +271,8 @@ private struct HistoryDetailView: View {
             .keyboardShortcut(.cancelAction)
             .padding(12)
         }
-        .task { image = NSImage(contentsOf: item.fileURL) }
+        // Se decodifica en segundo plano (y de un vídeo se muestra un fotograma).
+        .task { image = await ThumbnailLoader.load(item.fileURL, maxPixelSize: 3000) }
         .preferredColorScheme(.light)
     }
 

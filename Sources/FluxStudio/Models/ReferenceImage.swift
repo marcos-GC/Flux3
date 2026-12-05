@@ -28,7 +28,18 @@ struct ReferenceImage: Identifiable {
 
 /// Miniaturas en segundo plano, con caché.
 enum ThumbnailLoader {
-    private static let cache = NSCache<NSString, NSImage>()
+    /// Caché en memoria con tope (~400 MB de píxeles): las imágenes grandes se sueltan solas.
+    private static let cache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.totalCostLimit = 400 * 1024 * 1024
+        return cache
+    }()
+
+    private static func store(_ image: NSImage, key: NSString) {
+        let rep = image.representations.first
+        let cost = (rep?.pixelsWide ?? Int(image.size.width)) * (rep?.pixelsHigh ?? Int(image.size.height)) * 4
+        cache.setObject(image, forKey: key, cost: max(cost, 1))
+    }
 
     static func load(_ url: URL, maxPixelSize: Int = 512) async -> NSImage? {
         let key = "\(url.path)#\(maxPixelSize)" as NSString
@@ -40,14 +51,14 @@ enum ThumbnailLoader {
             generator.maximumSize = CGSize(width: maxPixelSize, height: maxPixelSize)
             guard let frame = try? await generator.image(at: CMTime(seconds: 0.5, preferredTimescale: 600)) else { return nil }
             let image = NSImage(cgImage: frame.image, size: NSSize(width: frame.image.width, height: frame.image.height))
-            cache.setObject(image, forKey: key)
+            store(image, key: key)
             return image
         }
         let image = await Task.detached(priority: .utility) { () -> NSImage? in
             guard let cg = ImageEncoder.thumbnail(fileURL: url, maxPixelSize: maxPixelSize) else { return nil }
             return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
         }.value
-        if let image { cache.setObject(image, forKey: key) }
+        if let image { store(image, key: key) }
         return image
     }
 }

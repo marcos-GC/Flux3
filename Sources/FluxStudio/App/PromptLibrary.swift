@@ -90,7 +90,7 @@ struct RecipeDraft: Identifiable {
 extension AppState {
     /// Prompt y parámetros de un resultado guardado.
     func recipe(for url: URL) -> PromptRecipe? {
-        guard let record = history.items.first(where: { $0.fileURL == url })?.record else { return nil }
+        guard let record = history.record(for: url) else { return nil }
         let text = record.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
         return PromptRecipe(title: PromptRecipe.defaultTitle(for: text), prompt: text,
