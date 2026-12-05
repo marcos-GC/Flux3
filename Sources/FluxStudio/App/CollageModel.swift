@@ -162,6 +162,8 @@ struct SplitCandidate: Identifiable, @unchecked Sendable {
     let overlay: NSImage
     let isManual: Bool
     var isSelected: Bool
+    /// Cómo se llamará su capa (lo que se escribió al buscarlo por texto); nil = «Objeto N».
+    var label: String?
 }
 
 /// Estado de «Separar en capas» mientras se eligen los objetos.
@@ -169,8 +171,10 @@ struct SplitSession {
     let id = UUID()
     var candidates: [SplitCandidate] = []
     var isDetecting = true
-    /// false = elegir objetos detectados con un clic; true = pintar uno a mano.
-    var paints = false
+    /// Elegir objetos detectados con un clic, pintar uno a mano o describirlos con texto (fal.ai).
+    enum Mode: Hashable { case pick, paint, text }
+    var mode: Mode = .pick
+    var paints: Bool { mode == .paint }
 
     var selectedCount: Int { candidates.filter(\.isSelected).count }
     var detectedCount: Int { candidates.filter { !$0.isManual }.count }
@@ -202,6 +206,12 @@ final class CollageModel: ObservableObject {
     let splitMask: MaskToolModel
     /// Se está pidiendo a Borrar la base sin los objetos separados.
     @Published private(set) var cleaningBase = false
+    /// Motor de la selección por texto (fal.ai) y lo que se ha escrito.
+    @Published var splitEngine: SeparationEngine = .sam3
+    @Published var splitPrompt = ""
+    /// Qué está haciendo la petición a fal.ai; nil = ninguna en marcha.
+    @Published private(set) var splitStatus: String?
+    private var splitTask: Task<Void, Never>?
     /// Limpieza de la base que ha fallado o se ha cancelado (para reintentarla).
     @Published private(set) var pendingClean: PendingClean?
 
@@ -744,11 +754,12 @@ extension CollageModel {
             split?.candidates.insert(contentsOf: found, at: 0)
             split?.isDetecting = false
             // Sin nada detectado (pasa con muebles dentro de una estancia), directamente a pintar.
-            if found.isEmpty { split?.paints = true }
+            if found.isEmpty, split?.mode == .pick { split?.mode = .paint }
         }
     }
 
     func cancelSplit() {
+        cancelTextSplit()
         split = nil
         splitMask.clearMask()
     }
@@ -787,7 +798,8 @@ extension CollageModel {
     }
 
     /// Prepara un objeto para elegirlo: copia reducida (para el clic) y la máscara teñida (para verlo).
-    nonisolated static func makeCandidate(mask: CGImage, isManual: Bool, isSelected: Bool) -> SplitCandidate? {
+    nonisolated static func makeCandidate(mask: CGImage, isManual: Bool, isSelected: Bool,
+                                          label: String? = nil) -> SplitCandidate? {
         let size = GrayMask.fittedSize(width: mask.width, height: mask.height, maxSide: 768)
         guard let small = GrayMask(mask, width: size.width, height: size.height) else { return nil }
         let area = small.area
@@ -803,7 +815,7 @@ extension CollageModel {
         ctx.fill(rect)
         guard let tinted = ctx.makeImage() else { return nil }
         return SplitCandidate(mask: mask, small: small, area: area, overlay: NSImage(cgImage: tinted, size: .zero),
-                              isManual: isManual, isSelected: isSelected)
+                              isManual: isManual, isSelected: isSelected, label: label)
     }
 
     /// Cada objeto elegido pasa a ser una capa en su mismo sitio (recorte de la base + su máscara como
@@ -811,7 +823,7 @@ extension CollageModel {
     /// sin ellos. Todo es un solo paso de deshacer.
     func confirmSplit(state: AppState) {
         addPaintedObject()
-        guard let base, let session = split else { return }
+        guard let base, let session = split, splitStatus == nil else { return }
         let chosen = session.candidates.filter(\.isSelected)
         guard !chosen.isEmpty else { return }
         let width = base.cgImage.width, height = base.cgImage.height
@@ -829,7 +841,8 @@ extension CollageModel {
             newLayers.append(CollageLayer(
                 sourceURL: base.url, original: piece, mask: Self.adjustMask(raw, edge: 0, feather: 1),
                 quad: CollageQuad(rect: rect), isCutOut: true, autoMask: raw, maskEdge: 0, maskFeather: 1,
-                title: "Objeto \(number)", isFromBase: true
+                title: candidate.label.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? "Objeto \(number)",
+                isFromBase: true
             ))
             masks.append(candidate.mask)
         }
@@ -962,6 +975,218 @@ extension CollageModel {
             title: "La base no se ha limpiado",
             message: "Las capas ya están creadas y se conservan, pero \(reason): la base sigue como estaba, con los objetos todavía dentro. Puedes reintentarlo con «Limpiar la base» en el panel de capas, o deshacer la separación con ⌘Z."
         )
+    }
+}
+
+// MARK: - Separar por texto (fal.ai)
+
+extension CollageModel {
+    /// Objetos escritos en el campo de texto (SAM 3 hace una petición por cada uno).
+    var splitPrompts: [String] { LayerSeparation.splitPrompts(splitPrompt) }
+
+    /// Coste aproximado de la petición a fal.ai con el motor y el texto actuales.
+    var splitCost: LayerSeparation.Cost? {
+        guard let base else { return nil }
+        // Se envía con el lado largo ≤ 2560 px.
+        let scale = min(1, Double(ImageEncoder.defaultMaxDimension) / Double(max(base.cgImage.width, base.cgImage.height, 1)))
+        let pixels = Int(Double(base.cgImage.width * base.cgImage.height) * scale * scale)
+        return LayerSeparation.estimatedCost(engine: splitEngine, objectCount: splitPrompts.count, basePixels: pixels)
+    }
+
+    var canRunTextSplit: Bool {
+        guard split != nil, splitStatus == nil, settings.hasFalKey else { return false }
+        return splitEngine.regenerates || !splitPrompts.isEmpty
+    }
+
+    func cancelTextSplit() {
+        splitTask?.cancel()
+        splitTask = nil
+        splitStatus = nil
+    }
+
+    /// Selección por texto. Con SAM 3, cada objeto escrito se busca por separado y sus máscaras
+    /// entran como objetos ya elegidos (después se separa igual que al marcarlos a mano). Con
+    /// Seedream Layerize, el modelo devuelve la base reconstruida y las capas, y se aplican tal cual.
+    func runTextSplit(state: AppState) {
+        guard let base, let session = split, canRunTextSplit else { return }
+        let client: FalClient
+        do {
+            client = try settings.makeFalClient()
+        } catch {
+            state.alert = AppAlert(title: "Falta la API key de fal.ai", message: error.localizedDescription, opensSettings: true)
+            return
+        }
+        let engine = splitEngine
+        let prompts = splitPrompts
+        let text = splitPrompt
+        let image = base.cgImage
+        let width = image.width, height = image.height
+        let sessionID = session.id
+        splitStatus = "Preparando imagen"
+        splitTask = Task {
+            do {
+                let uri = try await Task.detached(priority: .userInitiated) { try Self.falImageURI(image) }.value
+                if engine == .sam3 {
+                    var found: [SplitCandidate] = []
+                    for (i, prompt) in prompts.enumerated() {
+                        try Task.checkCancellation()
+                        splitStatus = prompts.count > 1
+                            ? "Buscando «\(prompt)» (\(i + 1) de \(prompts.count))" : "Buscando «\(prompt)»"
+                        let response = try await client.run(.sam3Image, body: Sam3Request(imageURL: uri, prompt: prompt),
+                                                            as: Sam3Response.self)
+                        for mask in response.masks {
+                            guard let url = URL(string: mask.url) else { continue }
+                            let data = try await client.download(url)
+                            let candidate = await Task.detached(priority: .userInitiated) {
+                                Self.candidate(fromMaskData: data, width: width, height: height, label: prompt)
+                            }.value
+                            if let candidate { found.append(candidate) }
+                        }
+                    }
+                    try Task.checkCancellation()
+                    guard split?.id == sessionID else { return }
+                    splitStatus = nil
+                    split?.candidates.append(contentsOf: found)
+                    if found.isEmpty {
+                        state.alert = AppAlert(
+                            title: "SAM 3 no ha encontrado nada",
+                            message: "No hay ningún objeto que encaje con «\(text.trimmingCharacters(in: .whitespacesAndNewlines))». Prueba con un nombre corto y concreto, mejor en inglés («lamp», «wooden table»), o márcalo a mano con «Pintar»."
+                        )
+                    }
+                } else {
+                    splitStatus = "\(engine.displayName): enviando"
+                    let response = try await client.run(
+                        engine.endpoint, body: LayerizeRequest(imageURL: uri, prompt: text, engine: engine),
+                        as: LayerizeResponse.self
+                    ) { status in
+                        await MainActor.run { if self.split?.id == sessionID { self.splitStatus = "\(engine.displayName): \(status.label.lowercased())" } }
+                    }
+                    guard let baseLayer = response.base, let baseURL = URL(string: baseLayer.image.url) else {
+                        throw FalError.noResult
+                    }
+                    splitStatus = "Descargando capas"
+                    let baseData = try await client.download(baseURL)
+                    var pieces: [LayerizePiece] = []
+                    for layer in response.objects {
+                        guard let url = URL(string: layer.image.url) else { continue }
+                        pieces.append(LayerizePiece(layer: layer, data: try await client.download(url)))
+                    }
+                    let downloaded = pieces
+                    let built = await Task.detached(priority: .userInitiated) {
+                        Self.buildLayerize(baseData: baseData, pieces: downloaded, canvasWidth: width, canvasHeight: height)
+                    }.value
+                    try Task.checkCancellation()
+                    guard split?.id == sessionID else { return }
+                    splitStatus = nil
+                    guard let built, !built.layers.isEmpty else { throw FalError.noResult }
+                    applyLayerize(built, engine: engine, state: state)
+                }
+            } catch is CancellationError {
+                if split?.id == sessionID { splitStatus = nil }
+            } catch {
+                if split?.id == sessionID { splitStatus = nil }
+                var needsKey = false
+                if let falError = error as? FalError, case .http(let status, _) = falError {
+                    needsKey = status == 401 || status == 403
+                }
+                state.alert = AppAlert(title: "No se ha podido separar con \(engine.displayName)",
+                                       message: error.localizedDescription, opensSettings: needsKey)
+            }
+        }
+    }
+
+    /// La base como `data:` URI (lado largo ≤ 2560 px; JPEG, o PNG si tiene transparencia).
+    nonisolated static func falImageURI(_ image: CGImage) throws -> String {
+        guard let png = MaskFill.encode(image, format: .png)?.data else { throw ImageEncoder.EncodeError.encodeFailed }
+        let encoded = try ImageEncoder.encode(data: png)
+        return LayerSeparation.dataURI(base64: encoded.base64, isPNG: encoded.isPNG)
+    }
+
+    nonisolated private static func decodeImage(_ data: Data) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
+
+    /// Una máscara de SAM 3 como objeto elegible, llevada al tamaño de la base.
+    nonisolated static func candidate(fromMaskData data: Data, width: Int, height: Int, label: String) -> SplitCandidate? {
+        guard let image = decodeImage(data),
+              let gray = GrayMask.fromModelOutput(image, width: width, height: height),
+              let mask = gray.cgImage(),
+              let candidate = makeCandidate(mask: mask, isManual: false, isSelected: true, label: label) else { return nil }
+        // Una «máscara» que lo cubre todo no es un objeto (p. ej. si no ha encontrado nada).
+        let total = candidate.small.width * candidate.small.height
+        return candidate.area > total * 97 / 100 ? nil : candidate
+    }
+
+    struct LayerizePiece: @unchecked Sendable {
+        let layer: LayerizeResponse.Layer
+        let data: Data
+    }
+
+    struct LayerizeBuilt: @unchecked Sendable {
+        let base: CGImage
+        let layers: [(image: CGImage, rect: CGRect, name: String?)]
+    }
+
+    /// Convierte la respuesta de Layerize en la base (al tamaño de nuestro lienzo) y las capas con
+    /// su rectángulo en el lienzo.
+    nonisolated static func buildLayerize(baseData: Data, pieces: [LayerizePiece], canvasWidth: Int, canvasHeight: Int) -> LayerizeBuilt? {
+        guard let returned = decodeImage(baseData) else { return nil }
+        let baseSize = CGSize(width: returned.width, height: returned.height)
+        let canvas = CGSize(width: canvasWidth, height: canvasHeight)
+        var base = returned
+        if returned.width != canvasWidth || returned.height != canvasHeight {
+            // La base devuelta puede venir a otra resolución: se lleva a la del lienzo para que
+            // las capas que ya hubiera sigan en su sitio.
+            guard let ctx = CGContext(data: nil, width: canvasWidth, height: canvasHeight, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            ctx.interpolationQuality = .high
+            ctx.draw(returned, in: CGRect(origin: .zero, size: canvas))
+            guard let scaled = ctx.makeImage() else { return nil }
+            base = scaled
+        }
+        var layers: [(image: CGImage, rect: CGRect, name: String?)] = []
+        for piece in pieces {
+            guard let image = decodeImage(piece.data) else { continue }
+            let layerSize = CGSize(width: image.width, height: image.height)
+            let full = CGRect(origin: .zero, size: canvas)
+            var rect: CGRect
+            if let box = piece.layer.boundingBox,
+               let boxRect = LayerSeparation.canvasRect(box: box, baseSize: baseSize, canvas: canvas) {
+                rect = LayerSeparation.isFullCanvas(layerSize: layerSize, baseSize: baseSize, rect: boxRect, canvas: canvas)
+                    ? full : boxRect
+            } else if abs(layerSize.width - baseSize.width) <= 2, abs(layerSize.height - baseSize.height) <= 2 {
+                rect = full
+            } else {
+                continue
+            }
+            rect = rect.standardized
+            guard rect.width >= 1, rect.height >= 1 else { continue }
+            layers.append((image, rect, piece.layer.name))
+        }
+        return LayerizeBuilt(base: base, layers: layers)
+    }
+
+    /// Aplica el resultado de Layerize: la base pasa a ser la que devuelve el modelo (no hace falta
+    /// Borrar) y cada capa entra en su sitio. Un solo paso de deshacer.
+    private func applyLayerize(_ built: LayerizeBuilt, engine: SeparationEngine, state: AppState) {
+        guard let base else { return }
+        split = nil
+        splitMask.clearMask()
+        pushUndo()
+        if pendingClean?.baseName == base.fileName { pendingClean = nil }
+        self.base = CollageBase(url: base.url, cgImage: built.base)
+        var number = 0
+        for item in built.layers {
+            number += 1
+            let name = item.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let layer = CollageLayer(sourceURL: base.url, original: item.image, quad: CollageQuad(rect: item.rect),
+                                     title: (name?.isEmpty == false ? name : nil) ?? "Capa \(number)", isFromBase: true)
+            layers.append(layer)
+            selectedID = layer.id
+        }
+        state.notice = "\(engine.displayName): \(built.layers.count) capas (regeneradas por el modelo)"
     }
 }
 

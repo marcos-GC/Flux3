@@ -1063,20 +1063,27 @@ private struct CollageSplitOverlay: View {
     }
 }
 
-/// Barra inferior mientras se separa en capas: elegir o pintar, y confirmar.
+/// Barra inferior mientras se separa en capas: elegir, pintar o describir con texto, y confirmar.
 private struct CollageSplitBar: View {
     @EnvironmentObject private var state: AppState
+    @EnvironmentObject private var settings: SettingsStore
     @ObservedObject var model: CollageModel
     @ObservedObject var mask: MaskToolModel
 
     var body: some View {
         let session = model.split ?? SplitSession()
         let ready = session.selectedCount + (model.hasPaintedObject ? 1 : 0)
+        let busy = model.splitStatus != nil
+        // Seedream no pasa por elegir objetos: devuelve la base y las capas ya hechas.
+        let layerize = session.mode == .text && model.splitEngine.regenerates
         ToolBarContainer {
             HStack(spacing: 8) {
-                if session.paints {
+                switch session.mode {
+                case .paint:
                     MaskBrushControls(model: mask, paintHelp: "el objeto que quieres separar")
-                } else {
+                case .text:
+                    textControls(busy: busy)
+                case .pick:
                     Image(systemName: "hand.point.up.left")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.textSecondary)
@@ -1089,20 +1096,30 @@ private struct CollageSplitBar: View {
             }
             .frame(minHeight: 28)
 
+            if layerize, settings.hasFalKey {
+                Label("\(model.splitEngine.displayName) regenera las capas y el fondo: pueden no coincidir con tu foto original (texturas, textos, caras). SAM 3 conserva los píxeles originales.",
+                      systemImage: "exclamationmark.triangle")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             HStack(spacing: 8) {
                 Picker("", selection: Binding(
-                    get: { model.split?.paints ?? false },
-                    set: { model.split?.paints = $0 }
+                    get: { model.split?.mode ?? .pick },
+                    set: { model.split?.mode = $0 }
                 )) {
-                    Label("Elegir", systemImage: "hand.point.up.left").tag(false)
-                    Label("Pintar", systemImage: "paintbrush").tag(true)
+                    Label("Elegir", systemImage: "hand.point.up.left").tag(SplitSession.Mode.pick)
+                    Label("Pintar", systemImage: "paintbrush").tag(SplitSession.Mode.paint)
+                    Label("Texto", systemImage: "text.cursor").tag(SplitSession.Mode.text)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 190)
-                .help("Elegir: clic en los objetos que la app ha detectado · Pintar: marca a mano, con pincel o polígono, un objeto que no se detecta (p. ej. un mueble dentro de una estancia)")
+                .frame(width: 270)
+                .disabled(busy)
+                .help("Elegir: clic en los objetos que la app ha detectado · Pintar: marca a mano, con pincel o polígono, un objeto que no se detecta (p. ej. un mueble dentro de una estancia) · Texto: escribe qué separar y lo busca un modelo de fal.ai (necesita su API key)")
 
-                if session.paints {
+                if session.mode == .paint {
                     Button { model.addPaintedObject() } label: {
                         Chip(icon: "plus", text: "Añadir como objeto")
                     }
@@ -1111,16 +1128,28 @@ private struct CollageSplitBar: View {
                     .help("Lo pintado pasa a contar como un objeto más y el pincel queda libre para marcar otro. Si no lo pulsas, lo pintado se añade al separar.")
                 }
 
-                Text(ready == 0 ? "Ningún objeto elegido" : (ready == 1 ? "1 objeto elegido" : "\(ready) objetos elegidos"))
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.textSecondary)
+                if !layerize {
+                    Text(ready == 0 ? "Ningún objeto elegido" : (ready == 1 ? "1 objeto elegido" : "\(ready) objetos elegidos"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.textSecondary)
+                }
 
                 Spacer(minLength: 8)
 
-                Text("Limpiar la base: 1 petición a Borrar (≈ 0,03 $)")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.textSecondary)
-                    .help("Separar los objetos es gratis (se hace en el Mac). Rellenar el hueco que dejan en la base usa «Borrar» de BFL: una sola petición para todos los objetos, unos 0,03 $ por megapíxel.")
+                if let status = model.splitStatus {
+                    ProgressView().controlSize(.small)
+                    Text(status)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                    Button("Parar") { model.cancelTextSplit() }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.danger)
+                        .help("Cancela la petición a fal.ai")
+                } else {
+                    costText(session: session, layerize: layerize)
+                }
 
                 Button("Cancelar") { model.cancelSplit() }
                     .buttonStyle(.plain)
@@ -1128,31 +1157,109 @@ private struct CollageSplitBar: View {
                     .foregroundStyle(Theme.danger)
                     .help("Salir sin separar nada (Esc)")
 
-                Button { model.confirmSplit(state: state) } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "square.on.square.dashed").font(.system(size: 13, weight: .semibold))
-                        Text(ready > 1 ? "Separar \(ready) objetos" : "Separar").font(.system(size: 13, weight: .semibold))
+                if layerize {
+                    actionButton("Separar con Seedream", enabled: model.canRunTextSplit,
+                                 help: "Envía la foto base a \(model.splitEngine.displayName) y aplica lo que devuelve: un fondo reconstruido y una capa por elemento (⌘↩). Se deshace con ⌘Z.") {
+                        model.runTextSplit(state: state)
                     }
-                    .foregroundStyle(Theme.onAction)
-                    .padding(.horizontal, 16)
-                    .frame(height: 36)
-                    .background(Capsule().fill(Theme.action.opacity(ready > 0 ? 1 : 0.3)))
+                } else {
+                    actionButton(ready > 1 ? "Separar \(ready) objetos" : "Separar", enabled: ready > 0 && !busy,
+                                 help: "Cada objeto elegido pasa a ser una capa en su mismo sitio y la base se limpia (⌘↩). Se deshace con ⌘Z.") {
+                        model.confirmSplit(state: state)
+                    }
                 }
-                .buttonStyle(.plain)
-                .keyboardShortcut(.return, modifiers: .command)
-                .disabled(ready == 0)
-                .help("Cada objeto elegido pasa a ser una capa en su mismo sitio y la base se limpia (⌘↩). Se deshace con ⌘Z.")
             }
         }
+    }
+
+    /// Campo de texto, motor y «Buscar» (o la explicación si falta la clave de fal.ai).
+    @ViewBuilder
+    private func textControls(busy: Bool) -> some View {
+        if !settings.hasFalKey {
+            Image(systemName: "key")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.textSecondary)
+            Text("La selección por texto usa fal.ai y necesita su API key. Mientras tanto puedes separar con «Elegir» y «Pintar».")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Abrir Ajustes") { state.mode = .settings }
+                .buttonStyle(.plain)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.textPrimary)
+                .underline()
+        } else {
+            TextField(model.splitEngine.regenerates
+                      ? "Qué separar (opcional): la mesa y la lámpara…"
+                      : "Qué separar: la mesa y la lámpara…",
+                      text: $model.splitPrompt)
+                .textFieldStyle(.plain)
+                .font(.system(size: 14))
+                .padding(.horizontal, 6)
+                .disabled(busy)
+                .onSubmit { model.runTextSplit(state: state) }
+                .help("Con SAM 3, separa los objetos con comas o «y»: se hace una búsqueda por cada uno. Los nombres cortos y en inglés («lamp», «wooden table») suelen funcionar mejor.")
+            ChipPicker(icon: "cpu", title: "Motor", options: SeparationEngine.allCases,
+                       selection: $model.splitEngine, label: { $0.displayName })
+                .disabled(busy)
+                .help("SAM 3: busca los objetos y conserva sus píxeles originales; la base se limpia con Borrar. Seedream Layerize: el modelo devuelve el fondo reconstruido y las capas, todo regenerado.")
+            if !model.splitEngine.regenerates {
+                Button { model.runTextSplit(state: state) } label: {
+                    Chip(icon: "magnifyingglass", text: "Buscar", isActive: true)
+                }
+                .buttonStyle(.plain)
+                .disabled(!model.canRunTextSplit)
+                .help("Busca lo escrito con SAM 3 y lo deja elegido en violeta (↩). Después, «Separar».")
+            }
+        }
+    }
+
+    /// Coste aproximado de lo que se va a lanzar.
+    @ViewBuilder
+    private func costText(session: SplitSession, layerize: Bool) -> some View {
+        let fal = settings.hasFalKey ? model.splitCost : nil
+        if layerize, let fal {
+            Text("fal.ai: \(fal.text) (se cobra por capa generada)")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.textSecondary)
+                .help("\(model.splitEngine.displayName) cobra por cada capa que genera y no se sabe de antemano cuántas saldrán: el intervalo va de la base con una capa al máximo de 16 capas. No hace falta Borrar: la base limpia la devuelve el modelo.")
+        } else if session.mode == .text, let fal {
+            Text("Buscar: \(fal.text) en fal.ai · Limpiar la base: ≈ 0,03 $")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.textSecondary)
+                .help("SAM 3 cuesta unos 0,005 $ por objeto escrito (una petición cada uno). Al separar, rellenar el hueco de la base usa «Borrar» de BFL: una sola petición, unos 0,03 $.")
+        } else {
+            Text("Limpiar la base: 1 petición a Borrar (≈ 0,03 $)")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.textSecondary)
+                .help("Separar los objetos es gratis (se hace en el Mac). Rellenar el hueco que dejan en la base usa «Borrar» de BFL: una sola petición para todos los objetos, unos 0,03 $ por megapíxel.")
+        }
+    }
+
+    private func actionButton(_ title: String, enabled: Bool, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: "square.on.square.dashed").font(.system(size: 13, weight: .semibold))
+                Text(title).font(.system(size: 13, weight: .semibold))
+            }
+            .foregroundStyle(Theme.onAction)
+            .padding(.horizontal, 16)
+            .frame(height: 36)
+            .background(Capsule().fill(Theme.action.opacity(enabled ? 1 : 0.3)))
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(.return, modifiers: .command)
+        .disabled(!enabled)
+        .help(help)
     }
 
     private func pickHint(_ session: SplitSession) -> String {
         if session.isDetecting { return "Buscando objetos en la foto base…" }
         if session.detectedCount == 0 {
-            return "No se ha detectado ningún objeto. Pasa a «Pintar» y márcalo a mano con el pincel o el polígono."
+            return "No se ha detectado ningún objeto. Pasa a «Pintar» y márcalo a mano, o descríbelo en «Texto»."
         }
         let found = session.detectedCount == 1 ? "1 objeto detectado" : "\(session.detectedCount) objetos detectados"
-        return "\(found) (en violeta). Haz clic en los que quieras separar; si falta alguno, márcalo con «Pintar»."
+        return "\(found) (en violeta). Haz clic en los que quieras separar; si falta alguno, márcalo con «Pintar» o descríbelo en «Texto»."
     }
 }
 

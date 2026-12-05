@@ -14,6 +14,10 @@ struct SettingsView: View {
     @State private var claudeMessage: String?
     @State private var claudeMessageIsError = false
     @State private var claudeTesting = false
+    @State private var falKeyInput = ""
+    @State private var falMessage: String?
+    @State private var falMessageIsError = false
+    @State private var falTesting = false
 
     var body: some View {
         ScrollView {
@@ -115,6 +119,52 @@ struct SettingsView: View {
                         Text(claudeMessage)
                             .font(.system(size: 12))
                             .foregroundStyle(claudeMessageIsError ? Theme.danger : Theme.textSecondary)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
+                card {
+                    SectionLabel("Separar en capas por texto con fal.ai (opcional)")
+                    Text("En Collage → «Separar en capas» puedes escribir qué separar («la mesa y la lámpara»). Lo hacen modelos de fal.ai: SAM 3 (unos 0,005 $ por objeto; las capas conservan los píxeles de tu foto) o Seedream Layerize (de 0,03 a 0,07 $ por capa generada; regenera las capas y el fondo). Necesita una API key de fal.ai (fal.ai → Dashboard → Keys). Sin clave, separar marcando los objetos sigue funcionando igual.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 6) {
+                        Image(systemName: settings.hasFalKey ? "checkmark.seal.fill" : "circle.dashed")
+                            .foregroundStyle(settings.hasFalKey ? Theme.success : Theme.textSecondary)
+                        Text(settings.hasFalKey ? "Hay una clave de fal.ai guardada en el Llavero." : "Sin clave de fal.ai.")
+                            .font(.system(size: 13))
+                    }
+                    SecureField("Pega aquí tu API key de fal.ai", text: $falKeyInput)
+                        .textFieldStyle(.roundedBorder)
+                    HStack {
+                        Button("Guardar en el Llavero") {
+                            do {
+                                try settings.saveFalKey(falKeyInput)
+                                falKeyInput = ""
+                                showFal("Clave guardada. Pulsa «Probar» para comprobarla.", error: false)
+                            } catch {
+                                showFal(error.localizedDescription, error: true)
+                            }
+                        }
+                        .disabled(falKeyInput.trimmingCharacters(in: .whitespaces).isEmpty)
+                        Button(action: testFal) {
+                            if falTesting { ProgressView().controlSize(.small) } else { Text("Probar") }
+                        }
+                        .disabled(!settings.hasFalKey || falTesting)
+                        Spacer()
+                        if settings.hasFalKey {
+                            Button("Borrar clave", role: .destructive) {
+                                settings.deleteFalKey()
+                                showFal("Clave de fal.ai borrada.", error: false)
+                            }
+                        }
+                    }
+                    if let falMessage {
+                        Text(falMessage)
+                            .font(.system(size: 12))
+                            .foregroundStyle(falMessageIsError ? Theme.danger : Theme.textSecondary)
                             .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -267,6 +317,24 @@ struct SettingsView: View {
                 showClaude("Conexión correcta: Claude Haiku está disponible.", error: false)
             } catch {
                 showClaude(error.localizedDescription, error: true)
+            }
+        }
+    }
+
+    private func showFal(_ text: String, error: Bool) {
+        falMessage = text
+        falMessageIsError = error
+    }
+
+    private func testFal() {
+        falTesting = true
+        Task {
+            defer { falTesting = false }
+            do {
+                try await settings.makeFalClient().checkKey()
+                showFal("fal.ai acepta la clave. (Esta prueba no gasta nada; no comprueba el saldo de la cuenta.)", error: false)
+            } catch {
+                showFal(error.localizedDescription, error: true)
             }
         }
     }

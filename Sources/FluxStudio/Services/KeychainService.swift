@@ -6,6 +6,7 @@ enum KeychainService {
     private static let service = "com.grupocosmic.fluxstudio"
     static let bflAccount = "bfl-api-key"
     static let anthropicAccount = "anthropic-api-key"
+    static let falAccount = "fal-api-key"
 
     struct KeychainError: LocalizedError {
         let status: OSStatus
@@ -27,9 +28,11 @@ enum KeychainService {
         SecItemDelete(baseQuery(account) as CFDictionary)
         var query = baseQuery(account)
         query[kSecValueData as String] = Data(key.utf8)
-        query[kSecAttrLabel as String] = account == anthropicAccount
-            ? "FLUX Studio · API key de Anthropic"
-            : "FLUX Studio · API key de BFL"
+        switch account {
+        case anthropicAccount: query[kSecAttrLabel as String] = "FLUX Studio · API key de Anthropic"
+        case falAccount: query[kSecAttrLabel as String] = "FLUX Studio · API key de fal.ai"
+        default: query[kSecAttrLabel as String] = "FLUX Studio · API key de BFL"
+        }
         let status = SecItemAdd(query as CFDictionary, nil)
         guard status == errSecSuccess else { throw KeychainError(status: status) }
     }

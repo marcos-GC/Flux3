@@ -69,6 +69,7 @@ final class SettingsStore: ObservableObject {
     }
     @Published private(set) var hasAPIKey: Bool
     @Published private(set) var hasAnthropicKey: Bool
+    @Published private(set) var hasFalKey: Bool
 
     private enum Keys {
         static let region = "region"
@@ -106,6 +107,33 @@ final class SettingsStore: ObservableObject {
         // así macOS no pide la contraseña del Llavero al arrancar.
         hasAPIKey = KeychainService.hasAPIKey()
         hasAnthropicKey = KeychainService.hasAPIKey(account: KeychainService.anthropicAccount)
+        hasFalKey = KeychainService.hasAPIKey(account: KeychainService.falAccount)
+    }
+
+    // MARK: API key de fal.ai (para separar en capas por texto en el Collage)
+
+    private var cachedFalKey: String?
+
+    func saveFalKey(_ key: String) throws {
+        let clean = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        try KeychainService.saveAPIKey(clean, account: KeychainService.falAccount)
+        cachedFalKey = clean
+        hasFalKey = true
+    }
+
+    func deleteFalKey() {
+        KeychainService.deleteAPIKey(account: KeychainService.falAccount)
+        cachedFalKey = nil
+        hasFalKey = false
+    }
+
+    /// Cliente de fal.ai listo para usar, o error si falta la clave.
+    func makeFalClient() throws -> FalClient {
+        if cachedFalKey == nil {
+            cachedFalKey = KeychainService.loadAPIKey(account: KeychainService.falAccount)
+        }
+        guard let key = cachedFalKey, !key.isEmpty else { throw FalError.missingAPIKey }
+        return FalClient(apiKey: key)
     }
 
     // MARK: API key de Anthropic (para «Mejorar» prompts con Claude Haiku)
