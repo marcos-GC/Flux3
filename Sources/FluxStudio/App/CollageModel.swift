@@ -140,14 +140,40 @@ struct CollageBase {
     /// Archivo de la base dentro del proyecto. Cambia con la imagen (así se reescribe al sustituirla)
     /// y sirve también para saber si dos bases son la misma versión.
     let fileName: String
+    /// Nombre de esta versión del fondo («Fondo original», «Inpaint – Fondo»…); nil = «Fondo».
+    let title: String?
     var size: CGSize { CGSize(width: cgImage.width, height: cgImage.height) }
+    var name: String { title ?? "Fondo" }
 
-    init(url: URL, cgImage: CGImage, fileName: String? = nil) {
+    init(url: URL, cgImage: CGImage, fileName: String? = nil, title: String? = nil) {
+        self.title = title
         self.url = url
         self.cgImage = cgImage
         self.image = NSImage(cgImage: cgImage, size: .zero)
         self.fileName = fileName ?? CollageProjectFile.baseFileName(token: CollageLayer.newToken())
     }
+}
+
+/// Una versión anterior del fondo, oculta: la base original tras separar, la de antes de un
+/// inpaint o de ampliar el lienzo. Con el ojo vuelve a ser la visible.
+struct CollageBaseVersion: Identifiable {
+    let id = UUID()
+    let base: CollageBase
+    /// Dónde queda su esquina superior izquierda en el lienzo actual (≠ 0 si después se amplió).
+    var offset: CGPoint = .zero
+}
+
+/// Inpaint sobre una capa o sobre el fondo: qué se está pintando.
+struct InpaintSession: Equatable {
+    enum Target: Equatable { case base, layer(UUID) }
+    let id = UUID()
+    let target: Target
+}
+
+/// Ampliar el lienzo: cuánto se ha arrastrado el marco fuera de la base.
+struct ExpandSession: Equatable {
+    let id = UUID()
+    var insets = CollageExpand.Insets()
 }
 
 /// Un objeto detectado (o pintado a mano) en la base mientras se usa «Separar en capas».
@@ -185,6 +211,8 @@ struct SplitSession {
 @MainActor
 final class CollageModel: ObservableObject {
     @Published private(set) var base: CollageBase?
+    /// Versiones anteriores del fondo (ocultas), de la más antigua a la más reciente.
+    @Published private(set) var baseHistory: [CollageBaseVersion] = []
     @Published var layers: [CollageLayer] = []
     @Published var selectedID: UUID?
     @Published var extraPrompt = ""
@@ -222,6 +250,20 @@ final class CollageModel: ObservableObject {
         let masks: [CGImage]
     }
 
+    // Inpaint y ampliar el lienzo
+    /// nil = no se está pintando una zona para rellenar.
+    @Published var inpaint: InpaintSession?
+    /// Pincel y polígono de la zona a rellenar (los mismos de Editar y Borrar).
+    let inpaintMask: MaskToolModel
+    @Published var inpaintPrompt = ""
+    /// Peticiones de inpaint en marcha.
+    @Published private(set) var inpaintRunning = 0
+    /// nil = no se está ampliando el lienzo.
+    @Published var expand: ExpandSession?
+    @Published var expandPrompt = ""
+    /// Se está pidiendo a Ampliar el lienzo nuevo.
+    @Published private(set) var expanding = false
+
     // Goma
     enum BrushMode: Equatable { case erase, restore }
     /// nil = transformar; si no, la goma o el pincel de recuperar sobre la capa seleccionada.
@@ -243,8 +285,10 @@ final class CollageModel: ObservableObject {
     /// Lo que se guarda para deshacer: la base y las capas (separar en capas cambia las dos).
     private struct Snapshot {
         var base: CollageBase?
+        var baseHistory: [CollageBaseVersion]
         var layers: [CollageLayer]
     }
+    private var snapshot: Snapshot { Snapshot(base: base, baseHistory: baseHistory, layers: layers) }
     private var undoStack: [Snapshot] = []
     private var redoStack: [Snapshot] = []
 
@@ -255,6 +299,7 @@ final class CollageModel: ObservableObject {
     init(settings: SettingsStore) {
         self.settings = settings
         self.splitMask = MaskToolModel(endpoint: .erase, settings: settings)
+        self.inpaintMask = MaskToolModel(endpoint: .erase, settings: settings)
         self.safety = SafetyTolerance.clamp(settings.defaultSafety, for: settings.imageModel.endpoint)
         // Autoguardado: un poco después del último cambio.
         autosave = objectWillChange
@@ -274,8 +319,12 @@ final class CollageModel: ObservableObject {
         guard let cg = ImageEncoder.thumbnail(fileURL: url, maxPixelSize: Self.maxBaseSide) else { return }
         let newBase = CollageBase(url: url, cgImage: cg)
         split = nil
+        inpaint = nil
+        expand = nil
         // Cambiar de foto base se puede deshacer (la pila guarda también la base).
         if base != nil { pushUndo() }
+        // Las versiones anteriores eran de la otra foto.
+        baseHistory = []
         // Si ya había capas, se reescalan para que sigan en el mismo sitio relativo.
         if let old = base, old.size.width > 0 {
             let factor = newBase.size.width / old.size.width
@@ -313,11 +362,14 @@ final class CollageModel: ObservableObject {
     func reset() {
         flushSave()
         base = nil
+        baseHistory = []
         layers = []
         selectedID = nil
         extraPrompt = ""
         brushMode = nil
         split = nil
+        inpaint = nil
+        expand = nil
         pendingClean = nil
         undoStack = []
         redoStack = []
@@ -566,7 +618,7 @@ final class CollageModel: ObservableObject {
     // MARK: Deshacer
 
     func pushUndo() {
-        undoStack.append(Snapshot(base: base, layers: layers))
+        undoStack.append(snapshot)
         if undoStack.count > 100 { undoStack.removeFirst() }
         redoStack = []
         updateUndoFlags()
@@ -574,19 +626,20 @@ final class CollageModel: ObservableObject {
 
     func undo() {
         guard let previous = undoStack.popLast() else { return }
-        redoStack.append(Snapshot(base: base, layers: layers))
+        redoStack.append(snapshot)
         restore(previous)
     }
 
     func redo() {
         guard let next = redoStack.popLast() else { return }
-        undoStack.append(Snapshot(base: base, layers: layers))
+        undoStack.append(snapshot)
         restore(next)
     }
 
     private func restore(_ snapshot: Snapshot) {
         // La base solo se toca si es otra versión (así no se repinta el lienzo en cada ⌘Z).
         if snapshot.base?.fileName != base?.fileName { base = snapshot.base }
+        baseHistory = snapshot.baseHistory
         layers = snapshot.layers
         if let id = selectedID, !layers.contains(where: { $0.id == id }) { selectedID = nil }
         updateUndoFlags()
@@ -726,7 +779,7 @@ extension CollageModel {
         var errorDescription: String? { "No se ha podido preparar la máscara de los objetos separados." }
     }
 
-    var canSplit: Bool { base != nil && !cleaningBase }
+    var canSplit: Bool { base != nil && !cleaningBase && !expanding && inpaint == nil && expand == nil }
 
     /// Hay una limpieza de la base pendiente (falló o se canceló) para la base actual.
     var canRetryClean: Bool {
@@ -737,7 +790,7 @@ extension CollageModel {
     /// Entra en «Separar en capas»: detecta los objetos de la base (Vision, gratis y sin internet)
     /// y los deja resaltados para elegirlos con un clic.
     func beginSplit() {
-        guard let base, split == nil, !cleaningBase else { return }
+        guard let base, split == nil, canSplit else { return }
         brushMode = nil
         selectedID = nil
         splitMask.clearMask()
@@ -856,8 +909,10 @@ extension CollageModel {
         pushUndo()
         // Si quedaba una limpieza pendiente de esta misma base, se hace junto con la nueva.
         if let pendingClean, pendingClean.baseName == base.fileName { masks = pendingClean.masks + masks }
+        // La base original queda como versión oculta del fondo: el ojo la recupera.
+        keepInHistory(base, defaultTitle: "Fondo original")
         // Misma imagen con otro nombre: es la versión «a falta de limpiar». Deshacer vuelve a la anterior.
-        let working = CollageBase(url: base.url, cgImage: base.cgImage)
+        let working = CollageBase(url: base.url, cgImage: base.cgImage, title: "Fondo sin objetos")
         self.base = working
         layers.append(contentsOf: newLayers)
         selectedID = newLayers.last?.id
@@ -942,7 +997,7 @@ extension CollageModel {
     /// posteriores a la separación. El paso anterior conserva la base original: ⌘Z deshace la
     /// separación entera y ⇧⌘Z la rehace entera.
     private func applyCleanBase(_ image: CGImage, replacing working: CollageBase, state: AppState) {
-        let clean = CollageBase(url: working.url, cgImage: image)
+        let clean = CollageBase(url: working.url, cgImage: image, title: working.title)
         let old = working.fileName
         var used = false
         if base?.fileName == old {
@@ -1176,7 +1231,8 @@ extension CollageModel {
         splitMask.clearMask()
         pushUndo()
         if pendingClean?.baseName == base.fileName { pendingClean = nil }
-        self.base = CollageBase(url: base.url, cgImage: built.base)
+        keepInHistory(base, defaultTitle: "Fondo original")
+        self.base = CollageBase(url: base.url, cgImage: built.base, title: "Fondo de \(engine.displayName)")
         var number = 0
         for item in built.layers {
             number += 1
@@ -1187,6 +1243,337 @@ extension CollageModel {
             selectedID = layer.id
         }
         state.notice = "\(engine.displayName): \(built.layers.count) capas (regeneradas por el modelo)"
+    }
+}
+
+// MARK: - Versiones del fondo
+
+extension CollageModel {
+    /// Guarda una versión del fondo como oculta (si no lo estaba ya).
+    fileprivate func keepInHistory(_ version: CollageBase, defaultTitle: String? = nil, offset: CGPoint = .zero) {
+        guard !baseHistory.contains(where: { $0.base.fileName == version.fileName }) else { return }
+        let named = version.title == nil && defaultTitle != nil
+            ? CollageBase(url: version.url, cgImage: version.cgImage, fileName: version.fileName, title: defaultTitle)
+            : version
+        baseHistory.append(CollageBaseVersion(base: named, offset: offset))
+    }
+
+    /// No se cambia de fondo mientras hay algo pendiente que depende del actual.
+    var canSwitchBase: Bool { !cleaningBase && !expanding && split == nil && inpaint == nil && expand == nil }
+
+    /// El ojo de una versión anterior: pasa a ser el fondo visible y el actual queda oculto.
+    /// Si es de antes de ampliar el lienzo (más pequeña), se muestra en su sitio y vacía alrededor.
+    func showBaseVersion(_ id: UUID) {
+        guard canSwitchBase, let current = base, let index = baseHistory.firstIndex(where: { $0.id == id }) else { return }
+        let version = baseHistory[index]
+        var shown = version.base
+        let canvas = current.cgImage
+        if shown.cgImage.width != canvas.width || shown.cgImage.height != canvas.height || version.offset != .zero {
+            guard let padded = CollageExpand.padded(shown.cgImage, canvasWidth: canvas.width, canvasHeight: canvas.height,
+                                                    originX: Int(version.offset.x.rounded()), originY: Int(version.offset.y.rounded()))
+            else { return }
+            shown = CollageBase(url: shown.url, cgImage: padded, title: shown.title)
+        }
+        pushUndo()
+        baseHistory.remove(at: index)
+        keepInHistory(current)
+        base = shown
+    }
+
+    func removeBaseVersion(_ id: UUID) {
+        guard baseHistory.contains(where: { $0.id == id }) else { return }
+        pushUndo()
+        baseHistory.removeAll { $0.id == id }
+    }
+}
+
+// MARK: - Inpaint en una capa o en el fondo
+
+extension CollageModel {
+    var canInpaint: Bool { base != nil && split == nil && expand == nil && !expanding }
+
+    /// Imagen y sitio de lo que se está rellenando.
+    var inpaintTarget: (image: CGImage, quad: CollageQuad, name: String)? {
+        guard let session = inpaint, let base else { return nil }
+        switch session.target {
+        case .base:
+            return (base.cgImage, CollageQuad(rect: CGRect(origin: .zero, size: base.size)), base.name)
+        case .layer(let id):
+            guard let layer = layers.first(where: { $0.id == id }) else { return nil }
+            return (layer.original, layer.quad, layer.name)
+        }
+    }
+
+    /// Entra en inpaint: sobre la capa seleccionada o, sin ninguna, sobre el fondo.
+    func beginInpaint() {
+        guard canInpaint, inpaint == nil else { return }
+        brushMode = nil
+        inpaintMask.clearMask()
+        inpaintMask.shape = .brush
+        if let layer = selected, layer.isVisible {
+            inpaint = InpaintSession(target: .layer(layer.id))
+        } else {
+            selectedID = nil
+            inpaint = InpaintSession(target: .base)
+        }
+    }
+
+    func cancelInpaint() {
+        inpaint = nil
+        inpaintMask.clearMask()
+    }
+
+    var hasInpaintMask: Bool { !inpaintMask.maskIsEmpty || inpaintMask.canClosePolygon }
+
+    var canRunInpaint: Bool {
+        guard let session = inpaint, hasInpaintMask,
+              !inpaintPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        // El fondo no se rellena mientras se está limpiando: esa petición lo va a sustituir.
+        return session.target != .base || !cleaningBase
+    }
+
+    /// Envía solo la imagen de esa capa (o el fondo) con la zona pintada. Con FLUX 3.1 va la máscara;
+    /// con FLUX 3 y Klein, el camino en dos pasos de Editar (prompt con la caja de lo pintado). En los
+    /// dos casos, del resultado solo se pega la zona pintada sobre la imagen original de la capa.
+    func runInpaint(state: AppState) {
+        if inpaintMask.canClosePolygon { inpaintMask.closePolygon() }
+        guard canRunInpaint, let session = inpaint, let target = inpaintTarget, let base else { return }
+        let original = target.image
+        let strokes = inpaintMask.strokes, inverted = inpaintMask.inverted
+        let instruction = inpaintPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = model
+        let width = Double(original.width), height = Double(original.height)
+        let prompt: String
+        if model.supportsMask {
+            prompt = MaskFill.flux31Prompt(instruction: instruction)
+        } else if let box = MaskFill.paintedBox(strokes: strokes, inverted: inverted, imageWidth: width, imageHeight: height) {
+            prompt = MaskFill.prompt(instruction: instruction, box: box, imageWidth: width, imageHeight: height)
+        } else {
+            return
+        }
+        let options = FluxImageOptions(aspectRatio: model.editAspectRatio,
+                                       resolution: model.suggestedEditResolution(width: width, height: height),
+                                       safetyTolerance: safety, grounding: .off,
+                                       outputFormat: settings.imageOutputFormat)
+        let title = CollageInpaint.title(for: target.name)
+        let baseName = base.fileName
+        let source: URL
+        switch session.target {
+        case .base: source = base.url
+        case .layer(let id): source = layers.first(where: { $0.id == id })?.sourceURL ?? base.url
+        }
+        // Del resultado solo se guarda (y se usa) la imagen de la capa con la zona pintada pegada.
+        let transform: AppState.JobTransform = { (generated: Data) async throws -> (data: Data, mimeType: String) in
+            try await Task.detached(priority: .userInitiated) { () throws -> (data: Data, mimeType: String) in
+                guard let result = Self.decodeImage(generated) else { throw MaskFill.FillError.unreadableResult }
+                guard let pasted = CollageInpaint.paste(original: original, generated: result, strokes: strokes, inverted: inverted),
+                      let encoded = MaskFill.encode(pasted, format: .png) else { throw MaskFill.FillError.compositeFailed }
+                return encoded
+            }.value
+        }
+        inpaint = nil
+        inpaintMask.clearMask()
+        inpaintRunning += 1
+        runner.run(
+            state: state, endpoint: model.endpoint, modelName: "Inpaint", prompt: "\(title): \(instruction)",
+            source: source, sentPrompt: prompt, prefix: "collage-inpaint", transform: transform,
+            onDone: { [weak self] url in
+                self?.finishInpaint(session.target, baseName: baseName, resultURL: url, title: title,
+                                    strokes: strokes, inverted: inverted, state: state)
+            },
+            onFail: { [weak self] _ in
+                guard let self else { return }
+                self.inpaintRunning = max(0, self.inpaintRunning - 1)
+            }
+        ) { () async throws -> FluxImageRequest in
+            try await Task.detached(priority: .userInitiated) { () throws -> FluxImageRequest in
+                guard let png = MaskFill.encode(original, format: .png)?.data else { throw ImageEncoder.EncodeError.encodeFailed }
+                let encoded = try ImageEncoder.encode(data: png)
+                var mask: String?
+                if model.supportsMask {
+                    // La máscara, al tamaño exacto de la imagen que se envía.
+                    guard let data = MaskFill.flux31MaskPNG(strokes: strokes, inverted: inverted,
+                                                            width: encoded.pixelWidth, height: encoded.pixelHeight)
+                    else { throw MaskToolModel.MaskError() }
+                    mask = data.base64EncodedString()
+                }
+                return model.request(prompt: prompt, images: [encoded.base64], options: options, mask: mask)
+            }.value
+        }
+    }
+
+    /// El resultado entra como capa nueva justo encima de la de origen, que queda oculta (el ojo
+    /// la recupera). En el fondo, la versión anterior pasa a las versiones ocultas.
+    private func finishInpaint(_ target: InpaintSession.Target, baseName: String, resultURL: URL, title: String,
+                               strokes: [MaskStroke], inverted: Bool, state: AppState) {
+        Task {
+            let image = await Task.detached(priority: .userInitiated) { Self.loadImage(resultURL) }.value
+            inpaintRunning = max(0, inpaintRunning - 1)
+            guard let image else {
+                state.alert = AppAlert(title: "No se ha podido aplicar el inpaint", message: "No se ha podido leer el resultado.")
+                return
+            }
+            switch target {
+            case .base:
+                guard let current = base, current.fileName == baseName,
+                      image.width == current.cgImage.width, image.height == current.cgImage.height else {
+                    state.alert = AppAlert(title: "Inpaint sin aplicar",
+                                           message: "El fondo ha cambiado mientras se generaba. El resultado está en la tira, pero no se ha añadido al collage.")
+                    return
+                }
+                pushUndo()
+                keepInHistory(current)
+                let next = CollageBase(url: current.url, cgImage: image, title: title)
+                // Si quedaba por limpiar el hueco de los objetos separados, sigue pendiente en el fondo nuevo.
+                if let pendingClean, pendingClean.baseName == current.fileName {
+                    self.pendingClean = PendingClean(baseName: next.fileName, masks: pendingClean.masks)
+                }
+                base = next
+            case .layer(let id):
+                guard let index = layers.firstIndex(where: { $0.id == id }),
+                      image.width == layers[index].original.width, image.height == layers[index].original.height else {
+                    state.alert = AppAlert(title: "Inpaint sin aplicar",
+                                           message: "La capa ya no existe o ha cambiado mientras se generaba. El resultado está en la tira, pero no se ha añadido al collage.")
+                    return
+                }
+                let old = layers[index]
+                let mask = CollageInpaint.visibleMask(existing: old.mask, strokes: strokes, inverted: inverted,
+                                                      width: image.width, height: image.height)
+                pushUndo()
+                // Misma posición, giro y perspectiva que la capa de origen en este momento. No se envía
+                // su foto de origen a «Hacer realista»: ya no es lo que se ve.
+                let layer = CollageLayer(sourceURL: old.sourceURL, original: image, mask: mask, quad: old.quad,
+                                         opacity: old.opacity, title: title, isFromBase: true)
+                layers[index].isVisible = false
+                layers.insert(layer, at: index + 1)
+                selectedID = layer.id
+            }
+            state.notice = "\(title): capa nueva; la anterior queda oculta"
+        }
+    }
+}
+
+// MARK: - Ampliar el lienzo
+
+/// Lo que se calcula al preparar la ampliación y hace falta al recibir el resultado.
+@MainActor
+private final class ExpandContext {
+    var plan: CollageExpand.Plan?
+}
+
+extension CollageModel {
+    var canExpand: Bool {
+        base != nil && split == nil && inpaint == nil && !cleaningBase && !expanding && inpaintRunning == 0
+    }
+
+    func beginExpand() {
+        guard canExpand, expand == nil else { return }
+        brushMode = nil
+        selectedID = nil
+        expand = ExpandSession()
+    }
+
+    func cancelExpand() {
+        expand = nil
+    }
+
+    /// Cuentas de la ampliación con el marco actual (tamaño nuevo y coste), o nil si no se ha movido.
+    var expandPlan: CollageExpand.Plan? {
+        guard let base, let insets = expand?.insets, !insets.isEmpty else { return nil }
+        let side = CollageExpand.sendDimension(baseSize: base.size, insets: insets)
+        let scale = min(1, Double(side) / Double(max(base.size.width, base.size.height, 1)))
+        let sent = CGSize(width: max(1, (Double(base.size.width) * scale).rounded()),
+                          height: max(1, (Double(base.size.height) * scale).rounded()))
+        return CollageExpand.plan(baseSize: base.size, insets: insets, sentSize: sent)
+    }
+
+    /// Agranda el marco un tanto por ciento por los cuatro lados.
+    func growExpand(by fraction: Double) {
+        guard let base, var session = expand else { return }
+        let dx = Double(base.size.width) * fraction, dy = Double(base.size.height) * fraction
+        session.insets = CollageExpand.Insets(left: session.insets.left + dx, top: session.insets.top + dy,
+                                              right: session.insets.right + dx, bottom: session.insets.bottom + dy)
+            .clamped(limit: CollageExpand.maxInset(baseSize: base.size))
+        expand = session
+    }
+
+    /// Pide a Ampliar (`flux-tools/outpainting-v1`) el lienzo nuevo con el fondo dentro. Al volver,
+    /// el fondo pasa a ser el ampliado y todas las capas se desplazan lo mismo que la foto, así
+    /// que siguen exactamente en su sitio.
+    func runExpand(state: AppState) {
+        guard canExpand, let working = base, let insets = expand?.insets, !insets.isEmpty else { return }
+        let image = working.cgImage
+        let baseSize = working.size
+        let prompt = expandPrompt
+        let safety = settings.defaultSafety
+        let context = ExpandContext()
+        expand = nil
+        expanding = true
+        runner.run(
+            state: state, endpoint: .outpaint, modelName: "Ampliar", prompt: "Collage: ampliar el lienzo",
+            source: working.url, prefix: "collage-ampliar",
+            onDone: { [weak self] url in
+                self?.finishExpand(working, resultURL: url, plan: context.plan, state: state)
+            },
+            onFail: { [weak self] _ in self?.expanding = false }
+        ) { () async throws -> OutpaintRequest in
+            let prepared = try await Task.detached(priority: .userInitiated) { () throws -> (OutpaintRequest, CollageExpand.Plan) in
+                guard let png = MaskFill.encode(image, format: .png)?.data else { throw ImageEncoder.EncodeError.encodeFailed }
+                // La base se reduce lo necesario para que el lienzo pedido no pase de 4 MP.
+                let side = CollageExpand.sendDimension(baseSize: baseSize, insets: insets)
+                let encoded = try ImageEncoder.encode(data: png, maxDimension: side)
+                guard let plan = CollageExpand.plan(baseSize: baseSize, insets: insets,
+                                                    sentSize: CGSize(width: encoded.pixelWidth, height: encoded.pixelHeight))
+                else { throw ImageEncoder.EncodeError.encodeFailed }
+                let request = OutpaintRequest(inputImage: encoded.base64, width: plan.requestWidth, height: plan.requestHeight,
+                                              prompt: prompt, offset: CGPoint(x: plan.offsetX, y: plan.offsetY),
+                                              mode: .high, safetyTolerance: safety, outputFormat: .png)
+                return (request, plan)
+            }.value
+            context.plan = prepared.1
+            return prepared.0
+        }
+    }
+
+    private func finishExpand(_ working: CollageBase, resultURL: URL, plan: CollageExpand.Plan?, state: AppState) {
+        guard let plan else {
+            expanding = false
+            return
+        }
+        let original = working.cgImage
+        Task {
+            let composed = await Task.detached(priority: .userInitiated) { () -> CGImage? in
+                guard let result = Self.loadImage(resultURL) else { return nil }
+                return CollageExpand.compose(result: result, original: original, plan: plan)
+            }.value
+            expanding = false
+            guard let composed, base?.fileName == working.fileName else {
+                state.alert = AppAlert(title: "El lienzo no se ha ampliado",
+                                       message: composed == nil
+                                           ? "No se ha podido leer el resultado de Ampliar."
+                                           : "El fondo ha cambiado mientras se generaba. El resultado está en la tira, pero no se ha aplicado al collage.")
+                return
+            }
+            pushUndo()
+            let shift = CGPoint(x: plan.originX, y: plan.originY)
+            // Las versiones anteriores del fondo recuerdan dónde quedan dentro del lienzo nuevo.
+            baseHistory = baseHistory.map { version in
+                var moved = version
+                moved.offset = CGPoint(x: version.offset.x + shift.x, y: version.offset.y + shift.y)
+                return moved
+            }
+            keepInHistory(working, offset: shift)
+            // Las máscaras pendientes eran del lienzo anterior.
+            pendingClean = nil
+            base = CollageBase(url: working.url, cgImage: composed, title: "Fondo ampliado")
+            layers = layers.map { layer in
+                var moved = layer
+                moved.quad = CollageExpand.shifted(layer.quad, by: plan)
+                return moved
+            }
+            resolution = Self.suggestedResolution(for: CGSize(width: composed.width, height: composed.height), model: model)
+            state.notice = "Lienzo ampliado a \(composed.width) × \(composed.height) px; las capas siguen en su sitio"
+        }
     }
 }
 
@@ -1307,6 +1694,7 @@ extension CollageModel {
         // También la base: «base.png» fijo no se reescribía al cambiarla dentro de un proyecto.
         let baseName = base.fileName
         images.append((baseName, base.cgImage))
+        for version in baseHistory { images.append((version.base.fileName, version.base.cgImage)) }
         var fileLayers: [CollageProjectFile.Layer] = []
         for layer in layers {
             let imageName = "capa-\(layer.id.uuidString.prefix(8))-\(layer.originalToken).png"
@@ -1332,7 +1720,12 @@ extension CollageModel {
         var file = CollageProjectFile(
             name: projectName, created: projectCreated, modified: Date(), baseFile: baseName,
             baseSource: base.url.path, extraPrompt: extraPrompt, resolution: resolution,
-            sendOriginals: sendOriginals, layers: fileLayers
+            sendOriginals: sendOriginals, layers: fileLayers,
+            baseTitle: base.title,
+            baseHistory: baseHistory.isEmpty ? nil : baseHistory.map {
+                CollageProjectFile.BaseVersion(file: $0.base.fileName, title: $0.base.title,
+                                               offsetX: Double($0.offset.x), offsetY: Double($0.offset.y))
+            }
         )
         // Firma sin la fecha: si nada ha cambiado, no se escribe.
         file.modified = .distantPast
@@ -1443,11 +1836,18 @@ extension CollageModel {
         let baseURL = file.baseSource.map { URL(fileURLWithPath: $0) } ?? folder.appendingPathComponent(file.baseFile)
         // Conserva el nombre con el que está guardada («base.png» en collages de versiones anteriores):
         // no hace falta reescribirla hasta que cambie.
-        base = CollageBase(url: baseURL, cgImage: baseImage, fileName: file.baseFile)
+        base = CollageBase(url: baseURL, cgImage: baseImage, fileName: file.baseFile, title: file.baseTitle)
+        baseHistory = (file.baseHistory ?? []).compactMap { saved -> CollageBaseVersion? in
+            guard let image = Self.loadImage(folder.appendingPathComponent(saved.file)) else { return nil }
+            return CollageBaseVersion(base: CollageBase(url: baseURL, cgImage: image, fileName: saved.file, title: saved.title),
+                                      offset: CGPoint(x: saved.offsetX, y: saved.offsetY))
+        }
         layers = loaded
         selectedID = nil
         brushMode = nil
         split = nil
+        inpaint = nil
+        expand = nil
         pendingClean = nil
         extraPrompt = file.extraPrompt
         resolution = model.convertResolution(file.resolution, forEdit: true)
@@ -1459,7 +1859,7 @@ extension CollageModel {
         projectName = file.name
         projectCreated = file.created
         // Al guardar de nuevo se reescriben las capas con nombres nuevos y se borran los antiguos.
-        savedImages = [file.baseFile]
+        savedImages = Set([file.baseFile] + baseHistory.map(\.base.fileName))
         lastSavedSignature = nil
         if missing > 0 {
             state.alert = AppAlert(title: "Collage abierto con avisos",

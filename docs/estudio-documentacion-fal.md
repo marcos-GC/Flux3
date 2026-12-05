@@ -152,7 +152,7 @@ La base más un máximo de 16 capas.
 
 ### Diferencia con SAM 3 que se avisa en la interfaz
 
-Las capas y el fondo **los genera el modelo**: pueden cambiar detalles, textos o caras respecto a la foto. No hace falta Borrar (la base ya viene limpia), pero tampoco hay máscara: «Borde» y «Recuperar» no aplican a estas capas, y la goma sí.
+Las capas y el fondo **los genera el modelo**: pueden cambiar detalles, textos o caras respecto a la foto. No hace falta Borrar (la base ya viene limpia), pero tampoco hay máscara de recorte: «Borde» y «Suavizar» no aplican a estas capas. La goma sí, y «Recuperar» devuelve lo borrado con ella.
 
 ---
 

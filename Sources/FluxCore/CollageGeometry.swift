@@ -253,6 +253,24 @@ public struct CollageProjectFile: Codable, Equatable, Sendable {
         }
     }
 
+    /// Una versión anterior del fondo (oculta): la base original tras separar, la de antes de un
+    /// inpaint o de ampliar el lienzo.
+    public struct BaseVersion: Codable, Equatable, Sendable {
+        public var file: String
+        public var title: String?
+        /// Dónde queda su esquina superior izquierda en el lienzo actual (distinto de 0 si después
+        /// se amplió el lienzo).
+        public var offsetX: Double
+        public var offsetY: Double
+
+        public init(file: String, title: String?, offsetX: Double = 0, offsetY: Double = 0) {
+            self.file = file
+            self.title = title
+            self.offsetX = offsetX
+            self.offsetY = offsetY
+        }
+    }
+
     public var version = 1
     public var name: String
     public var created: Date
@@ -263,9 +281,16 @@ public struct CollageProjectFile: Codable, Equatable, Sendable {
     public var resolution: String
     public var sendOriginals: Bool
     public var layers: [Layer]
+    /// Nombre de la versión actual del fondo («Inpaint – Fondo»…) y versiones anteriores, de la más
+    /// antigua a la más reciente. Opcionales: los collages de versiones anteriores no los tienen.
+    public var baseTitle: String?
+    public var baseHistory: [BaseVersion]?
 
     public init(name: String, created: Date, modified: Date, baseFile: String, baseSource: String?,
-                extraPrompt: String, resolution: String, sendOriginals: Bool, layers: [Layer]) {
+                extraPrompt: String, resolution: String, sendOriginals: Bool, layers: [Layer],
+                baseTitle: String? = nil, baseHistory: [BaseVersion]? = nil) {
+        self.baseTitle = baseTitle
+        self.baseHistory = baseHistory
         self.name = name
         self.created = created
         self.modified = modified
