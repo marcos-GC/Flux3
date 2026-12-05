@@ -1236,9 +1236,8 @@ extension CollageModel {
         var number = 0
         for item in built.layers {
             number += 1
-            let name = item.name?.trimmingCharacters(in: .whitespacesAndNewlines)
             let layer = CollageLayer(sourceURL: base.url, original: item.image, quad: CollageQuad(rect: item.rect),
-                                     title: (name?.isEmpty == false ? name : nil) ?? "Capa \(number)", isFromBase: true)
+                                     title: LayerSeparation.layerTitle(name: item.name, number: number), isFromBase: true)
             layers.append(layer)
             selectedID = layer.id
         }

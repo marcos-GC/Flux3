@@ -110,6 +110,57 @@ final class LayerSeparationTests: XCTestCase {
         XCTAssertEqual(LayerSeparation.splitPrompts("la"), ["la"], "una palabra sola no se quita aunque parezca un artículo")
     }
 
+    /// Nombres reales devueltos el 5-12-2026: 5 Pro, corto y en español; 5.5, una descripción en chino.
+    func testLayerTitle() {
+        XCTAssertEqual(LayerSeparation.layerTitle(name: "Sujeto principal de la obra", number: 1), "Sujeto principal de la obra")
+        XCTAssertEqual(LayerSeparation.layerTitle(name: "  Jarrón de cristal azul ", number: 2), "Jarrón de cristal azul")
+        XCTAssertEqual(LayerSeparation.layerTitle(name: "深夜街角玻璃转角餐厅外立面，含深绿色弧形外框", number: 3), "Capa 3")
+        XCTAssertEqual(LayerSeparation.layerTitle(name: nil, number: 4), "Capa 4")
+        XCTAssertEqual(LayerSeparation.layerTitle(name: "  ", number: 5), "Capa 5")
+        let long = LayerSeparation.layerTitle(name: "Barra de madera oscura con tazas blancas, vasos y taburetes redondos", number: 6)
+        XCTAssertEqual(long.count, 40)
+        XCTAssertTrue(long.hasSuffix("…"))
+        XCTAssertTrue(long.hasPrefix("Barra de madera oscura"))
+    }
+
+    /// Respuesta real de `fal-ai/sam-3/image` (5-12-2026): `masks` sin puntuación propia y
+    /// `metadata` con un `index` que no sigue el orden de la lista.
+    func testRealSam3ResponseDecodes() throws {
+        let data = Data(#"""
+        {"image":{"url":"https://v3b.fal.media/a.png","width":1800,"height":1200,"content_type":"image/png"},
+         "masks":[{"url":"https://v3b.fal.media/a.png","width":1800,"height":1200,"content_type":"image/png"},
+                  {"url":"https://v3b.fal.media/b.png","width":1800,"height":1200,"content_type":"image/png"}],
+         "metadata":[{"index":0,"score":0.95,"box":[0.31,0.61,0.13,0.18]},{"index":3,"score":0.90,"box":[0.73,0.60,0.09,0.05]}],
+         "scores":[0.95,0.90],"boxes":[[0.31,0.61,0.13,0.18],[0.73,0.60,0.09,0.05]]}
+        """#.utf8)
+        let response = try JSONDecoder().decode(Sam3Response.self, from: data)
+        XCTAssertEqual(response.masks.count, 2)
+        XCTAssertEqual(response.masks[1].width, 1800)
+    }
+
+    /// Respuesta real de Seedream 5 Pro Layerize (5-12-2026): tamaños `null`, base sin caja ni nombre.
+    /// La base devuelta medía 1376 × 752 y el PNG de la capa, 995 × 333: su caja ampliada.
+    func testRealLayerizeResponseAndPlacement() throws {
+        let data = Data(#"""
+        {"images":[{"url":"https://v3b.fal.media/base.png","content_type":"image/png","file_name":"b.png","file_size":1536522,"width":null,"height":null}],
+         "layers":[{"image":{"url":"https://v3b.fal.media/base.png","content_type":"image/png","file_name":"b.png","file_size":1536522,"width":null,"height":null},
+                    "z_index":0,"bounding_box":null,"name":null,"description":null},
+                   {"image":{"url":"https://v3b.fal.media/l.png","content_type":"image/png","file_name":"l.png","file_size":921276,"width":null,"height":null},
+                    "z_index":1,"bounding_box":{"absolute":[701,364,1210,535],"normalized":[509,484,879,711]},
+                    "name":"Sujeto principal de la obra","description":"…"}]}
+        """#.utf8)
+        let response = try JSONDecoder().decode(LayerizeResponse.self, from: data)
+        XCTAssertEqual(response.base?.image.url, "https://v3b.fal.media/base.png")
+        let layer = try XCTUnwrap(response.objects.first)
+        XCTAssertEqual(response.objects.count, 1)
+        // La imagen enviada medía 843 × 461: la caja se lleva a ese lienzo en proporción.
+        let base = CGSize(width: 1376, height: 752), canvas = CGSize(width: 843, height: 461)
+        let rect = try XCTUnwrap(LayerSeparation.canvasRect(box: try XCTUnwrap(layer.boundingBox), baseSize: base, canvas: canvas))
+        assertRect(rect, CGRect(x: 701.0 / 1376 * 843, y: 364.0 / 752 * 461, width: 509.0 / 1376 * 843, height: 171.0 / 752 * 461))
+        // El PNG (más grande que su caja, misma proporción) va dentro de la caja, no a lienzo completo.
+        XCTAssertFalse(LayerSeparation.isFullCanvas(layerSize: CGSize(width: 995, height: 333), baseSize: base, rect: rect, canvas: canvas))
+    }
+
     // MARK: Coste
 
     func testSam3CostIsPerObject() {

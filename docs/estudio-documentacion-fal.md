@@ -3,6 +3,8 @@
 **Fuentes:** https://docs.fal.ai (cola, autenticación, errores, archivos) y las páginas de API de cada modelo en https://fal.ai/models (`fal-ai/sam-3/image`, `bytedance/seedream/v5/pro/layerize`, `bytedance/seedream/v5.5/layerize`). Leídas el **5 de diciembre de 2026**.
 **Para qué:** la fase 2 del compositor por capas del Collage. Con SAM 3 se piden máscaras de lo que se escribe; con Seedream Layerize, la base reconstruida y las capas ya hechas.
 
+**Comprobado con peticiones reales el 5-12-2026** (§8): SAM 3, Seedream 5 Pro Layerize y Seedream 5.5 Layerize, a través del conector de fal.ai y con imágenes de ejemplo por URL.
+
 Convenciones: los nombres de campos y valores van en inglés, tal como los acepta la API. ⚠️ marca algo que la documentación no aclara o que difiere del encargo. 🔬 marca lo que **no se ha podido probar con una petición real** (no había clave de fal.ai al escribir el código) y que la app resuelve de forma defensiva.
 
 ---
@@ -105,7 +107,7 @@ Respuesta:
 
 ### Lo que no aclara la documentación
 
-- ⚠️ **¿Una máscara por instancia o una combinada?** No lo dice. La app pide `return_multiple_masks: true` y `max_masks: 8`, y trata cada máscara devuelta como un objeto distinto que el usuario puede quitar con un clic antes de separar. 🔬 Si SAM devolviera variantes de un mismo objeto en lugar de instancias, aparecerían solapadas: se descartarían a mano.
+- ⚠️ **¿Una máscara por instancia o una combinada?** No lo dice; en la prueba del §8 devolvió una por objeto. La app pide `return_multiple_masks: true` y `max_masks: 8`, y trata cada máscara devuelta como un objeto distinto que el usuario puede quitar con un clic antes de separar. 🔬 Si SAM devolviera variantes de un mismo objeto en lugar de instancias, aparecerían solapadas: se descartarían a mano.
 - ⚠️ **`apply_mask`** solo se describe como «aplicar la máscara sobre la imagen». La app envía `false` para recibir máscaras puras. 🔬 Por si acaso, `GrayMask.fromModelOutput` acepta las dos formas: si la imagen trae transparencia real usa el alfa; si es opaca, la luminosidad (blanco = objeto).
 - ⚠️ **Resolución máxima:** no se indica. La app envía ≤ 2560 px y lleva cada máscara al tamaño exacto de la base, venga a la resolución que venga.
 - **Varios objetos:** como el `prompt` es una sola cadena, «la mesa y la lámpara» se parte en «mesa» y «lámpara» (comas, «y», «and»…; hasta 8) y se hace **una petición por objeto**. El coste que se enseña es 0,005 $ × objetos.
@@ -146,9 +148,9 @@ La base más un máximo de 16 capas.
 ### Lo que no aclara la documentación
 
 - ⚠️ **Reescalado:** la base devuelta puede no medir lo mismo que la enviada (`image_size: auto`). Las cajas vienen en píxeles de esa base. `LayerSeparation.canvasRect` las lleva a nuestro lienzo en proporción y la base devuelta se remuestrea al tamaño del lienzo, de modo que las capas que ya hubiera no se mueven.
-- ⚠️ **¿PNG recortado a la caja o a lienzo completo?** No lo dice. 🔬 `LayerSeparation.isFullCanvas` lo decide por la forma: si el PNG mide lo mismo que la base y la caja es claramente menor, se coloca ocupando todo el lienzo; si no, dentro de su caja.
+- ⚠️ **¿PNG recortado a la caja o a lienzo completo?** No lo dice. En las pruebas del §8 vienen recortados a la caja y ampliados. `LayerSeparation.isFullCanvas` lo decide por la forma: si el PNG mide lo mismo que la base y la caja es claramente menor, se coloca ocupando todo el lienzo; si no, dentro de su caja.
 - El ejemplo del esquema omite `z_index`; sin él, la base es la capa sin caja y el orden es el recibido.
-- **Nombres en español:** se añade «Return layer names in Spanish.» al prompt. 🔬 Sin probar si el modelo lo respeta; si `name` viene vacío, la capa se llama «Capa N».
+- **Nombres en español:** se añade «Return layer names in Spanish.» al prompt. 5 Pro lo respeta; 5.5 no (§8). Si `name` viene vacío, es largo o no está en alfabeto latino, la capa se llama «Capa N».
 
 ### Diferencia con SAM 3 que se avisa en la interfaz
 
@@ -181,8 +183,33 @@ No hay ninguna contradicción que impida hacer lo pedido. Lo que conviene saber:
 
 ## 7. Qué queda por comprobar con una clave real
 
+Las pruebas del §8 se hicieron con el conector de fal.ai, que envía la imagen por URL y se autentica por su cuenta. Por eso siguen sin comprobar las dos cosas que dependen de cómo llama la app:
+
 - Que una clave válida supera «Probar» (404 esperado).
-- Que SAM 3 con `return_multiple_masks: true` devuelve una máscara por objeto y en qué formato (alfa o blanco y negro).
 - Que fal acepta el `data:` URI de una base de 2560 px.
-- Si Seedream devuelve las capas recortadas o a lienzo completo, y a qué resolución la base.
-- Los precios reales cobrados frente a los estimados.
+- Los precios reales cobrados frente a los estimados (el conector no devuelve el coste de cada petición).
+
+## 8. Pruebas con peticiones reales (5-12-2026)
+
+Cuatro peticiones, con los mismos campos que envía la app.
+
+### SAM 3 (`fal-ai/sam-3/image`)
+
+Imagen de ejemplo de la documentación (una camioneta, 1800 × 1200), `prompt: "wheel"`, `apply_mask: false`, `return_multiple_masks: true`, `max_masks: 8`.
+
+- ✅ **Una máscara por objeto:** devolvió 4 máscaras, una por rueda visible, cada una con su caja distinta (puntuaciones 0,95 · 0,95 · 0,91 · 0,88).
+- ✅ **Formato de la máscara:** PNG en grises de un canal (0 y 255), opaco, **del mismo tamaño que la imagen enviada**. Es el caso «luminosidad» de `GrayMask.fromModelOutput`.
+- `image` es la primera máscara repetida (con `apply_mask: false`).
+- ⚠️ `scores` y `boxes` vienen ordenados de mayor a menor puntuación y **no siempre en el orden de `masks`**: `metadata[].index` dice a qué máscara corresponde cada uno (en la prueba, la tercera puntuación era de la máscara 3). La app no usa las puntuaciones para nada, así que no afecta.
+
+### Seedream Layerize (5 Pro y 5.5)
+
+Imagen de ejemplo de la documentación (843 × 461).
+
+- ✅ **La respuesta se lee con el código de la app:** `layers[0]` es la base (`z_index: 0`, sin caja ni nombre) y después las capas con `z_index` creciente. `width` y `height` de las imágenes vienen `null`; hay además un campo `images` con las mismas imágenes.
+- ✅ **La base se reescala:** con `image_size: auto` devolvió 1376 × 752 (5 Pro) y 1385 × 757 (5.5) para una entrada de 843 × 461. Las cajas vienen en píxeles de esa base, como se suponía; la app las lleva a su lienzo en proporción.
+- ✅ **Las capas vienen recortadas a su caja, pero ampliadas:** el PNG tiene la proporción de su caja y más resolución (995 × 333 para una caja de 509 × 171). No vienen a lienzo completo. Colocando cada PNG dentro de su caja se reconstruye la imagen original (diferencia media de 7–12 niveles sobre 255, frente a 17–60 desplazándola 12 px o sin la capa). Es lo que hace la app.
+- Dentro del PNG puede haber margen transparente: la caja no siempre ciñe el contenido.
+- ✅ **5 Pro respeta el prompt:** con «only the main subject, as a single layer» devolvió la base y una sola capa, con nombre corto en español («Sujeto principal de la obra»).
+- ❌ **5.5 no devuelve los nombres en español:** tanto con «Return layer names in Spanish.» como con «Return name and description in Spanish.» devolvió en `name` una descripción larga en chino (igual que `description`). La app ya no usa esos nombres: si no son cortos y en alfabeto latino, la capa se llama «Capa N» (`LayerSeparation.layerTitle`).
+- ✅ `max_images` de 5.5 se respeta (3 y 4 en las pruebas).

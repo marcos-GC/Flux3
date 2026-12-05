@@ -56,7 +56,8 @@ public struct Sam3Response: Decodable, Equatable, Sendable {
     public let masks: [FalImage]
     public let scores: [Double?]?
 
-    /// Puntuación de la máscara `index`, si fal la ha devuelto.
+    /// Puntuación en la posición `index` de `scores`. Ojo: fal ordena `scores` y `boxes` de mayor
+    /// a menor puntuación, que no siempre es el orden de `masks` (comprobado el 5-12-2026).
     public func score(at index: Int) -> Double? {
         guard let scores, scores.indices.contains(index) else { return nil }
         return scores[index]
@@ -201,6 +202,17 @@ public enum LayerSeparation {
         guard !clean.isEmpty else { return names }
         let sentence = ".!?".contains(clean.last!) ? clean : clean + "."
         return "Separate into layers: \(sentence) \(names)"
+    }
+
+    /// Nombre de una capa de Layerize. Seedream 5 Pro devuelve nombres cortos en el idioma pedido;
+    /// Seedream 5.5 ignora la petición y devuelve descripciones largas en chino (comprobado el
+    /// 5-12-2026). Sin un nombre corto y legible, la capa se llama «Capa N».
+    public static func layerTitle(name: String?, number: Int, maxLength: Int = 40) -> String {
+        let fallback = "Capa \(number)"
+        guard let clean = name?.trimmingCharacters(in: .whitespacesAndNewlines), !clean.isEmpty else { return fallback }
+        // Solo alfabeto latino (con acentos) y signos corrientes.
+        guard clean.unicodeScalars.allSatisfy({ $0.value < 0x250 || (0x2000...0x206F).contains($0.value) }) else { return fallback }
+        return clean.count > maxLength ? String(clean.prefix(maxLength - 1)) + "…" : clean
     }
 
     /// `data:` URI para el campo `image_url` (fal lo acepta en lugar de una URL).
