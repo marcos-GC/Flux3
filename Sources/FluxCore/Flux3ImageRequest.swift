@@ -23,9 +23,11 @@ public struct Flux3ImageRequest: Encodable, Sendable, Equatable {
     public var resolution: String?
     public var safetyTolerance: Int?
     public var grounding: Bool?
+    public var width: Int?
+    public var height: Int?
 
     enum CodingKeys: String, CodingKey {
-        case prompt, images, resolution, grounding
+        case prompt, images, resolution, grounding, width, height
         case aspectRatio = "aspect_ratio"
         case safetyTolerance = "safety_tolerance"
     }
@@ -36,12 +38,23 @@ public struct Flux3ImageRequest: Encodable, Sendable, Equatable {
         aspectRatio: String = "auto",
         resolution: String = "1k",
         safetyTolerance: Int = SafetyTolerance.defaultValue,
-        grounding: Bool = true
+        grounding: Bool = true,
+        width: Int? = nil,
+        height: Int? = nil
     ) {
         self.prompt = prompt
         self.images = images.isEmpty ? nil : Array(images.prefix(Flux3Image.maxReferenceImages))
-        self.aspectRatio = aspectRatio == "auto" ? nil : aspectRatio
-        self.resolution = resolution
+        if let width, let height,
+           ImageModel.flux3.isValidExactSize(width: width, height: height, withReferences: !images.isEmpty) {
+            // `width` y `height` mandan sobre proporción y resolución.
+            self.width = width
+            self.height = height
+            self.aspectRatio = nil
+            self.resolution = nil
+        } else {
+            self.aspectRatio = aspectRatio == "auto" ? nil : aspectRatio
+            self.resolution = resolution
+        }
         self.safetyTolerance = SafetyTolerance.clamp(safetyTolerance, for: .flux3Image)
         self.grounding = grounding ? nil : false
     }
@@ -64,9 +77,11 @@ public struct Flux3KleinImageRequest: Encodable, Sendable, Equatable {
     public var seed: Int?
     public var steps: Int?
     public var outputFormat: String?
+    public var width: Int?
+    public var height: Int?
 
     enum CodingKeys: String, CodingKey {
-        case prompt, images, resolution, seed, steps
+        case prompt, images, resolution, seed, steps, width, height
         case aspectRatio = "aspect_ratio"
         case safetyTolerance = "safety_tolerance"
         case outputFormat = "output_format"
@@ -80,13 +95,23 @@ public struct Flux3KleinImageRequest: Encodable, Sendable, Equatable {
         safetyTolerance: Int = SafetyTolerance.defaultValue,
         seed: Int? = nil,
         steps: Int? = nil,
-        outputFormat: ToolOutputFormat = .jpeg
+        outputFormat: ToolOutputFormat = .jpeg,
+        width: Int? = nil,
+        height: Int? = nil
     ) {
         self.prompt = prompt
         self.images = images.isEmpty ? nil : Array(images.prefix(ImageModel.maxReferenceImages))
-        self.aspectRatio = aspectRatio == "auto" ? nil : aspectRatio
-        // `match_input` no existe en Klein: se deja la resolución por defecto.
-        self.resolution = ImageModel.klein.resolutions.contains(resolution) ? resolution : "1k"
+        if let width, let height,
+           ImageModel.klein.isValidExactSize(width: width, height: height, withReferences: !images.isEmpty) {
+            self.width = width
+            self.height = height
+            self.aspectRatio = nil
+            self.resolution = nil
+        } else {
+            self.aspectRatio = aspectRatio == "auto" ? nil : aspectRatio
+            // `match_input` no existe en Klein: se deja la resolución por defecto.
+            self.resolution = ImageModel.klein.resolutions.contains(resolution) ? resolution : "1k"
+        }
         self.safetyTolerance = SafetyTolerance.clamp(safetyTolerance, for: .flux3ImageKlein)
         self.seed = seed.map { min(max($0, Self.seedRange.lowerBound), Self.seedRange.upperBound) }
         let clampedSteps = steps.map { min(max($0, Self.stepsRange.lowerBound), Self.stepsRange.upperBound) }
@@ -286,7 +311,7 @@ extension ImageModel {
             return .flux3(Flux3ImageRequest(
                 prompt: prompt, images: images, aspectRatio: convertAspectRatio(options.aspectRatio),
                 resolution: resolution, safetyTolerance: options.safetyTolerance,
-                grounding: options.grounding != .off
+                grounding: options.grounding != .off, width: options.width, height: options.height
             ))
         case .flux31:
             return .flux31(Flux31ImageRequest(
@@ -302,7 +327,7 @@ extension ImageModel {
                 prompt: prompt, images: images, aspectRatio: convertAspectRatio(options.aspectRatio),
                 resolution: convertResolution(options.resolution, forEdit: !images.isEmpty),
                 safetyTolerance: options.safetyTolerance, seed: options.seed, steps: options.steps,
-                outputFormat: options.outputFormat
+                outputFormat: options.outputFormat, width: options.width, height: options.height
             ))
         }
     }

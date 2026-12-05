@@ -142,6 +142,8 @@ private struct ImageSettingsPopover: View {
 
             SeedControl(model: model, seed: $state.imageParams.seed, steps: $state.imageParams.steps)
 
+            ExactSizeControl(model: model, width: $state.imageParams.width, height: $state.imageParams.height)
+
             Text(model.seedNote)
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.textSecondary)

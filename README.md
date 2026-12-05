@@ -1,6 +1,6 @@
 # FLUX Studio
 
-App para Mac (macOS 14 o superior) que usa la API de Black Forest Labs (**FLUX 3.1** y **FLUX 3**) para generar y editar imágenes y vídeos. Pensada para el estudio: se trabaja en una sola pantalla, con la imagen en grande, las herramientas a la izquierda y los resultados en una tira a la derecha.
+App para Mac (macOS 14 o superior) que usa la API de Black Forest Labs (**FLUX 3.1**, **FLUX 3** y **Klein**) para generar y editar imágenes y vídeos. Pensada para el estudio: se trabaja en una sola pantalla, con la imagen en grande, las herramientas a la izquierda y los resultados en una tira a la derecha.
 
 ## Instalar y actualizar
 
@@ -67,19 +67,22 @@ Al arrastrar una imagen sobre la pantalla aparecen dos zonas:
 - **Editar esta imagen** (izquierda): se abre en grande y directamente en **Editar**.
 - **Usar como referencia** (derecha): se añade a la caja de **Generar** como «image 1», «image 2»… (hasta 10).
 
-### Modelo de imagen: FLUX 3.1 o FLUX 3
+### Modelo de imagen: FLUX 3.1, FLUX 3 o Klein
 
-El chip del modelo (en la barra de **Generar**, **Editar** y **Collage**, en los ajustes de **Rellenar** o en **Ajustes → Modelo de imagen**) elige entre **FLUX 3.1 Image** (por defecto) y **FLUX 3 Image**. Es una sola elección para toda la app y, al cambiarla, se reajusta todo solo:
+El chip del modelo (en la barra de **Generar**, **Editar** y **Collage**, en los ajustes de **Rellenar** o en **Ajustes → Modelo de imagen**) elige entre **FLUX 3.1 Image** (por defecto), **FLUX 3 Image** y **FLUX 3 Image Klein** (unas 5 veces más barato, para borradores y ediciones en volumen). Es una sola elección para toda la app y, al cambiarla, se reajusta todo solo:
 
-| | FLUX 3.1 Image | FLUX 3 Image |
-|---|---|---|
-| Proporción | Auto, **Como la imagen 1** y 15 fijas | Auto y 15 fijas |
-| Resolución | Auto, 1–16 MP, 1K/2K/4K, HD/Full HD/QHD/4K UHD y, al editar, **Como la original** | 768, 1K, 1,5K, 2K, 4K y, al editar, Como la original (≤4 MP) |
-| Modo | **Calidad** o **Rápido** («Ajustes» de la barra) | — |
-| Consulta en internet | Desactivada, **Automática** (por defecto en la app) o Siempre | Activada o no |
-| Editar con regiones | Cajas en el campo `bounding_boxes` (coordenadas 0–1, hasta 32) | Cajas como filas JSON dentro del prompt (0–1000) |
-| Rellenar | La zona pintada va como **máscara**: lo de fuera queda idéntico píxel a píxel | Edita y pega solo lo pintado sobre la foto |
-| Formato | JPEG o PNG (según el formato por defecto de Ajustes) | Lo elige el modelo |
+| | FLUX 3.1 Image | FLUX 3 Image | Klein |
+|---|---|---|---|
+| Proporción | Auto, **Como la imagen 1** y 15 fijas | Auto y 15 fijas | Auto y 15 fijas |
+| Resolución | Auto, 1–16 MP, 1K/2K/4K, HD/Full HD/QHD/4K UHD y, al editar, **Como la original** | 768, 1K, 1,5K, 2K, 4K y, al editar, Como la original (≤4 MP) | 768, 1K, 1,5K, 2K, 4K (sin «Como la original») |
+| Tamaño exacto | 0,25–16,8 MP, lado ≥177 px | 256–6256 px por lado, ≤16,8 MP (4 MP con referencias) | Igual que FLUX 3, desde 64 px |
+| Modo | **Calidad** o **Rápido** («Ajustes» de la barra) | — | **Semilla** y **pasos** (1–16) |
+| Consulta en internet | Desactivada, **Automática** (por defecto en la app) o Siempre | Activada o no | No tiene |
+| Editar con regiones | Cajas en el campo `bounding_boxes` (coordenadas 0–1, hasta 32) | Cajas como filas JSON dentro del prompt (0–1000) | Como FLUX 3 |
+| Rellenar | La zona pintada va como **máscara**: lo de fuera queda idéntico píxel a píxel | Edita y pega solo lo pintado sobre la foto | Como FLUX 3 |
+| Formato | JPEG o PNG (según el formato por defecto de Ajustes) | Lo elige el modelo | JPEG o PNG |
+
+El **tamaño exacto** (en «Ajustes» de la barra de Generar) manda sobre proporción y resolución; si no cumple los límites del modelo se avisa y no se envía. Con Klein y una **semilla** fija, el mismo prompt da la misma imagen, así que se puede cambiar una palabra y comparar; **Reutilizar** recupera la semilla.
 
 Las opciones que no existen en el modelo nuevo pasan a su equivalente más cercano (p. ej. 1,5K → 2 MP; «Como la original» se mantiene). El botón **Mejorar** y el **Asistente** usan la guía de prompting del modelo elegido. **Reutilizar** recupera también el modelo con el que se hizo la imagen.
 
@@ -94,9 +97,9 @@ Las opciones que no existen en el modelo nuevo pasan a su equivalente más cerca
 | **Ampliar** | Outpainting: extender la imagen | Elige la proporción del lienzo o los píxeles, arrastra la imagen dentro del lienzo y, si quieres, describe la zona nueva. |
 | **Deblur** | Quitar desenfoque | Pulsa generar. |
 | **Probador** | Vestir a una persona con una prenda | La persona es la imagen seleccionada; añade la prenda y descríbela en inglés. |
-| **Vídeo** | FLUX 3 Video | Texto a vídeo, Imagen a vídeo (1–10 fotogramas clave, con segundos opcionales), Continuar, Editar y Escalar vídeo. **Borrador rápido** para probar barato y luego «Renderizar a calidad final» (antes de una hora). |
+| **Vídeo** | FLUX 3 Video | Texto a vídeo, Imagen a vídeo (1–10 fotogramas clave, con segundos opcionales), Continuar (5–15 s), Editar y Escalar vídeo. Resolución HD, Full HD, **2K** o **4K** (al pasar el ratón se ve el precio por segundo). **Borrador rápido** para probar barato y luego «Renderizar a calidad final» en Full HD, 2K o 4K (antes de una hora). |
 
-**Tolerancia de seguridad:** controla lo estricta que es la moderación de BFL (0 = muy estricto). No cambia el estilo. Va de 0 a 4 en FLUX 3 y 3.1 Image y en Vídeo, y de 0 a 5 en Borrar, Ampliar, Deblur y Probador.
+**Tolerancia de seguridad:** controla lo estricta que es la moderación de BFL (0 = muy estricto). No cambia el estilo. Va de 0 a 4 en FLUX 3, 3.1 y Klein y en Vídeo, y de 0 a 5 en Borrar, Ampliar, Deblur y Probador.
 
 ### Pintar y rellenar (inpainting con máscara)
 
@@ -190,6 +193,9 @@ El 1-11-2026 se contrastaron con la referencia oficial de la API (docs.bfl.ml) t
 
 - **FLUX 3 Image** (`flux-3-image`): `prompt`, `images`, `aspect_ratio`, `resolution` (también `match_input`), `safety_tolerance`, `grounding`. Correcto.
 - **FLUX 3.1 Image** (`flux-3.1-image`, documentación del 5-12-2026): `prompt`, `images` (hasta 10; 9 con `mask`), `mask` (blanco cambia, negro se conserva, a la proporción de la imagen 1), `aspect_ratio` (también `auto` y `match_first_image`), `resolution` (`auto`, `1MP`–`16MP`, `1k`/`2k`/`4k`, `hd`/`fhd`/`qhd`/`uhd`, `match_first_image`), `width`/`height` (0,25–16,82 MP, lado ≥177 px, hasta 8:1), `safety_tolerance` (0–4 en la app), `grounding` (`off`/`auto`/`force`), `bounding_boxes` (1–32; `bbox`, o `from`/`src_bbox`/`tgt_bbox` en ediciones, sin `src_bbox` con `from: "target"` y con `tgt_bbox: null` para quitar), `mode` (`quality`/`fast`) y `output_format` (`jpeg`/`png`). Solo se envía lo que no es el valor por defecto. Estados nuevos: `Reasoning`, ya contemplado.
+- **FLUX 3 Image Klein** (`flux-3-image-klein`, documentación del 5-12-2026): la misma petición que FLUX 3 sin `grounding` ni `match_input` (el esquema no admite campos extra), más `seed` (0–4294967295), `steps` (1–16, por defecto 16) y `output_format`.
+- **FLUX 3 Video** (`flux-3-video`, revisado el 5-12-2026): resoluciones `hd`, `fhd`, `qhd` y `uhd` (también en `draft_enhance`, cuyo valor por defecto es `fhd` y no se envía); `v2v` admite 5–15 s; `prompt` se envía siempre en t2v, i2v y v2v (vacío si no hay texto), porque el esquema lo exige.
+- **Sondeo** (`polling_url`): una tarea fallida que llega como 503 con JSON normal se detiene en lugar de esperar al tiempo límite; `No Card Generated` cuenta como fallo; los mensajes de moderación muestran `details["Moderation Reasons"]`; si la respuesta final trae `cost` (coste liquidado), se usa ese en el `.json` y en el contador de créditos.
 - **Ampliar** (`flux-tools/outpainting-v1`): `input_image`, `width`, `height` (mínimo 64), `prompt`, `reference_offset_x/y`, `auto_crop`, `mode` (`high`/`fast`), `disable_pup`, `safety_tolerance`, `output_format`. Correcto.
 - **Borrar** (`flux-tools/erase-v1`): `image`, `mask` (blanco = borrar, mismo tamaño que la imagen), `dilate_pixels` (0–25), `seed`, `safety_tolerance`, `output_format`. Correcto.
 - **Deblur** (`flux-tools/deblur-v1`): `image`, `seed`, `safety_tolerance`, `output_format`. Correcto.

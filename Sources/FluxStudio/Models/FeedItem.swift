@@ -66,6 +66,9 @@ struct ImageParams {
     var seed: Int?
     /// Pasos (solo Klein, 1–16).
     var steps = Flux3KleinImageRequest.defaultSteps
+    /// Tamaño exacto en píxeles (manda sobre proporción y resolución). nil = no se usa.
+    var width: Int?
+    var height: Int?
 
     init(model: ImageModel = .default) {
         resolution = model.defaultResolution
@@ -83,6 +86,6 @@ struct ImageParams {
     func options(outputFormat: ToolOutputFormat) -> FluxImageOptions {
         FluxImageOptions(aspectRatio: aspectRatio, resolution: resolution, safetyTolerance: safety,
                          grounding: grounding, quality: quality, outputFormat: outputFormat,
-                         seed: seed, steps: steps)
+                         width: width, height: height, seed: seed, steps: steps)
     }
 }

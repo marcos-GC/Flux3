@@ -68,4 +68,26 @@ final class KleinTests: XCTestCase {
         XCTAssertEqual(PromptEnhancer.systemPrompt(for: .image, model: .klein),
                        PromptEnhancer.systemPrompt(for: .image, model: .flux3))
     }
+
+    func testExactSizePerModel() throws {
+        XCTAssertTrue(ImageModel.flux3.isValidExactSize(width: 3000, height: 2000))
+        XCTAssertFalse(ImageModel.flux3.isValidExactSize(width: 3000, height: 2000, withReferences: true), "más de 4 MP con referencias")
+        XCTAssertFalse(ImageModel.flux3.isValidExactSize(width: 200, height: 800))
+        XCTAssertTrue(ImageModel.klein.isValidExactSize(width: 200, height: 800))
+        XCTAssertFalse(ImageModel.klein.isValidExactSize(width: 64, height: 1000), "más de 8:1")
+
+        let body = try json(Flux3ImageRequest(prompt: "p", aspectRatio: "16:9", resolution: "2k", width: 1600, height: 900))
+        XCTAssertEqual(body["width"] as? Int, 1600)
+        XCTAssertEqual(body["height"] as? Int, 900)
+        XCTAssertNil(body["resolution"])
+        XCTAssertNil(body["aspect_ratio"])
+
+        let invalid = try json(Flux3ImageRequest(prompt: "p", width: 100, height: 100))
+        XCTAssertNil(invalid["width"])
+        XCTAssertEqual(invalid["resolution"] as? String, "1k")
+
+        let viaModel = try json(ImageModel.klein.request(prompt: "p", options: FluxImageOptions(width: 512, height: 768)))
+        XCTAssertEqual(viaModel["width"] as? Int, 512)
+        XCTAssertNil(viaModel["resolution"])
+    }
 }

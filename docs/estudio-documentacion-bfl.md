@@ -446,17 +446,21 @@ Los ejemplos de las guías de casos de uso **se generaron con FLUX.2**. La docum
 
 ## 10. Implicaciones para FLUX Studio (comparando el código actual con la documentación)
 
-| Tema | Estado en la app | Según la documentación | Prioridad |
-|---|---|---|---|
-| FLUX 3.1 Image | No existe (solo `flux-3-image`) | Disponible desde el 3-12: máscara, `bounding_boxes`, `mode` fast/quality, 4K más barato, tamaños 1–16 MP, png | **Alta** |
-| Máscara real en «Rellenar»/«Editar» | FLUX 3 no admite máscara | 3.1 `mask` bloquea los píxeles negros exactos | Alta (con 3.1) |
-| Klein | No existe | Unas 5× más barata, con seed: buena para borradores o «variaciones» | Media |
-| Vídeo `qhd`/`uhd` | Solo `hd`/`fhd` | `qhd` y `uhd` disponibles desde el 10-9-2026 (también en `draft_enhance`) | Media |
-| Grounding | Bool, activado por defecto (correcto para FLUX 3) | En 3.1 es `off`/`auto`/`force` con `off` por defecto: hay que mapearlo al añadir 3.1 | Al añadir 3.1 |
-| Coordenadas de las cajas | 0–1000 dentro del prompt (FLUX 3) | 3.1: 0–1 en un campo aparte y `from: "target"` en vez de `null` para "New" | Al añadir 3.1 |
-| `result.prompt` | (revisar) | Muestra cómo expandió el modelo el prompt: útil en «Ver prompt» y en el asistente | Baja |
-| Coste | (revisar) | `cost` en la respuesta del envío y coste liquidado en el polling | Baja |
-| Guía del asistente (`FluxGuide.swift`, versión 2026-11-01b) | Basada en la documentación de FLUX 3 | Añadir 3.1, la máscara, `fast`/`quality` y la pauta de vídeo | Media |
+| Tema | Estado en la app (5-12-2026, tras revisar el código) | Según la documentación |
+|---|---|---|
+| FLUX 3.1 Image | ✅ Ya estaba hecho en otra rama (`funny-fermat-wnknps`) y se ha integrado | Máscara, `bounding_boxes`, `mode`, 1–16 MP, png |
+| Máscara real en «Rellenar»/«Editar» | ✅ Ya estaba (con 3.1) | `mask` bloquea los píxeles negros exactos |
+| Grounding | ✅ Ya estaba: bool en FLUX 3, `off`/`auto`/`force` en 3.1 | |
+| Coordenadas de las cajas | ✅ Ya estaba: 0–1000 en el prompt (FLUX 3), 0–1 en `bounding_boxes` con `from: "target"` (3.1) | |
+| `result.prompt` | ✅ Ya estaba: se guarda y se muestra como «prompt expandido» | |
+| Coste | ✅ El del envío ya estaba; **añadido** el coste liquidado del polling | `cost` en el envío y en la respuesta final |
+| Klein | ✅ **Añadido** como tercer modelo, con semilla, pasos y PNG | ~5× más barato, sin grounding ni `match_input` |
+| Tamaño exacto (`width`/`height`) | ✅ **Añadido** en los tres modelos, con los límites de cada uno | Manda sobre proporción y resolución |
+| Vídeo `qhd`/`uhd` | ✅ **Añadido**, también en el render final del borrador | Desde el 10-9-2026 |
+| Continuar vídeo | ✅ **Corregido**: duración de 5 a 15 s | El esquema limita `v2v` a 15 s |
+| `prompt` en vídeo | ✅ **Corregido**: se envía siempre en t2v/i2v/v2v | Campo obligatorio en el esquema |
+| Polling | ✅ **Corregido**: 503 con estado final, `No Card Generated`, motivos de moderación | §2.2 y §2.3 |
+| Guía del asistente y mejorador | ✅ 3.1 ya estaba; **añadidas** las diferencias de Klein y los consejos de vídeo que faltaban («exactly once», idioma del diálogo, nombrar la fuente del sonido, 2–3 planos con escalas distintas) | |
 
 ---
 

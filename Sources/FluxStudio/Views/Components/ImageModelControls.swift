@@ -97,6 +97,54 @@ struct SeedControl: View {
     }
 }
 
+/// Tamaño exacto en píxeles (`width` y `height`). Vacío = se usan proporción y resolución.
+struct ExactSizeControl: View {
+    let model: ImageModel
+    @Binding var width: Int?
+    @Binding var height: Int?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text("Tamaño exacto").font(.system(size: 13))
+                Spacer()
+                field("Ancho", $width)
+                Text("×").foregroundStyle(Theme.textSecondary)
+                field("Alto", $height)
+                if width != nil || height != nil {
+                    Button { width = nil; height = nil } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.borderless)
+                        .help("Usar proporción y resolución")
+                }
+            }
+            Text(note)
+                .font(.system(size: 11))
+                .foregroundStyle(isInvalid ? Color.orange : Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var isInvalid: Bool {
+        guard let width, let height else { return width != nil || height != nil }
+        return !model.isValidExactSize(width: width, height: height)
+    }
+
+    private var note: String {
+        if isInvalid { return "Este tamaño no vale y no se enviará. " + model.exactSizeRule }
+        if width != nil { return "Manda sobre proporción y resolución. " + model.exactSizeRule }
+        return "Opcional, en píxeles. " + model.exactSizeRule
+    }
+
+    private func field(_ title: String, _ value: Binding<Int?>) -> some View {
+        TextField(title, text: Binding(
+            get: { value.wrappedValue.map(String.init) ?? "" },
+            set: { text in value.wrappedValue = Int(text.filter(\.isNumber).prefix(5)) }
+        ))
+        .textFieldStyle(.roundedBorder)
+        .frame(width: 62)
+    }
+}
+
 /// Calidad o rápido (solo FLUX 3.1; en FLUX 3 no se muestra).
 struct QualityModeControl: View {
     let model: ImageModel

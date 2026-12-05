@@ -254,6 +254,32 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
     /// Admite semilla (`seed`) y número de pasos (`steps`): solo Klein.
     public var supportsSeed: Bool { self == .klein }
 
+    /// Tamaño exacto en píxeles (`width` + `height`) admitido por el modelo.
+    /// - FLUX 3: 256–6256 px por lado, hasta 16,8 MP (4 MP con referencias) y 8:1.
+    /// - Klein: igual pero desde 64 px.
+    /// - FLUX 3.1: de 0,25 a 16,82 MP, lado mínimo 177 px y 8:1.
+    public func isValidExactSize(width: Int, height: Int, withReferences: Bool = false) -> Bool {
+        switch self {
+        case .flux31:
+            return Flux31ImageRequest.isValidSize(width: width, height: height)
+        case .flux3, .klein:
+            let minSide = self == .klein ? 64 : 256
+            guard (minSide...6256).contains(width), (minSide...6256).contains(height) else { return false }
+            let maxArea = withReferences ? 4_194_304 : 16_777_216
+            let ratio = Double(max(width, height)) / Double(min(width, height))
+            return width * height <= maxArea && ratio <= 8
+        }
+    }
+
+    /// Límites del tamaño exacto, para mostrarlos al usuario.
+    public var exactSizeRule: String {
+        switch self {
+        case .flux31: return "De 0,25 a 16,8 MP, lado mínimo 177 px, proporción hasta 8:1."
+        case .flux3: return "De 256 a 6256 px por lado, hasta 16,8 MP (4 MP con referencias), proporción hasta 8:1."
+        case .klein: return "De 64 a 6256 px por lado, hasta 16,8 MP (4 MP con referencias), proporción hasta 8:1."
+        }
+    }
+
     public static let maxReferenceImages = 10
     /// Con máscara la API admite 9 imágenes: la máscara cuenta como la décima.
     public static let maxReferenceImagesWithMask = 9
