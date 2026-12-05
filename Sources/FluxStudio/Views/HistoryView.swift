@@ -267,7 +267,7 @@ private struct HistoryDetailView: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .bold))
                     .frame(width: 26, height: 26)
-                    .background(Circle().fill(Color.white))
+                    .background(Circle().fill(Theme.surface))
                     .overlay(Circle().strokeBorder(Theme.border))
             }
             .buttonStyle(.plain)
@@ -276,7 +276,6 @@ private struct HistoryDetailView: View {
         }
         // Se decodifica en segundo plano (y de un vídeo se muestra un fotograma).
         .task { image = await ThumbnailLoader.load(item.fileURL, maxPixelSize: 3000) }
-        .preferredColorScheme(.light)
     }
 
     private func info(_ label: String, _ value: String) -> some View {

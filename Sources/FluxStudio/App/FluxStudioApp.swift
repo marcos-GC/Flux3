@@ -37,9 +37,13 @@ struct FluxStudioApp: App {
             }
             // Herramientas con ⌘1…⌘9, en el mismo orden que la barra lateral.
             CommandMenu("Herramientas") {
-                ForEach(Array(WorkspaceTool.allCases.enumerated()), id: \.element) { index, tool in
-                    Button(tool.title) { state.selectTool(tool) }
-                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
+                ForEach(WorkspaceTool.groups) { group in
+                    Section(group.title) {
+                        ForEach(group.tools) { tool in
+                            Button(tool.title) { state.selectTool(tool) }
+                                .keyboardShortcut(KeyEquivalent(Character(String(tool.shortcutNumber))), modifiers: .command)
+                        }
+                    }
                 }
                 Divider()
                 Button("Historial") { state.mode = .history }

@@ -50,12 +50,14 @@ struct RegionInspector: View {
                 }
                 .buttonStyle(.plain)
                 .help("Hecho")
+                .accessibilityLabel("Hecho")
                 Button { model.removeRegion(region.id) } label: {
                     Image(systemName: "trash").font(.system(size: 12))
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Theme.danger)
                 .help("Borrar región (⌫)")
+                .accessibilityLabel("Borrar región")
             }
 
             Picker("Tipo", selection: Binding(
@@ -80,7 +82,7 @@ struct RegionInspector: View {
                         .lineLimit(1...6)
                         .focused($focused)
                         .padding(8)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.white))
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.field))
                         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.border))
                         .onSubmit { model.selectedRegionID = nil }
 

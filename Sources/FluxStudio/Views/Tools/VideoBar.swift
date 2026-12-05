@@ -125,7 +125,7 @@ struct VideoBar: View {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .foregroundStyle(model.mode == mode ? Color.white : Theme.textPrimary)
+                    .foregroundStyle(model.mode == mode ? Theme.onAction : Theme.textPrimary)
                     .background(Capsule().fill(model.mode == mode ? Theme.action : .clear))
                     .contentShape(Capsule())
                 }
@@ -133,7 +133,7 @@ struct VideoBar: View {
             }
         }
         .padding(3)
-        .background(Capsule().fill(Color.white.opacity(0.6)))
+        .background(Capsule().fill(Theme.control))
         .overlay(Capsule().strokeBorder(Theme.border))
     }
 
@@ -278,7 +278,7 @@ struct VideoBar: View {
                     let x = CGFloat(min(frame.seconds, total) / max(total, 1)) * (geo.size.width - 14)
                     Text("\(index + 1)")
                         .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.onRegion)
                         .frame(width: 14, height: 14)
                         .background(Circle().fill(Theme.region))
                         .offset(x: x)
@@ -288,7 +288,7 @@ struct VideoBar: View {
         }
         .frame(height: 18)
         .overlay(alignment: .trailing) {
-            Text("\(Int(total)) s").font(.system(size: 9)).foregroundStyle(Theme.textSecondary).offset(y: 12)
+            Text("\(Int(total)) s").font(.system(size: 10)).foregroundStyle(Theme.textSecondary).offset(y: 12)
         }
     }
 }

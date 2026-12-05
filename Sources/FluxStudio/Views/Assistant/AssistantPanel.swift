@@ -222,13 +222,14 @@ struct AssistantPanel: View {
                 Button(action: send) {
                     Image(systemName: "arrow.up")
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.onAction)
                         .frame(width: 30, height: 30)
                         .background(Circle().fill(Theme.action.opacity(store.canSend ? 1 : 0.3)))
                 }
                 .buttonStyle(.plain)
                 .disabled(!store.canSend)
                 .help("Enviar (↩)")
+                .accessibilityLabel("Enviar")
             }
         }
         .padding(10)
@@ -294,7 +295,7 @@ private struct TurnView: View {
                 }
                 if let model = turn.model {
                     Text(model.contains("opus") ? "Opus" : (model.contains("sonnet") ? "Sonnet" : model))
-                        .font(.system(size: 9, weight: .medium))
+                        .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(Theme.textSecondary)
                 }
             }
@@ -319,17 +320,17 @@ private struct PromptCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 5) {
                 Text(suggestion.target == .edit ? "EDICIÓN" : "IMAGEN NUEVA")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.system(size: 10, weight: .bold))
                     .tracking(0.8)
                     .foregroundStyle(Theme.region)
                 ForEach(Array(suggestion.images.enumerated()), id: \.offset) { index, number in
                     Text("image \(index + 1) = #\(number)")
-                        .font(.system(size: 9, weight: .medium))
+                        .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(Theme.textSecondary)
                 }
                 Spacer(minLength: 0)
                 Text([suggestion.aspectRatio, suggestion.resolution].compactMap { $0 }.joined(separator: " · "))
-                    .font(.system(size: 9, weight: .medium))
+                    .font(.system(size: 10, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -359,7 +360,7 @@ private struct PromptCard: View {
             }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.85)))
+        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.field))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.region.opacity(0.35)))
     }
 }
@@ -379,7 +380,7 @@ private struct AttachmentThumb: View {
             .frame(width: 56, height: 56)
             .clipShape(RoundedRectangle(cornerRadius: 7))
             Text("#\(attachment.number)")
-                .font(.system(size: 9, weight: .bold))
+                .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 4)
                 .padding(.vertical, 1)
@@ -389,7 +390,7 @@ private struct AttachmentThumb: View {
         .overlay(alignment: .bottomTrailing) {
             Image(systemName: attachment.role.icon)
                 .font(.system(size: 8, weight: .bold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.onRegion)
                 .padding(3)
                 .background(Circle().fill(Theme.region))
                 .padding(3)
@@ -418,6 +419,7 @@ private struct PendingAttachmentChip: View {
                     .buttonStyle(.plain)
                     .offset(x: 4, y: -4)
                     .help("Quitar")
+                    .accessibilityLabel("Quitar")
                 }
             Menu {
                 ForEach(PromptAssistant.ImageRole.allCases) { role in
@@ -425,7 +427,7 @@ private struct PendingAttachmentChip: View {
                 }
             } label: {
                 Text(attachment.role.spanishName)
-                    .font(.system(size: 9, weight: .medium))
+                    .font(.system(size: 10, weight: .medium))
                     .lineLimit(1)
                     .frame(width: 56)
             }

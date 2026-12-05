@@ -27,7 +27,7 @@ struct EditToolbar: View {
     var body: some View {
         HStack(spacing: 0) {
             if canGoToOriginal {
-                ToolIconButton(icon: "backward.end",
+                ToolIconButton(icon: "backward.end", label: "Original",
                                help: "Original: volver a la imagen antes de editarla (⌘↑). Las ediciones siguen en la tira.") {
                     goToOriginal()
                 }
@@ -39,7 +39,7 @@ struct EditToolbar: View {
             ToolIconButton(icon: "arrow.uturn.forward", help: "Rehacer (⇧⌘Z)") { model.redo() }
                 .disabled(!model.canRedo)
             divider
-            ToolIconButton(icon: "plus.viewfinder", help: "Añadir región (o arrastra sobre la imagen para dibujarla)") { model.addDefaultRegion() }
+            ToolIconButton(icon: "plus.viewfinder", label: "Región", help: "Añadir región (o arrastra sobre la imagen para dibujarla)") { model.addDefaultRegion() }
                 .disabled(model.compareMode || viewer.isCropping)
             ToolIconButton(icon: model.showRegions ? "square.dashed" : "eye.slash",
                            help: model.showRegions ? "Ocultar regiones" : "Mostrar regiones",
@@ -53,7 +53,7 @@ struct EditToolbar: View {
                 confirmReset = true
             }
             divider
-            ToolIconButton(icon: "rectangle.split.2x1",
+            ToolIconButton(icon: "rectangle.split.2x1", label: "Comparar",
                            help: model.parentOfCurrent == nil
                                ? "Antes / Después: esta versión no sale de otra todavía"
                                : "Antes / Después: comparar con la versión de la que sale",
@@ -84,7 +84,7 @@ struct EditToolbar: View {
                             .monospacedDigit()
                     }
                     .foregroundStyle(Theme.textPrimary)
-                    .frame(height: 28)
+                    .frame(height: 32)
                     .padding(.horizontal, 4)
                 }
                 .menuStyle(.borderlessButton)

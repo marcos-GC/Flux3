@@ -361,7 +361,7 @@ struct BoxEditor: View {
             HStack(spacing: 5) {
                 Text(label)
                     .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.onRegion)
                     .padding(.horizontal, 6)
                     .frame(minWidth: 18, minHeight: 18)
                     .background(Capsule().fill(tint))
@@ -378,11 +378,12 @@ struct BoxEditor: View {
                     }
                     .buttonStyle(.plain)
                     .help("Quitar esta copia")
+                    .accessibilityLabel("Quitar esta copia")
                 }
             }
             .padding(.trailing, 7)
             .padding(2)
-            .background(Capsule().fill(Color.white.opacity(0.92)))
+            .background(Capsule().fill(Theme.surface.opacity(0.94)))
             .fixedSize()
             .offset(x: vr.minX, y: vr.minY - 26)
             .onTapGesture(perform: onSelect)
@@ -504,7 +505,7 @@ struct CompareView: View {
                 Circle()
                     .fill(Color.white)
                     .frame(width: 30, height: 30)
-                    .overlay(Image(systemName: "arrow.left.and.right").font(.system(size: 12, weight: .bold)))
+                    .overlay(Image(systemName: "arrow.left.and.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.black))
                     .shadow(radius: 3)
                     .offset(x: geo.size.width * fraction - 15, y: geo.size.height / 2 - 15)
                 label(beforeLabel).offset(x: 10, y: 10)

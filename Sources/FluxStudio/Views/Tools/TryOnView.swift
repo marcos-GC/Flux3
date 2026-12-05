@@ -64,7 +64,7 @@ struct TryOnBar: View {
             if let url = chooseImages(allowsMultiple: false).first { model.loadGarment(url) }
         } label: {
             ZStack {
-                RoundedRectangle(cornerRadius: 10).fill(isDropTarget ? Theme.region.opacity(0.1) : Color.white.opacity(0.7))
+                RoundedRectangle(cornerRadius: 10).fill(isDropTarget ? Theme.region.opacity(0.1) : Theme.control)
                 if let garment = model.garment {
                     Image(nsImage: garment.image).resizable().scaledToFill()
                 } else if model.garmentLoading {

@@ -17,7 +17,7 @@ struct ResultStrip: View {
                     .font(.system(size: 12, weight: .medium))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 7)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.7)))
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Theme.control))
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.border))
             }
             .buttonStyle(.plain)
@@ -124,7 +124,7 @@ private struct DayHeader: View {
 
     var body: some View {
         Text(title.uppercased())
-            .font(.system(size: 9, weight: .semibold))
+            .font(.system(size: 10, weight: .semibold))
             .tracking(0.6)
             .foregroundStyle(Theme.textSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -158,8 +158,8 @@ private struct StripThumb: View {
             }
             if isNew {
                 Text("Nuevo")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.white)
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Theme.onAction)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(Capsule().fill(Theme.action))

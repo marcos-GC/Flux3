@@ -51,6 +51,8 @@ struct WorkspaceView: View {
                 Color.clear.preference(key: StudioWidthKey.self, value: geo.size.width)
             })
             .onPreferenceChange(StudioWidthKey.self) { studioWidth = $0 }
+            // Con poco ancho, las barras esconden los textos y dejan los iconos.
+            .environment(\.compactBars, studioWidth < 820)
             .onDrop(of: [.fileURL], delegate: StudioDropDelegate(zone: $dropZone, width: studioWidth) { urls, zone in
                 handleDrop(urls, zone: zone)
             })
@@ -342,6 +344,7 @@ private struct ReadyToast: View {
             .buttonStyle(.plain)
             .foregroundStyle(Theme.textSecondary)
             .help("Cerrar aviso")
+            .accessibilityLabel("Cerrar aviso")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
@@ -440,14 +443,14 @@ private struct StudioToolbar: View {
                     divider
                 }
                 if state.original(of: url) != nil {
-                    ToolIconButton(icon: "backward.end",
+                    ToolIconButton(icon: "backward.end", label: "Original",
                                    help: "Original: volver a la imagen antes de editarla (⌘↑). Las ediciones siguen en la tira.") {
                         state.goToOriginal()
                     }
                     .keyboardShortcut(.upArrow, modifiers: .command)
                 }
                 if showsCompare {
-                    ToolIconButton(icon: "rectangle.split.2x1",
+                    ToolIconButton(icon: "rectangle.split.2x1", label: "Comparar",
                                    help: canCompare
                                        ? "Antes / Después: comparar con la imagen de la que sale este resultado"
                                        : "Antes / Después: esta imagen no sale de otra. Para comparar dos fotos cualesquiera, ⌘-clic en una miniatura de la tira.",
@@ -468,15 +471,15 @@ private struct StudioToolbar: View {
                     }
                 } else {
                     if let record {
-                        ToolIconButton(icon: "repeat",
+                        ToolIconButton(icon: "repeat", label: "Reutilizar",
                                        help: "Reutilizar: volver a poner este prompt y sus parámetros en Generar") {
                             state.reuse(record)
                         }
                     }
-                    ToolIconButton(icon: "square.on.square", help: "Como referencia: usar esta imagen como referencia para generar") {
+                    ToolIconButton(icon: "square.on.square", label: "Referencia", help: "Como referencia: usar esta imagen como referencia para generar") {
                         state.useAsReference(url)
                     }
-                    ToolIconButton(icon: "film", help: "A vídeo: imagen a vídeo con esta imagen como fotograma inicial") {
+                    ToolIconButton(icon: "film", label: "Vídeo", help: "A vídeo: imagen a vídeo con esta imagen como fotograma inicial") {
                         state.send(url, to: .video)
                     }
                     ToolIconButton(icon: "bubble.left.and.text.bubble.right", help: "Enviar al asistente de prompts") {
@@ -491,12 +494,14 @@ private struct StudioToolbar: View {
                     Image(systemName: "ellipsis.circle")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.textPrimary)
-                        .frame(width: 30, height: 28)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .help("Más acciones")
+                .accessibilityLabel("Más acciones")
                 Spacer(minLength: 8)
             }
         }
@@ -583,18 +588,7 @@ private struct FocusedStage: View {
                     ShimmerView()
                 }
             } else {
-                VStack(spacing: 10) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 30, weight: .light))
-                        .foregroundStyle(Theme.textSecondary)
-                    Text("Describe una imagen abajo para empezar")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(Theme.textPrimary)
-                    Text("o arrastra aquí una imagen para editarla · ⌘↩ para generar")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                EmptyStage()
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: Theme.cornerResult, style: .continuous))
@@ -800,5 +794,48 @@ private struct StudioDropOverlay: View {
                               style: StrokeStyle(lineWidth: isActive ? 2.5 : 1.5, dash: [8, 6]))
         )
         .scaleEffect(isActive ? 1 : 0.98)
+    }
+}
+
+/// Lo que se ve sin imagen seleccionada: cómo empezar y, la primera vez, el aviso de la API key.
+private struct EmptyStage: View {
+    @EnvironmentObject private var state: AppState
+    @EnvironmentObject private var settings: SettingsStore
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: settings.hasAPIKey ? "sparkles" : "key")
+                .font(.system(size: 30, weight: .light))
+                .foregroundStyle(Theme.textSecondary)
+            if settings.hasAPIKey {
+                Text("Describe una imagen abajo para empezar")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Theme.textPrimary)
+                Text("o arrastra aquí una imagen para editarla · ⌘↩ para generar")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.textSecondary)
+            } else {
+                Text("Falta un paso: tu API key de Black Forest Labs")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Theme.textPrimary)
+                Text("Se crea en dashboard.bfl.ai → API Keys y se guarda en el Llavero de tu Mac. Sin ella no se puede generar.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 380)
+                Button { state.mode = .settings } label: {
+                    Text("Abrir Ajustes")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.onAction)
+                        .padding(.horizontal, 16)
+                        .frame(height: 32)
+                        .background(Capsule().fill(Theme.action))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 4)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

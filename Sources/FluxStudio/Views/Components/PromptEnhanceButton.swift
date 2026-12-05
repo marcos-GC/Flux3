@@ -62,11 +62,12 @@ struct PromptEnhanceButton: View {
                     Image(systemName: "arrow.uturn.backward")
                         .font(.system(size: 11, weight: .medium))
                         .frame(width: 26, height: 26)
-                        .background(Circle().fill(Color.white.opacity(0.7)))
+                        .background(Circle().fill(Theme.control))
                         .overlay(Circle().strokeBorder(Theme.border))
                 }
                 .buttonStyle(.plain)
                 .help("Deshacer la mejora y volver a tu texto")
+                .accessibilityLabel("Deshacer la mejora y volver a tu texto")
                 if notes != nil {
                     Button { showNotes.toggle() } label: {
                         Image(systemName: "info.circle")
@@ -75,6 +76,7 @@ struct PromptEnhanceButton: View {
                     }
                     .buttonStyle(.plain)
                     .help("Ver qué ha cambiado")
+                    .accessibilityLabel("Ver qué ha cambiado")
                 }
             }
         }

@@ -146,7 +146,7 @@ private struct RecipeCard: View {
                 .lineLimit(4)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(8)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.7)))
+                .background(RoundedRectangle(cornerRadius: 8).fill(Theme.control))
                 .textSelection(.enabled)
                 .help(recipe.prompt)
             HStack(spacing: 8) {
@@ -163,6 +163,7 @@ private struct RecipeCard: View {
                 }
                 .buttonStyle(.plain)
                 .help("Borrar")
+                .accessibilityLabel("Borrar")
             }
         }
         .padding(14)
@@ -265,7 +266,7 @@ struct PromptLibraryMenu: View {
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Theme.textPrimary)
                 .frame(width: 30, height: 28)
-                .background(Capsule().fill(Color.white.opacity(0.7)))
+                .background(Capsule().fill(Theme.control))
                 .overlay(Capsule().strokeBorder(Theme.border))
         }
         .menuStyle(.borderlessButton)

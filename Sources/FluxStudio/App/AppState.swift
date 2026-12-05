@@ -18,9 +18,19 @@ struct AppAlert: Identifiable, Equatable {
 
 /// Herramientas del Estudio: todas trabajan sobre la imagen seleccionada.
 enum WorkspaceTool: String, CaseIterable, Identifiable {
-    case generate, edit, fill, collage, erase, outpaint, deblur, tryOn, video
+    // El orden es el de la barra lateral y el de los atajos ⌘1…⌘9.
+    case generate, collage, video, edit, fill, erase, outpaint, deblur, tryOn
 
     var id: String { rawValue }
+
+    /// Grupos de la barra lateral: lo que crea algo nuevo y lo que retoca la imagen seleccionada.
+    static let groups: [ToolGroup] = [
+        ToolGroup(title: "Crear", tools: [.generate, .collage, .video]),
+        ToolGroup(title: "Retocar", tools: [.edit, .fill, .erase, .outpaint, .deblur, .tryOn]),
+    ]
+
+    /// Número del atajo ⌘1…⌘9.
+    var shortcutNumber: Int { (Self.allCases.firstIndex(of: self) ?? 0) + 1 }
 
     var title: String {
         switch self {
@@ -66,6 +76,12 @@ enum WorkspaceTool: String, CaseIterable, Identifiable {
 
     /// Las herramientas de edición necesitan una imagen seleccionada (no un vídeo).
     var needsImage: Bool { self != .generate && self != .video && self != .collage }
+}
+
+struct ToolGroup: Identifiable {
+    let title: String
+    let tools: [WorkspaceTool]
+    var id: String { title }
 }
 
 /// Aviso discreto de un resultado que ha llegado mientras trabajabas en otra imagen.

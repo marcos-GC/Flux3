@@ -12,7 +12,7 @@ struct SidebarView: View {
 
             Text("F")
                 .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.onAction)
                 .frame(width: 30, height: 30)
                 .background(Circle().fill(Theme.action))
                 .padding(.bottom, 14)
@@ -22,25 +22,28 @@ struct SidebarView: View {
                         help: "Empezar de cero: sin imagen, prompt ni referencias (⌘N)") {
                 state.requestNew()
             }
-            Divider().frame(width: 40).padding(.vertical, 4)
-
-            ForEach(Array(WorkspaceTool.allCases.enumerated()), id: \.element) { index, tool in
-                let reason = disabledReason(tool)
-                SidebarItem(
-                    icon: tool.icon,
-                    title: tool.title,
-                    isSelected: state.mode == .generate && state.tool == tool,
-                    disabled: reason != nil,
-                    help: reason.map { "\(tool.help). \($0)" } ?? "\(tool.help) (⌘\(index + 1))"
-                ) {
-                    state.selectTool(tool)
+            // Si la ventana es baja, las herramientas se desplazan en vez de salirse.
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 4) {
+                    ForEach(WorkspaceTool.groups) { group in
+                        SidebarGroupLabel(group.title)
+                        ForEach(group.tools) { tool in
+                            let reason = disabledReason(tool)
+                            SidebarItem(
+                                icon: tool.icon,
+                                title: tool.title,
+                                isSelected: state.mode == .generate && state.tool == tool,
+                                disabled: reason != nil,
+                                help: reason.map { "\(tool.help). \($0)" } ?? "\(tool.help) (⌘\(tool.shortcutNumber))"
+                            ) {
+                                state.selectTool(tool)
+                            }
+                        }
+                    }
+                    Divider().frame(width: 40).padding(.vertical, 4)
+                    AssistantSidebarItem(store: state.assistant)
                 }
             }
-
-            Divider().frame(width: 40).padding(.vertical, 4)
-            AssistantSidebarItem(store: state.assistant)
-
-            Spacer()
 
             if state.sessionCredits > 0 {
                 VStack(spacing: 1) {
@@ -48,7 +51,7 @@ struct SidebarView: View {
                         .font(.system(size: 11, weight: .semibold))
                         .monospacedDigit()
                     Text("créditos")
-                        .font(.system(size: 9))
+                        .font(.system(size: 10))
                         .foregroundStyle(Theme.textSecondary)
                 }
                 .foregroundStyle(Theme.textPrimary)
@@ -56,6 +59,7 @@ struct SidebarView: View {
                 .padding(.bottom, 6)
             }
 
+            SidebarGroupLabel("Biblioteca")
             SidebarItem(icon: AppMode.history.icon, title: AppMode.history.title,
                         isSelected: state.mode == .history, help: "Historial: todo lo generado (⌘Y)") { state.mode = .history }
             SidebarItem(icon: AppMode.library.icon, title: AppMode.library.title,
@@ -93,6 +97,21 @@ private struct AssistantSidebarItem: View {
     }
 }
 
+/// Título pequeño de un grupo de la barra lateral.
+private struct SidebarGroupLabel: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text.uppercased())
+            .font(.system(size: 9, weight: .semibold))
+            .tracking(0.6)
+            .foregroundStyle(Theme.textSecondary)
+            .frame(width: 64, height: 16, alignment: .center)
+            .padding(.top, 4)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
 private struct SidebarItem: View {
     let icon: String
     let title: String
@@ -113,11 +132,11 @@ private struct SidebarItem: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(isSelected ? Color.white : (disabled ? Theme.textSecondary.opacity(0.45) : Theme.textPrimary))
-            .frame(width: 64, height: 50)
+            .foregroundStyle(isSelected ? Theme.onAction : (disabled ? Theme.textSecondary.opacity(0.45) : Theme.textPrimary))
+            .frame(width: 64, height: 46)
             .background(
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(isSelected ? Theme.action : (hovering && !disabled ? Color.white.opacity(0.8) : .clear))
+                    .fill(isSelected ? Theme.action : (hovering && !disabled ? Theme.hover : .clear))
             )
             .contentShape(Rectangle())
         }
@@ -125,5 +144,6 @@ private struct SidebarItem: View {
         .disabled(disabled)
         .onHover { hovering = $0 }
         .help(help)
+        .accessibilityLabel(title)
     }
 }

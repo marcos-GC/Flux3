@@ -48,6 +48,8 @@ enum Theme {
     /// Campo de texto dentro de una tarjeta.
     static let field = Color(light: 0xFFFFFF, dark: 0x1B1B1D)
     static let region = Color(hex: 0x8B7CF6)
+    /// Texto encima de un color de región (oscuro: el blanco no llegaba al contraste mínimo).
+    static let onRegion = Color(hex: 0x16122B)
     static let placeholder = Color(light: 0xE2E2E2, dark: 0x323236)
     static let danger = Color(light: 0xC2410C, dark: 0xFF8A5B)
     static let success = Color(light: 0x2E8B57, dark: 0x5CCB8F)
@@ -73,25 +75,46 @@ enum Theme {
     static let cornerPromptBar: CGFloat = 28
 }
 
-/// Botón solo con icono para las barras de herramientas (el nombre sale al pasar el ratón).
+/// Botón de las barras de herramientas: icono y, en las acciones principales, también su
+/// nombre (que se esconde si falta sitio). El resto se explica al pasar el ratón.
 struct ToolIconButton: View {
     let icon: String
+    var label: String?
     let help: String
     var isActive = false
     let action: () -> Void
+    @Environment(\.compactBars) private var compactBars
+    @Environment(\.isEnabled) private var isEnabled
+
+    init(icon: String, label: String? = nil, help: String, isActive: Bool = false, action: @escaping () -> Void) {
+        self.icon = icon
+        self.label = label
+        self.help = help
+        self.isActive = isActive
+        self.action = action
+    }
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.textPrimary)
-                .frame(width: 30, height: 28)
-                .background(RoundedRectangle(cornerRadius: 8).fill(isActive ? Theme.border.opacity(0.6) : .clear))
-                .contentShape(Rectangle())
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 13))
+                if let label, !compactBars {
+                    Text(label)
+                        .font(.system(size: 12, weight: .medium))
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+            .foregroundStyle(Theme.textPrimary.opacity(isEnabled ? 1 : 0.35))
+            .padding(.horizontal, label != nil && !compactBars ? 8 : 0)
+            .frame(minWidth: 32, minHeight: 32)
+            .background(RoundedRectangle(cornerRadius: 8).fill(isActive ? Theme.border.opacity(0.6) : .clear))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help(help)
-        .accessibilityLabel(help)
+        .accessibilityLabel(label ?? help)
     }
 }
 
@@ -101,8 +124,8 @@ struct SectionLabel: View {
     init(_ text: String) { self.text = text }
     var body: some View {
         Text(text.uppercased())
-            .font(.system(size: 10, weight: .semibold))
-            .tracking(0.9)
+            .font(.system(size: 11, weight: .semibold))
+            .tracking(0.8)
             .foregroundStyle(Theme.textSecondary)
     }
 }

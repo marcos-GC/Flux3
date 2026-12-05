@@ -1,5 +1,33 @@
+import AppKit
 import FluxCore
 import Foundation
+
+/// Apariencia de la app: la del sistema, o forzada a clara u oscura.
+enum AppAppearance: String, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .system: return "Sistema"
+        case .light: return "Claro"
+        case .dark: return "Oscuro"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .system: return "circle.lefthalf.filled"
+        case .light: return "sun.max"
+        case .dark: return "moon"
+        }
+    }
+    var nsAppearance: NSAppearance? {
+        switch self {
+        case .system: return nil
+        case .light: return NSAppearance(named: .aqua)
+        case .dark: return NSAppearance(named: .darkAqua)
+        }
+    }
+}
 
 enum OutputFormat: String, CaseIterable, Identifiable {
     case jpeg, png, webp
@@ -27,6 +55,13 @@ final class SettingsStore: ObservableObject {
     @Published var defaultImageCount: Int {
         didSet { defaults.set(defaultImageCount, forKey: Keys.count) }
     }
+    /// Claro, oscuro o como el sistema. Se aplica a toda la app (ventanas, menús y diálogos).
+    @Published var appearance: AppAppearance {
+        didSet {
+            defaults.set(appearance.rawValue, forKey: Keys.appearance)
+            NSApplication.shared.appearance = appearance.nsAppearance
+        }
+    }
     @Published private(set) var hasAPIKey: Bool
     @Published private(set) var hasAnthropicKey: Bool
 
@@ -36,6 +71,7 @@ final class SettingsStore: ObservableObject {
         static let format = "defaultFormat"
         static let safety = "defaultSafety"
         static let count = "defaultImageCount"
+        static let appearance = "appearance"
     }
 
     static var standardOutputFolder: URL {
@@ -55,6 +91,10 @@ final class SettingsStore: ObservableObject {
         defaultSafety = defaults.object(forKey: Keys.safety) as? Int ?? SafetyTolerance.defaultValue
         let count = defaults.integer(forKey: Keys.count)
         defaultImageCount = (1...4).contains(count) ? count : 1
+        // La app nació solo en claro: quien no haya elegido nada la sigue viendo igual.
+        let appearance = AppAppearance(rawValue: defaults.string(forKey: Keys.appearance) ?? "") ?? .light
+        self.appearance = appearance
+        NSApplication.shared.appearance = appearance.nsAppearance
         // Al abrir la app solo se comprueba que exista la clave, sin leerla:
         // así macOS no pide la contraseña del Llavero al arrancar.
         hasAPIKey = KeychainService.hasAPIKey()
