@@ -41,7 +41,7 @@ struct EraseBar: View {
     }
 }
 
-/// Imagen con la máscara en el escenario (Borrar y Pintar y rellenar).
+/// Imagen con la máscara en el escenario (Borrar).
 struct MaskStage: View {
     @ObservedObject var model: MaskToolModel
     @ObservedObject var viewer: ViewerZoom
@@ -185,16 +185,23 @@ private struct MaskCanvas: View {
         return AnyGesture(gesture)
     }
 
-    /// Misma lógica que MaskRenderer, pero en pantalla y en violeta.
     private func drawMask(in ctx: inout GraphicsContext, size: CGSize) {
+        MaskPaint.draw(in: &ctx, size: size, strokes: model.strokes + (current.map { [$0] } ?? []),
+                       inverted: model.inverted)
+    }
+}
+
+/// Pinta en pantalla una máscara (Borrar y la zona pintada de Editar): la misma lógica que
+/// MaskRenderer, pero en violeta.
+enum MaskPaint {
+    static func draw(in ctx: inout GraphicsContext, size: CGSize, strokes: [MaskStroke], inverted: Bool) {
         let color = Theme.region
-        let all = model.strokes + (current.map { [$0] } ?? [])
         ctx.drawLayer { layer in
-            if model.inverted {
+            if inverted {
                 layer.fill(Path(CGRect(origin: .zero, size: size)), with: .color(color))
             }
-            for stroke in all where stroke.hasArea {
-                let paints = stroke.erases == model.inverted
+            for stroke in strokes where stroke.hasArea {
+                let paints = stroke.erases == inverted
                 layer.blendMode = paints ? .normal : .clear
                 let r = stroke.radius * size.width
                 let pts = stroke.points.map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) }
@@ -299,7 +306,7 @@ struct MaskBrushControls: View {
 }
 
 /// Polígono a medias: líneas entre vértices, línea hasta el ratón y el primer punto destacado.
-private struct PolygonOverlay: View {
+struct PolygonOverlay: View {
     let points: [CGPoint]
     let hover: CGPoint?
     let closeRadius: CGFloat

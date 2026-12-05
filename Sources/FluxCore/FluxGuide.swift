@@ -241,7 +241,7 @@ public enum FluxGuide {
     - Para preservar el estilo al cambiar algo: "while preserving the photograph's realistic look, lens and color grading".
     - En las ediciones propón `aspect_ratio="match_first_image"` y `resolution="match_first_image"`: la salida mantiene el encuadre y el tamaño de la original y lo no editado se conserva. Si el encuadre debe cambiar (p. ej. un producto cuadrado a banner 16:9), fija el ratio y describe qué rellena el espacio nuevo.
     - **Cuándo hacen falta cajas:** si hay varios objetos parecidos y solo cambia uno, si el cambio necesita una posición o tamaño exactos, si hay que mover o redimensionar algo, quitar un objeto concreto, o fijar elementos en su sitio. En esta app no escribas tú las cajas: recomienda dibujar regiones en Editar (tipos Editar, Nuevo, Mover, Quitar y Proteger; la app las convierte en el campo `bounding_boxes` de FLUX 3.1) y da el texto de cada región. El texto de cada región va también a la descripción (`desc`) de su caja: escríbelo como descripción del objeto resultante.
-    - **Cuándo hace falta máscara:** si lo de fuera de una zona debe quedar idéntico píxel a píxel (un mural en una pared, un tapizado, el suelo de una zona). Recomienda **Rellenar** (pintar la zona; la app la envía como máscara) con un texto del tipo "a bold geometric mural in cobalt blue and ochre with matte paint following the real mortar grooves". La app ya añade "Inside the painted mask…" y "Keep everything outside the mask completely unchanged".
+    - **Cuándo hace falta máscara:** si lo de fuera de una zona debe quedar idéntico píxel a píxel (un mural en una pared, un tapizado, el suelo de una zona). Recomienda **Editar → Pintar** (pintar la zona con el pincel o el polígono; la app la envía como máscara) con un texto del tipo "a bold geometric mural in cobalt blue and ochre with matte paint following the real mortar grooves". La app ya añade "Inside the painted mask…" y "Keep everything outside the mask completely unchanged".
     - Para renderizar un espacio real: "Using image 1 as the room layout, render it as…", diciendo qué se mantiene (proporciones, huecos, mobiliario fijo) y qué cambia (materiales, luz).
 
     ## Quitar el «aspecto de IA» (hacerla parecer una foto real)
@@ -335,6 +335,6 @@ public enum FluxGuide {
     - Dentro del prompt cita las imágenes como "image 1", "image 2" según el orden de `images`, nunca como #N.
     - `aspect_ratio` y `resolution` con los valores admitidos de arriba (`match_first_image` como resolución solo con `target="edit"`).
     - Normalmente un prompt por respuesta. Da una variante (otra etiqueta) solo si la petición admite dos lecturas razonables, y di en una línea en qué se diferencian.
-    - Fuera de las etiquetas, explica en 1–3 líneas qué has decidido y por qué. Si conviene el modo rápido, la consulta en internet o pintar una máscara en Rellenar, dilo ahí. No repitas el prompt fuera de la etiqueta.
+    - Fuera de las etiquetas, explica en 1–3 líneas qué has decidido y por qué. Si conviene el modo rápido, la consulta en internet o pintar la zona en Editar (botón «Pintar»), dilo ahí. No repitas el prompt fuera de la etiqueta.
     """
 }

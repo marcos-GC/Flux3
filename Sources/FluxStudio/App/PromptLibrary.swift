@@ -114,9 +114,6 @@ extension AppState {
             text = video.prompt
         case .outpaint:
             text = outpaint.prompt
-        case .fill:
-            text = fill.prompt
-            parameters = ["resolution": .string(fill.resolution), "safety_tolerance": .number(Double(fill.safety))]
         default:
             text = prompt
             parameters = ["aspect_ratio": .string(imageParams.aspectRatio), "resolution": .string(imageParams.resolution),
@@ -185,13 +182,6 @@ extension AppState {
             video.prompt = recipe.prompt
         case .outpaint:
             outpaint.prompt = recipe.prompt
-        case .fill:
-            fill.prompt = recipe.prompt
-            if let s = settings {
-                fill.resolution = model.convertResolution(s.resolution, forEdit: true)
-                fill.safety = s.safetyTolerance
-                fill.quality = s.quality
-            }
         default:
             prompt = recipe.prompt
             if let s = settings {
@@ -231,7 +221,7 @@ extension WorkspaceTool {
     /// Herramientas con caja de texto donde pegar un prompt.
     var hasPromptField: Bool {
         switch self {
-        case .generate, .edit, .fill, .collage, .video, .outpaint: return true
+        case .generate, .edit, .collage, .video, .outpaint: return true
         case .erase, .deblur, .tryOn: return false
         }
     }

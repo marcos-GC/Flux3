@@ -223,6 +223,11 @@ final class Flux31Tests: XCTestCase {
         XCTAssertTrue(p.contains("Use image 2 as the reference"))
         XCTAssertTrue(p.hasSuffix("Keep everything outside the mask completely unchanged."))
         XCTAssertFalse(MaskFill.flux31Prompt(instruction: "a rug!").contains("image 2"))
+        let several = MaskFill.flux31Prompt(instruction: "espresso cups", referenceCount: 3)
+        XCTAssertTrue(several.contains("Use images 2, 3 and 4 as references for what goes inside the mask."))
+        XCTAssertEqual(MaskFill.flux31Prompt(instruction: "a rug", referenceCount: 1),
+                       MaskFill.flux31Prompt(instruction: "a rug", hasReference: true))
+        XCTAssertFalse(MaskFill.flux31Prompt(instruction: "a rug", referenceCount: 0).contains("reference"))
     }
 
     func testMaskFillFlux31MaskPNG() throws {

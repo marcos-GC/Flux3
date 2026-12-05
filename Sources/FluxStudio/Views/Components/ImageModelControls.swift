@@ -2,7 +2,7 @@ import FluxCore
 import SwiftUI
 
 /// Chip para elegir el modelo de imagen (FLUX 3, FLUX 3.1 o Klein). Es una sola elección para toda la
-/// app: al cambiarla se reajustan las opciones de Generar, Editar, Rellenar y Collage, el
+/// app: al cambiarla se reajustan las opciones de Generar, Editar y Collage, el
 /// mejorador de prompts y el asistente.
 struct ImageModelChip: View {
     @EnvironmentObject private var settings: SettingsStore
