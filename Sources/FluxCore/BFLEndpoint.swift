@@ -3,6 +3,7 @@ import Foundation
 /// Endpoints de BFL que usa la app.
 public enum BFLEndpoint: String, CaseIterable, Codable, Sendable {
     case flux3Image
+    case flux31Image
     case flux3Video
     case videoEdit
     case videoUpscale
@@ -14,6 +15,7 @@ public enum BFLEndpoint: String, CaseIterable, Codable, Sendable {
     public var path: String {
         switch self {
         case .flux3Image: return "v1/flux-3-image"
+        case .flux31Image: return "v1/flux-3.1-image"
         case .flux3Video: return "v1/flux-3-video"
         case .videoEdit: return "v1/flux-tools/video-edit-v1"
         case .videoUpscale: return "v1/flux-tools/video-upscale-v1"
@@ -27,6 +29,7 @@ public enum BFLEndpoint: String, CaseIterable, Codable, Sendable {
     public var displayName: String {
         switch self {
         case .flux3Image: return "FLUX 3 Image"
+        case .flux31Image: return "FLUX 3.1 Image"
         case .flux3Video: return "FLUX 3 Video"
         case .videoEdit: return "FLUX Video Edit"
         case .videoUpscale: return "FLUX Video Upscale"
@@ -41,6 +44,7 @@ public enum BFLEndpoint: String, CaseIterable, Codable, Sendable {
     public var filePrefix: String {
         switch self {
         case .flux3Image: return "flux3-image"
+        case .flux31Image: return "flux31-image"
         case .flux3Video: return "flux3-video"
         case .videoEdit: return "video-edit"
         case .videoUpscale: return "video-upscale"

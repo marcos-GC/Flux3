@@ -106,7 +106,7 @@ extension AppState {
         case .edit:
             text = preciseEdit.globalInstruction
             parameters = ["resolution": .string(preciseEdit.resolution), "safety_tolerance": .number(Double(preciseEdit.safety)),
-                          "grounding": .bool(preciseEdit.grounding)]
+                          "grounding": groundingValue(preciseEdit.grounding)]
         case .collage:
             text = collage.extraPrompt
             parameters = ["resolution": .string(collage.resolution), "safety_tolerance": .number(Double(collage.safety))]
@@ -120,13 +120,19 @@ extension AppState {
         default:
             text = prompt
             parameters = ["aspect_ratio": .string(imageParams.aspectRatio), "resolution": .string(imageParams.resolution),
-                          "safety_tolerance": .number(Double(imageParams.safety)), "grounding": .bool(imageParams.grounding)]
+                          "safety_tolerance": .number(Double(imageParams.safety)), "grounding": groundingValue(imageParams.grounding)]
+            if imageModel.supportsQualityMode { parameters["mode"] = .string(imageParams.quality.rawValue) }
         }
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return nil }
         return PromptRecipe(title: PromptRecipe.defaultTitle(for: clean), prompt: clean,
                             tool: tool == .generate || !tool.hasPromptField ? WorkspaceTool.generate.title : tool.title,
-                            endpoint: BFLEndpoint.flux3Image.path, parameters: .object(parameters))
+                            endpoint: imageModel.endpoint.path, parameters: .object(parameters))
+    }
+
+    /// `grounding` como lo guarda cada modelo: verdadero/falso en FLUX 3, `off`/`auto`/`force` en FLUX 3.1.
+    private func groundingValue(_ mode: GroundingMode) -> JSONValue {
+        imageModel.supportsGroundingModes ? .string(mode.rawValue) : .bool(mode != .off)
     }
 
     /// «Copiar prompt y parámetros» de una foto (también deja el texto en el portapapeles).
@@ -153,18 +159,21 @@ extension AppState {
         if mode != .generate { mode = .generate }
         if !tool.hasPromptField { selectTool(.generate) }
         let settings = recipe.imageSettings
+        // Los valores guardados con un modelo se llevan a su equivalente en el modelo elegido.
+        let model = imageModel
         switch tool {
         case .edit:
             preciseEdit.globalInstruction = recipe.prompt
             if let s = settings {
-                preciseEdit.resolution = s.resolution
+                preciseEdit.resolution = model.convertResolution(s.resolution, forEdit: true)
                 preciseEdit.safety = s.safetyTolerance
-                preciseEdit.grounding = s.grounding
+                preciseEdit.grounding = s.groundingMode
+                preciseEdit.quality = s.quality
             }
         case .collage:
             collage.extraPrompt = recipe.prompt
             if let s = settings {
-                collage.resolution = s.resolution
+                collage.resolution = model.convertResolution(s.resolution, forEdit: true)
                 collage.safety = s.safetyTolerance
             }
         case .video:
@@ -174,16 +183,18 @@ extension AppState {
         case .fill:
             fill.prompt = recipe.prompt
             if let s = settings {
-                fill.resolution = s.resolution
+                fill.resolution = model.convertResolution(s.resolution, forEdit: true)
                 fill.safety = s.safetyTolerance
+                fill.quality = s.quality
             }
         default:
             prompt = recipe.prompt
             if let s = settings {
-                imageParams.aspectRatio = s.aspectRatio
-                imageParams.resolution = s.resolution
+                imageParams.aspectRatio = model.convertAspectRatio(s.aspectRatio)
+                imageParams.resolution = model.convertResolution(s.resolution)
                 imageParams.safety = s.safetyTolerance
-                imageParams.grounding = s.grounding
+                imageParams.grounding = s.groundingMode
+                imageParams.quality = s.quality
             }
         }
         notice = "«\(recipe.title)» puesto en \(tool.title)."

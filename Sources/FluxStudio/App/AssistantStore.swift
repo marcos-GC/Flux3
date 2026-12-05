@@ -3,7 +3,7 @@ import FluxCore
 import SwiftUI
 
 /// Asistente de prompts: chat con Claude (Sonnet u Opus) en un panel lateral. Analiza imágenes,
-/// escribe prompts de FLUX 3 Image y los manda a Editar o a Generar con sus imágenes.
+/// escribe prompts de FLUX 3 / 3.1 Image (según el modelo elegido) y los manda a Editar o a Generar con sus imágenes.
 /// Las conversaciones se guardan en «<carpeta de salida>/Asistente».
 @MainActor
 final class AssistantStore: ObservableObject {
@@ -195,11 +195,12 @@ final class AssistantStore: ObservableObject {
         return PromptAssistant.EncodedImage(mediaType: encoded.isPNG ? "image/png" : "image/jpeg", base64: encoded.base64)
     }
 
-    /// Guía de FLUX + lo que el estudio añada en «Asistente/guia-flux-extra.md».
+    /// Guía del modelo elegido (FLUX 3 o FLUX 3.1) + lo que el estudio añada en «Asistente/guia-flux-extra.md».
     private func guideText() -> String {
+        let guide = FluxGuide.text(for: settings.imageModel)
         guard let extra = try? String(contentsOf: extraGuideURL, encoding: .utf8),
-              !extra.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return FluxGuide.text }
-        return FluxGuide.text + "\n\n# Notas propias del estudio (tienen prioridad)\n\n" + extra
+              !extra.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return guide }
+        return guide + "\n\n# Notas propias del estudio (tienen prioridad)\n\n" + extra
     }
 
     private static func title(from text: String) -> String {
@@ -309,7 +310,9 @@ final class AssistantStore: ObservableObject {
             edit.extraReferences = []
             edit.addExtraReferences(Array(urls.dropFirst()))
             edit.manualPrompt = suggestion.prompt
-            if let r = suggestion.resolution, Flux3Image.editResolutions.contains(r) { edit.resolution = r }
+            if let r = suggestion.resolution {
+                edit.resolution = state.imageModel.convertResolution(r, forEdit: true)
+            }
             state.notice = "Prompt del asistente en Editar · «Ver prompt» para revisarlo"
         case .generate:
             state.selectTool(.generate)
@@ -317,8 +320,8 @@ final class AssistantStore: ObservableObject {
             state.prompt = suggestion.prompt
             state.references.removeAll()
             if !urls.isEmpty { state.addReferences(urls) }
-            if let ar = suggestion.aspectRatio, Flux3Image.aspectRatios.contains(ar) { state.imageParams.aspectRatio = ar }
-            if let r = suggestion.resolution, Flux3Image.resolutions.contains(r) { state.imageParams.resolution = r }
+            if let ar = suggestion.aspectRatio { state.imageParams.aspectRatio = state.imageModel.convertAspectRatio(ar) }
+            if let r = suggestion.resolution { state.imageParams.resolution = state.imageModel.convertResolution(r) }
             state.notice = "Prompt del asistente en Generar"
         }
     }

@@ -4,7 +4,7 @@ import QuartzCore
 import SwiftUI
 
 /// Herramienta Collage: foto base + capas que se transforman como en Photoshop,
-/// y «Hacer realista» con FLUX 3 Image.
+/// y «Hacer realista» con FLUX 3 / 3.1 Image.
 struct CollageWorkspace: View {
     @EnvironmentObject private var state: AppState
     @ObservedObject var model: CollageModel
@@ -783,8 +783,9 @@ private struct CollageBar: View {
             }
 
             HStack(spacing: 8) {
-                ChipPicker(icon: "viewfinder", title: "Resolución", options: Flux3Image.resolutions,
-                           selection: $model.resolution, label: { Flux3Image.resolutionLabel($0) })
+                ImageModelChip()
+                ChipPicker(icon: "viewfinder", title: "Resolución", options: model.model.editResolutions,
+                           selection: $model.resolution, label: { ImageModel.resolutionLabel($0) })
                 ChipPicker(icon: "square.grid.2x2", title: "Número de imágenes", options: [1, 2, 3, 4],
                            selection: $model.count, label: { $0 == 1 ? "1 imagen" : "\($0) imágenes" })
                 Button { model.sendOriginals.toggle() } label: {
@@ -822,7 +823,7 @@ private struct CollageBar: View {
                 .disabled(!model.canGenerate)
                 .help(model.layers.isEmpty
                       ? "Añade al menos un objeto encima de la base"
-                      : "Junta el collage y FLUX 3 Image lo convierte en una foto realista (⌘↩)")
+                      : "Junta el collage y \(model.model.displayName) lo convierte en una foto realista (⌘↩)")
             }
         }
     }

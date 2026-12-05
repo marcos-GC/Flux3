@@ -4,6 +4,7 @@ import SwiftUI
 /// Barra inferior: chips de regiones, cambio global, referencias, ver prompt y generar.
 struct PreciseEditBar: View {
     @EnvironmentObject private var state: AppState
+    @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var model: PreciseEditModel
     @Binding var showPrompt: Bool
     @State private var showSettings = false
@@ -56,7 +57,7 @@ struct PreciseEditBar: View {
 
                 // ⌘E mejora la región abierta si la hay; si no, el cambio global.
                 PromptEnhanceButton(text: $model.globalInstruction, usesShortcut: model.selectedRegionID == nil) {
-                    PromptEnhancer.Context(kind: .edit, editField: .global)
+                    PromptEnhancer.Context(kind: .edit, editField: .global, grounding: model.grounding)
                 }
             }
 
@@ -75,9 +76,10 @@ struct PreciseEditBar: View {
                     return true
                 }
 
+                ImageModelChip()
                 ChipPicker(
-                    icon: "viewfinder", title: "Resolución", options: Flux3Image.editResolutions,
-                    selection: $model.resolution, label: { Flux3Image.resolutionLabel($0) }
+                    icon: "viewfinder", title: "Resolución", options: model.model.editResolutions,
+                    selection: $model.resolution, label: { ImageModel.resolutionLabel($0) }
                 )
                 ChipPicker(
                     icon: "square.grid.2x2", title: "Número de imágenes", options: [1, 2, 3, 4],
@@ -89,10 +91,9 @@ struct PreciseEditBar: View {
                 .buttonStyle(.plain)
                 .popover(isPresented: $showSettings, arrowEdge: .bottom) {
                     VStack(alignment: .leading, spacing: 14) {
-                        SafetyToleranceControl(value: $model.safety, range: SafetyTolerance.range(for: .flux3Image))
-                        Toggle("Consultar referencias en internet", isOn: $model.grounding)
-                            .toggleStyle(.switch)
-                            .controlSize(.small)
+                        QualityModeControl(model: model.model, quality: $model.quality)
+                        SafetyToleranceControl(value: $model.safety, range: SafetyTolerance.range(for: model.model.endpoint))
+                        GroundingControl(model: model.model, grounding: $model.grounding)
                     }
                     .padding(16)
                     .frame(width: 320)
@@ -136,7 +137,7 @@ struct PreciseEditBar: View {
         .surfaceStyle(cornerRadius: Theme.cornerPromptBar)
         .padding(.horizontal, 28)
         .onChange(of: model.safety) {
-            model.safety = SafetyTolerance.clamp(model.safety, for: .flux3Image)
+            model.safety = SafetyTolerance.clamp(model.safety, for: model.model.endpoint)
         }
     }
 
@@ -187,7 +188,9 @@ struct PromptPanel: View {
                 Image(systemName: "info.circle")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.textSecondary)
-                    .help("El prompt del modelo es el texto exacto que se envía. Puedes editarlo a mano.")
+                    .help(model.model.boxesInPrompt
+                      ? "El prompt del modelo es el texto exacto que se envía. Puedes editarlo a mano."
+                      : "El prompt del modelo es el texto exacto que se envía (puedes editarlo a mano). Las cajas van aparte, en «bounding_boxes».")
                 Spacer()
                 if tab == 1 {
                     if model.manualPrompt != nil {
@@ -274,11 +277,39 @@ struct PromptPanel: View {
     }
 
     private var editor: some View {
-        TextEditor(text: Binding(
-            get: { model.effectivePrompt },
-            set: { model.manualPrompt = $0 == model.automaticPrompt ? nil : $0 }
-        ))
-        .font(.system(size: 12, design: .monospaced))
-        .scrollContentBackground(.hidden)
+        VStack(alignment: .leading, spacing: 6) {
+            TextEditor(text: Binding(
+                get: { model.effectivePrompt },
+                set: { model.manualPrompt = $0 == model.automaticPrompt ? nil : $0 }
+            ))
+            .font(.system(size: 12, design: .monospaced))
+            .scrollContentBackground(.hidden)
+            // En FLUX 3.1 las cajas no van en el texto: se enseñan aparte (solo lectura).
+            if !model.model.boxesInPrompt {
+                let edit = model.flux31Edit
+                if !edit.boxes.isEmpty {
+                    Divider()
+                    HStack {
+                        SectionLabel("bounding_boxes · \(edit.boxes.count)")
+                        if edit.droppedBoxes > 0 {
+                            Text("sobran \(edit.droppedBoxes) (máximo \(ImageModel.maxBoundingBoxes))")
+                                .font(.system(size: 11)).foregroundStyle(Theme.danger)
+                        }
+                        Spacer()
+                        Button("Copiar cajas") { copyText(PreciseEdit.describe(edit.boxes)) }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    ScrollView {
+                        Text(PreciseEdit.describe(edit.boxes))
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(Theme.textSecondary)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 56)
+                }
+            }
+        }
     }
 }

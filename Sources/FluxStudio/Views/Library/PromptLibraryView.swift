@@ -75,7 +75,7 @@ struct PromptLibraryView: View {
             Button {
                 state.recipeDraft = RecipeDraft(
                     recipe: PromptRecipe(title: "", prompt: "", tool: WorkspaceTool.generate.title,
-                                         endpoint: BFLEndpoint.flux3Image.path),
+                                         endpoint: state.imageModel.endpoint.path),
                     image: nil, isNew: true)
             } label: {
                 Chip(icon: "plus", text: "Nuevo")

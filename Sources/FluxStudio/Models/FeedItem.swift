@@ -53,11 +53,31 @@ struct FeedItem: Identifiable {
     var totalCost: Double { slots.compactMap(\.cost).reduce(0, +) }
 }
 
-/// Parámetros elegidos en la barra de prompt para FLUX 3 Image.
+/// Parámetros elegidos en la barra de prompt para FLUX 3 / 3.1 Image.
 struct ImageParams {
     var aspectRatio = "auto"
-    var resolution = "1k"
+    var resolution: String
     var count = 1
     var safety = SafetyTolerance.defaultValue
-    var grounding = true
+    var grounding: GroundingMode
+    /// Calidad o rápido (solo FLUX 3.1).
+    var quality: QualityMode = .quality
+
+    init(model: ImageModel = .default) {
+        resolution = model.defaultResolution
+        grounding = model.defaultGrounding
+    }
+
+    /// Reajusta los valores al cambiar de modelo (lo que no existe en el nuevo pasa al equivalente).
+    mutating func adapt(to model: ImageModel) {
+        aspectRatio = model.convertAspectRatio(aspectRatio)
+        resolution = model.convertResolution(resolution)
+        if !model.supportsGroundingModes, grounding == .force { grounding = .auto }
+        safety = SafetyTolerance.clamp(safety, for: model.endpoint)
+    }
+
+    func options(outputFormat: ToolOutputFormat) -> FluxImageOptions {
+        FluxImageOptions(aspectRatio: aspectRatio, resolution: resolution, safetyTolerance: safety,
+                         grounding: grounding, quality: quality, outputFormat: outputFormat)
+    }
 }
