@@ -59,6 +59,44 @@ enum FocusedImageUse: String, CaseIterable, Identifiable {
     }
 }
 
+/// Aviso breve con una acción para deshacer lo que se acaba de hacer.
+struct UndoNotice: Identifiable {
+    let id = UUID()
+    let text: String
+    let undo: () -> Void
+}
+
+/// Qué enseña la tira de resultados.
+enum StripFilter: String, CaseIterable, Identifiable {
+    case all, favorites, session
+
+    var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .all: return "square.stack"
+        case .favorites: return "star"
+        case .session: return "clock"
+        }
+    }
+
+    var help: String {
+        switch self {
+        case .all: return "Todo lo generado"
+        case .favorites: return "Solo las favoritas"
+        case .session: return "Solo lo de esta sesión"
+        }
+    }
+
+    var emptyText: String {
+        switch self {
+        case .all: return "Aquí aparecerá todo lo que generes."
+        case .favorites: return "Aún no hay favoritas. Márcalas con la estrella."
+        case .session: return "Aún no has generado nada en esta sesión."
+        }
+    }
+}
+
 /// Parámetros elegidos en la barra de prompt para FLUX 3 Image.
 struct ImageParams {
     var aspectRatio = "auto"

@@ -30,7 +30,7 @@ enum WorkspaceTool: String, CaseIterable, Identifiable {
         case .collage: return "Collage"
         case .erase: return "Borrar"
         case .outpaint: return "Ampliar"
-        case .deblur: return "Deblur"
+        case .deblur: return "Enfocar"
         case .tryOn: return "Probador"
         case .video: return "Vídeo"
         }
@@ -39,12 +39,12 @@ enum WorkspaceTool: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .generate: return "sparkles"
-        case .edit: return "selection.pin.in.out"
+        case .edit: return "pencil.and.outline"
         case .fill: return "paintbrush"
         case .collage: return "square.3.layers.3d"
         case .erase: return "eraser"
         case .outpaint: return "arrow.up.left.and.arrow.down.right"
-        case .deblur: return "camera.aperture"
+        case .deblur: return "camera.viewfinder"
         case .tryOn: return "tshirt"
         case .video: return "film"
         }
@@ -58,7 +58,7 @@ enum WorkspaceTool: String, CaseIterable, Identifiable {
         case .collage: return "Collage: coloca objetos sobre una foto y conviértelo en una foto realista"
         case .erase: return "Borrar objetos pintando encima"
         case .outpaint: return "Ampliar: extender la imagen más allá de sus bordes"
-        case .deblur: return "Quitar el desenfoque"
+        case .deblur: return "Enfocar: quitar el desenfoque de la imagen"
         case .tryOn: return "Probador: vestir a la persona con una prenda"
         case .video: return "Crear un vídeo a partir de la imagen"
         }
@@ -124,6 +124,10 @@ final class AppState: ObservableObject {
     @Published var recipeDraft: RecipeDraft?
     /// Aviso breve abajo (p. ej. «Prompt copiado»).
     @Published var notice: String?
+    /// Aviso breve con «Deshacer» (p. ej. al sustituir el prompt con «Reutilizar»).
+    @Published var undoNotice: UndoNotice?
+    /// Qué muestra la tira de la derecha.
+    @Published var stripFilter: StripFilter = .all
     /// Segunda imagen para comparar con la seleccionada (⌘-clic en la tira o «Comparar con…»).
     @Published var compareURL: URL?
     @Published var activeJobs: [ActiveJob] = []
@@ -591,8 +595,12 @@ final class AppState: ObservableObject {
 
     // MARK: - Reutilizar y enviar a otras herramientas
 
-    /// Recupera prompt y parámetros de un resultado guardado.
+    /// Recupera prompt y parámetros de un resultado guardado. Si había algo escrito,
+    /// se puede volver a ello con «Deshacer».
     func reuse(_ record: GenerationRecord) {
+        let previousPrompt = prompt, previousParams = imageParams
+        let hadText = !previousPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && previousPrompt != record.prompt
         prompt = record.prompt
         if record.endpoint == BFLEndpoint.flux3Image.path {
             let s = Flux3ImageSettings(parameters: record.parameters)
@@ -603,12 +611,65 @@ final class AppState: ObservableObject {
         }
         tool = .generate
         mode = .generate
-        if (record.referenceCount ?? 0) > 0 {
-            alert = AppAlert(
-                title: "Parámetros recuperados",
-                message: "Esta imagen usó \(record.referenceCount ?? 0) referencia(s). Las referencias no se guardan: vuelve a añadirlas si las necesitas."
-            )
+        let references = record.referenceCount ?? 0
+        let text = references > 0
+            ? "Prompt y parámetros recuperados. Usó \(references) referencia(s): vuelve a añadirlas si las necesitas."
+            : "Prompt y parámetros recuperados."
+        if hadText {
+            undoNotice = UndoNotice(text: text) { [weak self] in
+                self?.prompt = previousPrompt
+                self?.imageParams = previousParams
+            }
+        } else {
+            notice = text
         }
+    }
+
+    // MARK: - Tira: filtro, teclado y Papelera
+
+    /// Lo que muestra la tira según su filtro, lo más reciente primero.
+    var stripItems: [StoredResult] {
+        switch stripFilter {
+        case .all: return history.items
+        case .favorites: return history.items.filter(\.record.isFavorite)
+        case .session: return history.sessionItems
+        }
+    }
+
+    /// ↑ / ↓: pasa a la imagen anterior o siguiente de la tira.
+    func selectAdjacent(_ offset: Int) {
+        let items = stripItems
+        guard !items.isEmpty else { return }
+        guard let current = items.firstIndex(where: { $0.fileURL == focusedURL }) else {
+            focusedURL = items[0].fileURL
+            return
+        }
+        let next = current + offset
+        guard items.indices.contains(next) else { return }
+        focusedURL = items[next].fileURL
+    }
+
+    /// Mueve un resultado a la Papelera de macOS (se puede recuperar desde allí).
+    /// Si era la imagen seleccionada, se pasa a la siguiente de la tira.
+    func moveToTrash(_ url: URL) {
+        guard let item = history.item(for: url) else {
+            alert = AppAlert(title: "No se puede mover a la Papelera",
+                             message: "Solo se mueven a la Papelera los resultados de la app. Esta imagen se abrió desde el Mac: bórrala en el Finder.")
+            return
+        }
+        if focusedURL == url {
+            let items = stripItems
+            if let index = items.firstIndex(where: { $0.fileURL == url }) {
+                let neighbor = items.indices.contains(index + 1) ? items[index + 1] : (index > 0 ? items[index - 1] : nil)
+                focusedURL = neighbor?.fileURL
+            } else {
+                focusedURL = nil
+            }
+        }
+        if compareURL == url { compareURL = nil }
+        unseenResults.remove(url)
+        history.moveToTrash(item)
+        notice = "Movida a la Papelera (se puede recuperar desde la Papelera de macOS)"
     }
 
     func useAsReference(_ url: URL) {

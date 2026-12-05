@@ -140,7 +140,7 @@ struct WorkspaceView: View {
             VStack(spacing: 8) {
                 if state.focusedURL != nil {
                     StudioToolbar(compare: $compare, showsCompare: showsCompare, canCompare: canCompare,
-                                  maxWidth: state.tool == .generate ? 820 : 900)
+                                  maxWidth: Theme.barWidth)
                 }
                 bar
             }
@@ -155,6 +155,17 @@ struct WorkspaceView: View {
                 EditCanvas(viewer: viewer)
             } else {
                 ToolLoadingView(isLoading: true, error: preciseEdit.loadError)
+            }
+            // Zoom y recorte, arriba a la derecha como en las demás herramientas.
+            VStack {
+                HStack {
+                    Spacer()
+                    if preciseEdit.current != nil { EditViewerControls(viewer: viewer) }
+                }
+                .frame(height: 36)
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+                Spacer()
             }
             VStack(spacing: 8) {
                 Spacer()
@@ -429,7 +440,7 @@ private struct StudioToolbar: View {
                     divider
                 }
                 if state.original(of: url) != nil {
-                    ToolIconButton(icon: "arrow.uturn.backward",
+                    ToolIconButton(icon: "backward.end",
                                    help: "Original: volver a la imagen antes de editarla (⌘↑). Las ediciones siguen en la tira.") {
                         state.goToOriginal()
                     }
@@ -457,7 +468,7 @@ private struct StudioToolbar: View {
                     }
                 } else {
                     if let record {
-                        ToolIconButton(icon: "arrow.counterclockwise",
+                        ToolIconButton(icon: "repeat",
                                        help: "Reutilizar: volver a poner este prompt y sus parámetros en Generar") {
                             state.reuse(record)
                         }

@@ -37,9 +37,6 @@ struct PromptBarView: View {
                 .padding(.top, 4)
 
             HStack(spacing: 8) {
-                Chip(icon: "photo", text: BFLEndpoint.flux3Image.displayName)
-                    .help("Modelo")
-
                 Button {
                     state.addReferences(chooseImages())
                 } label: {
@@ -122,7 +119,7 @@ struct PromptBarView: View {
             }
         }
         .padding(14)
-        .frame(maxWidth: 820)
+        .frame(maxWidth: Theme.barWidth)
         .surfaceStyle(cornerRadius: Theme.cornerPromptBar)
         .padding(.horizontal, 28)
         .onAppear { focused = true }

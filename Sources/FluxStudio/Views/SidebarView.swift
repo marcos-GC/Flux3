@@ -24,14 +24,14 @@ struct SidebarView: View {
             }
             Divider().frame(width: 40).padding(.vertical, 4)
 
-            ForEach(WorkspaceTool.allCases) { tool in
+            ForEach(Array(WorkspaceTool.allCases.enumerated()), id: \.element) { index, tool in
                 let reason = disabledReason(tool)
                 SidebarItem(
                     icon: tool.icon,
                     title: tool.title,
                     isSelected: state.mode == .generate && state.tool == tool,
                     disabled: reason != nil,
-                    help: reason.map { "\(tool.help). \($0)" } ?? tool.help
+                    help: reason.map { "\(tool.help). \($0)" } ?? "\(tool.help) (⌘\(index + 1))"
                 ) {
                     state.selectTool(tool)
                 }
@@ -57,11 +57,11 @@ struct SidebarView: View {
             }
 
             SidebarItem(icon: AppMode.history.icon, title: AppMode.history.title,
-                        isSelected: state.mode == .history, help: "Todo lo generado") { state.mode = .history }
+                        isSelected: state.mode == .history, help: "Historial: todo lo generado (⌘Y)") { state.mode = .history }
             SidebarItem(icon: AppMode.library.icon, title: AppMode.library.title,
-                        isSelected: state.mode == .library, help: "Prompts guardados con su título y explicación") { state.mode = .library }
+                        isSelected: state.mode == .library, help: "Prompts guardados con su título y explicación (⇧⌘P)") { state.mode = .library }
             SidebarItem(icon: AppMode.settings.icon, title: AppMode.settings.title,
-                        isSelected: state.mode == .settings, help: "API key, región y carpeta") { state.mode = .settings }
+                        isSelected: state.mode == .settings, help: "Ajustes: API key, región, carpeta y apariencia (⌘,)") { state.mode = .settings }
         }
         .padding(.vertical, 14)
         .frame(width: 78)

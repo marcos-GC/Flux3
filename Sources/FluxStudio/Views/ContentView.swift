@@ -71,6 +71,34 @@ struct ContentView: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: state.notice)
+        // Aviso con «Deshacer» (p. ej. al sustituir el prompt con «Reutilizar»).
+        .overlay(alignment: .bottom) {
+            if let undo = state.undoNotice {
+                HStack(spacing: 10) {
+                    Text(undo.text)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.textPrimary)
+                    Button("Deshacer") {
+                        undo.undo()
+                        state.undoNotice = nil
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .underline()
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .surfaceStyle(cornerRadius: 16)
+                .padding(.bottom, 160)
+                .transition(.opacity)
+                .task(id: undo.id) {
+                    try? await Task.sleep(for: .seconds(8))
+                    if state.undoNotice?.id == undo.id { state.undoNotice = nil }
+                }
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: state.undoNotice?.id)
         .onAppear {
             if clipboardMonitor == nil { clipboardMonitor = Clipboard.installMonitor(state: state) }
         }

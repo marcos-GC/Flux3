@@ -85,10 +85,23 @@ enum Clipboard {
 
     private static func handle(_ event: NSEvent, state: AppState) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
-        guard flags == .command, let key = event.charactersIgnoringModifiers?.lowercased() else { return false }
         // Con una ventana de ajustes, un diálogo o un menú delante, no se toca nada.
         guard NSApp.keyWindow?.attachedSheet == nil, state.pendingPaste.isEmpty else { return false }
         let editingText = NSApp.keyWindow?.firstResponder is NSText
+
+        // Tira de resultados: ↑ / ↓ recorren las imágenes y ⌘⌫ manda la seleccionada a la Papelera.
+        // (En el collage las flechas mueven la capa y ⌫ la borra.)
+        if state.mode == .generate, !editingText, !(state.tool == .collage && state.compareURL == nil) {
+            if flags.isEmpty, event.keyCode == 126 || event.keyCode == 125 {
+                state.selectAdjacent(event.keyCode == 126 ? -1 : 1)
+                return true
+            }
+            if flags == .command, event.keyCode == 51, let url = state.focusedURL {
+                state.moveToTrash(url)
+                return true
+            }
+        }
+        guard flags == .command, let key = event.charactersIgnoringModifiers?.lowercased() else { return false }
 
         switch key {
         case "c" where !editingText:

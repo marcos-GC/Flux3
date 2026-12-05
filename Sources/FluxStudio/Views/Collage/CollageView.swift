@@ -704,7 +704,7 @@ private struct CollageToolbar: View {
         .frame(maxWidth: .infinity)
         .surfaceStyle(cornerRadius: 14)
         // Mismo ancho que la caja de abajo.
-        .frame(maxWidth: 900)
+        .frame(maxWidth: Theme.barWidth)
         .padding(.horizontal, 28)
     }
 

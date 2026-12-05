@@ -58,7 +58,7 @@ struct VideoBar: View {
                     toggleChip("hare", "Borrador rápido", isOn: $model.draft)
                         .help("Vista previa rápida y barata en HD. Si te gusta, «Renderizar a calidad final».")
                 case .upscale:
-                    ChipPicker(icon: "arrow.up.left.and.arrow.down.right", title: "Factor", options: [1.5, 2.0, 2.5, 3.0],
+                    ChipPicker(icon: "4k.tv", title: "Factor", options: [1.5, 2.0, 2.5, 3.0],
                                selection: $model.upscaleFactor, label: { "×\($0.formatted(.number.precision(.fractionLength(0...1))))" })
                     ChipPicker(icon: "sparkle", title: "Creatividad", options: [0, 1],
                                selection: $model.creativity, label: { $0 == 0 ? "Fiel al original" : "Añadir detalle" })
@@ -151,7 +151,7 @@ struct VideoBar: View {
             ChipPicker(icon: "viewfinder", title: "Resolución final", options: Flux3Video.resolutions,
                        selection: $model.finalResolution, label: { Flux3Video.resolutionLabel($0) })
             Button { model.renderFinal(state: state, item: item) } label: {
-                Chip(icon: "sparkles", text: "Renderizar a calidad final", isActive: true)
+                Chip(icon: "checkmark.seal", text: "Renderizar a calidad final", isActive: true)
             }
             .buttonStyle(.plain)
             .disabled(runner.isRunning)

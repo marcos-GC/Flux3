@@ -14,7 +14,7 @@ struct EditCanvas: View {
     @State private var compareFraction: CGFloat = 0.5
 
     /// Márgenes que dejan sitio a las barras flotantes.
-    private let insets = EdgeInsets(top: 28, leading: 40, bottom: 270, trailing: 40)
+    private let insets = EdgeInsets(top: 56, leading: 40, bottom: 270, trailing: 40)
 
     var body: some View {
         GeometryReader { geo in
@@ -237,7 +237,8 @@ struct EditCanvas: View {
             // ⌘Z / ⇧⌘Z: deshacer y rehacer cambios en las regiones (escribiendo, deshace el texto).
             if event.modifierFlags.contains(.shift) { model.redo() } else { model.undo() }
             return true
-        case .keyDown where (event.keyCode == 51 || event.keyCode == 117) && !editingText:
+        case .keyDown where (event.keyCode == 51 || event.keyCode == 117) && !editingText
+            && !event.modifierFlags.contains(.command):
             // Borrar la región seleccionada con ⌫ / Supr.
             if let id = model.selectedRegionID { model.removeRegion(id); return true }
             return false

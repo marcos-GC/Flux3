@@ -9,7 +9,7 @@ struct ToolBarContainer<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10, content: content)
             .padding(14)
-            .frame(maxWidth: 900)
+            .frame(maxWidth: Theme.barWidth)
             .surfaceStyle(cornerRadius: Theme.cornerPromptBar)
             .padding(.horizontal, 28)
     }

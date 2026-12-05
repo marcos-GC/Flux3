@@ -479,7 +479,7 @@ final class DeblurModel: BaseToolModel {
     func generate(state: AppState) {
         guard let input else { return }
         let seed = seed, safety = safety, format = format
-        runner.run(state: state, endpoint: .deblur, modelName: "Deblur", prompt: "Quitar desenfoque", source: input.url) {
+        runner.run(state: state, endpoint: .deblur, modelName: "Enfocar", prompt: "Quitar desenfoque", source: input.url) {
             let encoded = try await input.encoded()
             return DeblurRequest(image: encoded.base64, seed: seed, safetyTolerance: safety, outputFormat: format)
         }

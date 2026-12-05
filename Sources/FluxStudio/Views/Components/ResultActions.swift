@@ -55,6 +55,10 @@ struct ResultActions: View {
         Menu("Enviar a") {
             SendToButtons(fileURL: fileURL)
         }
+        if history.contains(fileURL) {
+            Divider()
+            Button("Mover a la Papelera", role: .destructive) { state.moveToTrash(fileURL) }
+        }
     }
 }
 
@@ -90,7 +94,7 @@ struct SendToButtons: View {
     }
 }
 
-/// Corazón amarillo para marcar favoritas: siempre visible si está marcada;
+/// Estrella amarilla para marcar favoritas: siempre visible si está marcada;
 /// si no, solo aparece al pasar el ratón (`visibleWhenOff`).
 struct FavoriteButton: View {
     @EnvironmentObject private var history: HistoryStore
@@ -102,7 +106,7 @@ struct FavoriteButton: View {
         let on = history.isFavorite(fileURL)
         if on || visibleWhenOff {
             Button { history.toggleFavorite(fileURL) } label: {
-                Image(systemName: on ? "heart.fill" : "heart")
+                Image(systemName: on ? "star.fill" : "star")
                     .font(.system(size: size, weight: .bold))
                     .foregroundStyle(on ? Theme.favorite : Color.white)
                     .frame(width: size + 11, height: size + 11)
@@ -113,6 +117,7 @@ struct FavoriteButton: View {
             }
             .buttonStyle(.plain)
             .help(on ? "Quitar de favoritas" : "Marcar como favorita")
+            .accessibilityLabel(on ? "Quitar de favoritas" : "Marcar como favorita")
         }
     }
 }

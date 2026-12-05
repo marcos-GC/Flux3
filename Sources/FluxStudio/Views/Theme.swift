@@ -65,6 +65,10 @@ enum Theme {
         kind == .anchor ? anchorColor : regionPalette[index % regionPalette.count]
     }
 
+    /// Ancho máximo de las cajas de abajo y de su barra de iconos: el mismo en todas las
+    /// herramientas, para que nada salte de sitio al cambiar de una a otra.
+    static let barWidth: CGFloat = 880
+
     static let cornerResult: CGFloat = 12
     static let cornerPromptBar: CGFloat = 28
 }

@@ -38,7 +38,10 @@ struct HistoryView: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 190, maximum: 280), spacing: 16)], spacing: 18) {
                         ForEach(filtered) { item in
                             HistoryCell(item: item)
+                                // Doble clic: abrir en el Estudio. Un clic: ficha con los detalles.
+                                .onTapGesture(count: 2) { state.focus(item.fileURL) }
                                 .onTapGesture { selected = item }
+                                .help("Clic: ver detalles · Doble clic: abrir en el Estudio")
                         }
                     }
                     .padding(.horizontal, 32)
@@ -91,10 +94,10 @@ struct HistoryView: View {
             )
 
             Button { onlyFavorites.toggle() } label: {
-                Chip(icon: onlyFavorites ? "heart.fill" : "heart", text: "Favoritas", isActive: onlyFavorites)
+                Chip(icon: onlyFavorites ? "star.fill" : "star", text: "Favoritas", isActive: onlyFavorites)
             }
             .buttonStyle(.plain)
-            .help("Ver solo las imágenes marcadas con el corazón")
+            .help("Ver solo las imágenes marcadas con la estrella")
 
             Button { history.reload(force: true) } label: {
                 Chip(icon: "arrow.clockwise", text: "Actualizar")
@@ -246,8 +249,8 @@ private struct HistoryDetailView: View {
                             Button("Copiar") { copyImage(item.fileURL) }
                         }
                         Button("Mover a la Papelera", role: .destructive) {
-                            history.moveToTrash(item)
                             close()
+                            state.moveToTrash(item.fileURL)
                         }
                     }
                     .padding(.top, 8)

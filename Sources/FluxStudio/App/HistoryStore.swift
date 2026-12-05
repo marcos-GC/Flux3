@@ -56,7 +56,7 @@ final class HistoryStore: ObservableObject {
         byURL[url]?.record.isFavorite ?? false
     }
 
-    /// Marca o desmarca el corazón y lo guarda en el .json del resultado.
+    /// Marca o desmarca la estrella y lo guarda en el .json del resultado.
     func toggleFavorite(_ url: URL) {
         guard let index = items.firstIndex(where: { $0.fileURL == url }) else { return }
         var result = items[index]
@@ -77,6 +77,11 @@ final class HistoryStore: ObservableObject {
 
     private func rebuildIndex() {
         byURL = Dictionary(items.map { ($0.fileURL, $0) }, uniquingKeysWith: { first, _ in first })
+        itemsByDay = Self.groupByDay(items)
+    }
+
+    /// Agrupa por día una lista ya ordenada de más reciente a más antigua.
+    static func groupByDay(_ items: [StoredResult]) -> [DayGroup] {
         let calendar = Calendar.current
         var groups: [DayGroup] = []
         for item in items {
@@ -87,7 +92,7 @@ final class HistoryStore: ObservableObject {
                 groups.append(DayGroup(day: day, items: [item]))
             }
         }
-        itemsByDay = groups
+        return groups
     }
 
     /// Resultado guardado de un archivo (nil si se abrió desde el Mac y no es de la app).

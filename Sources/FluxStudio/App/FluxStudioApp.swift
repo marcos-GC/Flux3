@@ -30,6 +30,49 @@ struct FluxStudioApp: App {
                 Button("Nuevo") { state.requestNew() }
                     .keyboardShortcut("n", modifiers: .command)
             }
+            // ⌘, abre Ajustes, como en cualquier app de Mac.
+            CommandGroup(replacing: .appSettings) {
+                Button("Ajustes…") { state.mode = .settings }
+                    .keyboardShortcut(",", modifiers: .command)
+            }
+            // Herramientas con ⌘1…⌘9, en el mismo orden que la barra lateral.
+            CommandMenu("Herramientas") {
+                ForEach(Array(WorkspaceTool.allCases.enumerated()), id: \.element) { index, tool in
+                    Button(tool.title) { state.selectTool(tool) }
+                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
+                }
+                Divider()
+                Button("Historial") { state.mode = .history }
+                    .keyboardShortcut("y", modifiers: .command)
+                Button("Prompts guardados") { state.mode = .library }
+                    .keyboardShortcut("p", modifiers: [.command, .shift])
+            }
+            CommandMenu("Imagen") {
+                Button("Abrir imagen…") {
+                    if let url = chooseImages(allowsMultiple: false).first { state.focus(url) }
+                }
+                .keyboardShortcut("o", modifiers: .command)
+                Divider()
+                Button("Imagen anterior de la tira (↑)") { state.mode = .generate; state.selectAdjacent(-1) }
+                Button("Imagen siguiente de la tira (↓)") { state.mode = .generate; state.selectAdjacent(1) }
+                Button("Volver al original (⌘↑)") { state.goToOriginal() }
+                Divider()
+                Button("Usar como referencia") {
+                    if let url = state.focusedURL, !VideoModel.isVideo(url) { state.useAsReference(url) }
+                }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+                Button("Marcar o quitar favorita") {
+                    if let url = state.focusedURL { state.history.toggleFavorite(url) }
+                }
+                .keyboardShortcut("f", modifiers: [.command, .shift])
+                Button("Mostrar en el Finder") {
+                    if let url = state.focusedURL { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                }
+                Divider()
+                Button("Mover a la Papelera (⌘⌫)") {
+                    if let url = state.focusedURL { state.moveToTrash(url) }
+                }
+            }
             CommandGroup(after: .toolbar) {
                 Button("Asistente de prompts") {
                     state.assistant.isOpen.toggle()

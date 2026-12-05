@@ -13,7 +13,7 @@ struct ResultStrip: View {
             Button {
                 if let url = chooseImages(allowsMultiple: false).first { state.focus(url) }
             } label: {
-                Label("Abrir", systemImage: "plus")
+                Label("Abrir", systemImage: "folder.badge.plus")
                     .font(.system(size: 12, weight: .medium))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 7)
@@ -25,6 +25,31 @@ struct ResultStrip: View {
             .help("Abrir una imagen del Mac para trabajar con ella")
             .padding(.horizontal, 10)
             .padding(.top, 34)
+            .padding(.bottom, 6)
+
+            // Qué se ve en la tira: todo, solo favoritas o solo esta sesión.
+            HStack(spacing: 2) {
+                ForEach(StripFilter.allCases) { filter in
+                    let selected = state.stripFilter == filter
+                    Button { state.stripFilter = filter } label: {
+                        Image(systemName: selected && filter == .favorites ? "star.fill" : filter.icon)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(selected ? Theme.onAction : Theme.textPrimary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 22)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Theme.action : .clear))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(filter.help)
+                    .accessibilityLabel(filter.help)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .padding(2)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Theme.control))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.border))
+            .padding(.horizontal, 10)
             .padding(.bottom, 8)
 
             ScrollViewReader { proxy in
@@ -36,7 +61,7 @@ struct ResultStrip: View {
                         if state.isGenerating && state.activeJobs.isEmpty {
                             ShimmerView(cornerRadius: 8).frame(height: 96)
                         }
-                        ForEach(history.itemsByDay) { group in
+                        ForEach(dayGroups) { group in
                             DayHeader(day: group.day)
                             ForEach(group.items) { item in
                                 StripThumb(item: item, selected: item.fileURL == state.focusedURL,
@@ -52,11 +77,11 @@ struct ResultStrip: View {
                                     }
                             }
                         }
-                        if history.items.isEmpty && state.activeJobs.isEmpty && !state.isGenerating {
+                        if dayGroups.isEmpty && state.activeJobs.isEmpty && !state.isGenerating {
                             VStack(spacing: 6) {
-                                Image(systemName: "square.stack")
+                                Image(systemName: state.stripFilter.icon)
                                     .font(.system(size: 18, weight: .light))
-                                Text(history.isLoading ? "Cargando…" : "Aquí aparecerá todo lo que generes.")
+                                Text(history.isLoading ? "Cargando…" : state.stripFilter.emptyText)
                             }
                             .font(.system(size: 11))
                             .multilineTextAlignment(.center)
@@ -75,6 +100,13 @@ struct ResultStrip: View {
             }
         }
         .background(Theme.surface)
+    }
+}
+
+extension ResultStrip {
+    /// Lo que se ve según el filtro, por días («Todo» usa la agrupación ya calculada).
+    fileprivate var dayGroups: [HistoryStore.DayGroup] {
+        state.stripFilter == .all ? history.itemsByDay : HistoryStore.groupByDay(state.stripItems)
     }
 }
 
@@ -157,7 +189,9 @@ private struct StripThumb: View {
                 .strokeBorder(selected ? Theme.textPrimary : Theme.border, lineWidth: selected ? 2.5 : 1)
         )
         .contentShape(Rectangle())
-        .help("\(ToolNames.display(item.record.model)): \(item.record.prompt)\n⌘-clic para compararla con la imagen en grande")
+        .help("\(ToolNames.display(item.record.model)): \(item.record.prompt)\n⌘-clic: comparar con la imagen en grande · ↑ ↓: anterior y siguiente · ⌘⌫: a la Papelera")
+        .accessibilityLabel("\(ToolNames.display(item.record.model)): \(item.record.prompt)")
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .contextMenu { ResultActions(fileURL: item.fileURL, record: item.record) }
         .onDrag { fileDragProvider(item.fileURL) }
         .task(id: item.fileURL) {

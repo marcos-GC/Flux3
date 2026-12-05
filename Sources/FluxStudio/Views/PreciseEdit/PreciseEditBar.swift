@@ -132,7 +132,7 @@ struct PreciseEditBar: View {
             }
         }
         .padding(14)
-        .frame(maxWidth: 860)
+        .frame(maxWidth: Theme.barWidth)
         .surfaceStyle(cornerRadius: Theme.cornerPromptBar)
         .padding(.horizontal, 28)
         .onChange(of: model.safety) {
