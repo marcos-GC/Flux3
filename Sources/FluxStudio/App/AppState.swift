@@ -550,8 +550,13 @@ final class AppState: ObservableObject {
             imageParams.aspectRatio = model.convertAspectRatio(s.aspectRatio)
             imageParams.resolution = model.convertResolution(s.resolution)
             imageParams.safety = s.safetyTolerance
-            imageParams.grounding = s.groundingMode
+            if model.supportsGrounding { imageParams.grounding = s.groundingMode }
             imageParams.quality = s.quality
+            if model.supportsSeed {
+                // Con la misma semilla, Klein repite el resultado.
+                imageParams.seed = s.seed
+                imageParams.steps = s.steps ?? Flux3KleinImageRequest.defaultSteps
+            }
         }
         tool = .generate
         mode = .generate

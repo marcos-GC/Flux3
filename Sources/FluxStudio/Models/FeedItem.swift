@@ -62,6 +62,10 @@ struct ImageParams {
     var grounding: GroundingMode
     /// Calidad o rápido (solo FLUX 3.1).
     var quality: QualityMode = .quality
+    /// Semilla (solo Klein). nil = aleatoria en cada petición.
+    var seed: Int?
+    /// Pasos (solo Klein, 1–16).
+    var steps = Flux3KleinImageRequest.defaultSteps
 
     init(model: ImageModel = .default) {
         resolution = model.defaultResolution
@@ -78,6 +82,7 @@ struct ImageParams {
 
     func options(outputFormat: ToolOutputFormat) -> FluxImageOptions {
         FluxImageOptions(aspectRatio: aspectRatio, resolution: resolution, safetyTolerance: safety,
-                         grounding: grounding, quality: quality, outputFormat: outputFormat)
+                         grounding: grounding, quality: quality, outputFormat: outputFormat,
+                         seed: seed, steps: steps)
     }
 }

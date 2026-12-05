@@ -47,6 +47,54 @@ public struct Flux3ImageRequest: Encodable, Sendable, Equatable {
     }
 }
 
+// MARK: - Klein
+
+/// Cuerpo de `POST /v1/flux-3-image-klein`. Igual que FLUX 3 Image pero sin `grounding` ni
+/// `match_input`, y con `seed`, `steps` y `output_format`. El esquema no admite campos extra.
+public struct Flux3KleinImageRequest: Encodable, Sendable, Equatable {
+    public static let seedRange: ClosedRange<Int> = 0...4_294_967_295
+    public static let stepsRange = 1...16
+    public static let defaultSteps = 16
+
+    public var prompt: String
+    public var images: [String]?
+    public var aspectRatio: String?
+    public var resolution: String?
+    public var safetyTolerance: Int?
+    public var seed: Int?
+    public var steps: Int?
+    public var outputFormat: String?
+
+    enum CodingKeys: String, CodingKey {
+        case prompt, images, resolution, seed, steps
+        case aspectRatio = "aspect_ratio"
+        case safetyTolerance = "safety_tolerance"
+        case outputFormat = "output_format"
+    }
+
+    public init(
+        prompt: String,
+        images: [String] = [],
+        aspectRatio: String = "auto",
+        resolution: String = "1k",
+        safetyTolerance: Int = SafetyTolerance.defaultValue,
+        seed: Int? = nil,
+        steps: Int? = nil,
+        outputFormat: ToolOutputFormat = .jpeg
+    ) {
+        self.prompt = prompt
+        self.images = images.isEmpty ? nil : Array(images.prefix(ImageModel.maxReferenceImages))
+        self.aspectRatio = aspectRatio == "auto" ? nil : aspectRatio
+        // `match_input` no existe en Klein: se deja la resolución por defecto.
+        self.resolution = ImageModel.klein.resolutions.contains(resolution) ? resolution : "1k"
+        self.safetyTolerance = SafetyTolerance.clamp(safetyTolerance, for: .flux3ImageKlein)
+        self.seed = seed.map { min(max($0, Self.seedRange.lowerBound), Self.seedRange.upperBound) }
+        let clampedSteps = steps.map { min(max($0, Self.stepsRange.lowerBound), Self.stepsRange.upperBound) }
+        self.steps = clampedSteps == Self.defaultSteps ? nil : clampedSteps
+        self.outputFormat = outputFormat == .png ? "png" : nil
+    }
+}
+
 // MARK: - FLUX 3.1
 
 /// Una caja de `bounding_boxes` (FLUX 3.1 Image). Coordenadas `[y_min, x_min, y_max, x_max]`
@@ -181,11 +229,14 @@ public struct FluxImageOptions: Sendable, Equatable {
     public var outputFormat: ToolOutputFormat
     public var width: Int?
     public var height: Int?
+    /// Solo Klein: semilla para repetir un resultado y pasos (1–16, menos = más rápido).
+    public var seed: Int?
+    public var steps: Int?
 
     public init(aspectRatio: String = "auto", resolution: String = "1k",
                 safetyTolerance: Int = SafetyTolerance.defaultValue, grounding: GroundingMode = .auto,
                 quality: QualityMode = .quality, outputFormat: ToolOutputFormat = .jpeg,
-                width: Int? = nil, height: Int? = nil) {
+                width: Int? = nil, height: Int? = nil, seed: Int? = nil, steps: Int? = nil) {
         self.aspectRatio = aspectRatio
         self.resolution = resolution
         self.safetyTolerance = safetyTolerance
@@ -194,6 +245,8 @@ public struct FluxImageOptions: Sendable, Equatable {
         self.outputFormat = outputFormat
         self.width = width
         self.height = height
+        self.seed = seed
+        self.steps = steps
     }
 }
 
@@ -201,18 +254,15 @@ public struct FluxImageOptions: Sendable, Equatable {
 public enum FluxImageRequest: Encodable, Sendable, Equatable {
     case flux3(Flux3ImageRequest)
     case flux31(Flux31ImageRequest)
+    case klein(Flux3KleinImageRequest)
 
-    public var endpoint: BFLEndpoint {
-        switch self {
-        case .flux3: return .flux3Image
-        case .flux31: return .flux31Image
-        }
-    }
+    public var endpoint: BFLEndpoint { model.endpoint }
 
     public var model: ImageModel {
         switch self {
         case .flux3: return .flux3
         case .flux31: return .flux31
+        case .klein: return .klein
         }
     }
 
@@ -220,6 +270,7 @@ public enum FluxImageRequest: Encodable, Sendable, Equatable {
         switch self {
         case .flux3(let r): try r.encode(to: encoder)
         case .flux31(let r): try r.encode(to: encoder)
+        case .klein(let r): try r.encode(to: encoder)
         }
     }
 }
@@ -246,6 +297,13 @@ extension ImageModel {
                 safetyTolerance: options.safetyTolerance, grounding: options.grounding,
                 boundingBoxes: boxes, mode: options.quality, outputFormat: options.outputFormat
             ))
+        case .klein:
+            return .klein(Flux3KleinImageRequest(
+                prompt: prompt, images: images, aspectRatio: convertAspectRatio(options.aspectRatio),
+                resolution: convertResolution(options.resolution, forEdit: !images.isEmpty),
+                safetyTolerance: options.safetyTolerance, seed: options.seed, steps: options.steps,
+                outputFormat: options.outputFormat
+            ))
         }
     }
 }
@@ -260,6 +318,9 @@ public struct Flux3ImageSettings: Equatable, Sendable {
     public var grounding = true
     public var groundingMode: GroundingMode = .auto
     public var quality: QualityMode = .quality
+    /// Solo Klein.
+    public var seed: Int?
+    public var steps: Int?
 
     public init() {}
 
@@ -286,5 +347,12 @@ public struct Flux3ImageSettings: Equatable, Sendable {
             }
         }
         if let m = parameters["mode"]?.stringValue, let q = QualityMode(rawValue: m) { quality = q }
+        if model == .klein {
+            // Klein no tiene consulta en internet.
+            grounding = false
+            groundingMode = .off
+            seed = parameters["seed"]?.numberValue.map { Int($0) }
+            steps = parameters["steps"]?.numberValue.map { Int($0) }
+        }
     }
 }

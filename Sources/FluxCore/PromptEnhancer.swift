@@ -264,10 +264,11 @@ public enum PromptEnhancer {
 
     public static func systemPrompt(for kind: Kind, model: ImageModel = .flux3) -> String {
         switch (kind, model) {
-        case (.image, .flux3): return imageSystemPrompt
+        // Klein acepta la misma petición que FLUX 3 Image (cajas dentro del prompt): mismas guías.
+        case (.image, .flux3), (.image, .klein): return imageSystemPrompt
         case (.image, .flux31): return imageSystemPrompt31
         case (.video, _): return videoSystemPrompt
-        case (.edit, .flux3): return editSystemPrompt
+        case (.edit, .flux3), (.edit, .klein): return editSystemPrompt
         case (.edit, .flux31): return editSystemPrompt31
         }
     }

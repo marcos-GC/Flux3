@@ -50,6 +50,8 @@ public enum QualityMode: String, CaseIterable, Codable, Sendable, Identifiable {
 public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
     case flux3 = "flux-3-image"
     case flux31 = "flux-3.1-image"
+    /// Versión ligera (5,6B), unas 5 veces más barata: borradores y ediciones de mucho volumen.
+    case klein = "flux-3-image-klein"
 
     public static let `default`: ImageModel = .flux31
 
@@ -59,10 +61,11 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
         switch self {
         case .flux3: return .flux3Image
         case .flux31: return .flux31Image
+        case .klein: return .flux3ImageKlein
         }
     }
 
-    /// «FLUX 3 Image» / «FLUX 3.1 Image».
+    /// «FLUX 3 Image» / «FLUX 3.1 Image» / «FLUX 3 Image Klein».
     public var displayName: String { endpoint.displayName }
 
     /// «FLUX 3» / «FLUX 3.1».
@@ -70,6 +73,7 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
         switch self {
         case .flux3: return "FLUX 3"
         case .flux31: return "FLUX 3.1"
+        case .klein: return "Klein"
         }
     }
 
@@ -77,6 +81,7 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
         switch self {
         case .flux3: return "Cajas dentro del prompt, consulta en internet activada por defecto, hasta 4 MP con referencias."
         case .flux31: return "Máscara pintada, modo rápido, hasta 16 MP, tamaños exactos y cajas como campo propio."
+        case .klein: return "Unas 5 veces más barato que FLUX 3, con semilla y PNG. Sin consulta en internet: ideal para borradores y ediciones en volumen."
         }
     }
 
@@ -95,16 +100,18 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
     ]
 
     /// Valor que mantiene la proporción (y el tamaño, si se usa también en `resolution`) de la imagen 1.
+    /// Klein no tiene un valor así: se usa «auto» (la proporción de la imagen 1 si el prompt no pide otra).
     public var matchFirstImage: String {
         switch self {
         case .flux3: return "match_input"
         case .flux31: return "match_first_image"
+        case .klein: return "auto"
         }
     }
 
     public var aspectRatios: [String] {
         switch self {
-        case .flux3: return ["auto"] + Self.fixedAspectRatios
+        case .flux3, .klein: return ["auto"] + Self.fixedAspectRatios
         case .flux31: return ["auto", "match_first_image"] + Self.fixedAspectRatios
         }
     }
@@ -112,7 +119,7 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
     /// Proporción que se envía en las ediciones (mantiene el encuadre de la imagen 1).
     public var editAspectRatio: String {
         switch self {
-        case .flux3: return "auto"
+        case .flux3, .klein: return "auto"
         case .flux31: return "match_first_image"
         }
     }
@@ -130,7 +137,7 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
     /// Resoluciones para imágenes nuevas.
     public var resolutions: [String] {
         switch self {
-        case .flux3: return ["768sq", "1k", "1.5k", "2k", "4k"]
+        case .flux3, .klein: return ["768sq", "1k", "1.5k", "2k", "4k"]
         case .flux31: return ["auto", "1MP", "1k", "2MP", "4MP", "2k", "8MP", "12MP", "16MP", "4k",
                               "hd", "fhd", "qhd", "uhd"]
         }
@@ -141,13 +148,14 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
         switch self {
         case .flux3: return resolutions + ["match_input"]
         case .flux31: return ["match_first_image"] + resolutions
+        case .klein: return resolutions // Klein no admite `match_input`.
         }
     }
 
     /// Resolución por defecto al generar.
     public var defaultResolution: String {
         switch self {
-        case .flux3: return "1k"
+        case .flux3, .klein: return "1k"
         case .flux31: return "auto"
         }
     }
@@ -158,7 +166,7 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
         switch self {
         case .flux31:
             return matchFirstImage
-        case .flux3:
+        case .flux3, .klein:
             let mp = width * height / 1_000_000
             switch mp {
             case ..<1.3: return "1k"
@@ -238,9 +246,13 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
     /// Admite los tres modos de consulta en internet; FLUX 3 solo activada o no.
     public var supportsGroundingModes: Bool { self == .flux31 }
     /// Puede devolver PNG (`output_format`).
-    public var supportsOutputFormat: Bool { self == .flux31 }
-    /// Las cajas van como filas JSON dentro del prompt (FLUX 3) en vez de en `bounding_boxes` (FLUX 3.1).
-    public var boxesInPrompt: Bool { self == .flux3 }
+    public var supportsOutputFormat: Bool { self != .flux3 }
+    /// Las cajas van como filas JSON dentro del prompt (FLUX 3 y Klein) en vez de en `bounding_boxes` (FLUX 3.1).
+    public var boxesInPrompt: Bool { self != .flux31 }
+    /// Tiene consulta en internet (`grounding`). Klein no.
+    public var supportsGrounding: Bool { self != .klein }
+    /// Admite semilla (`seed`) y número de pasos (`steps`): solo Klein.
+    public var supportsSeed: Bool { self == .klein }
 
     public static let maxReferenceImages = 10
     /// Con máscara la API admite 9 imágenes: la máscara cuenta como la décima.
@@ -250,10 +262,27 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
 
     /// Consulta en internet por defecto en la app: FLUX 3 la tiene activada de serie; en FLUX 3.1
     /// se usa «automática», que es lo más parecido (la API, sin nada, la desactiva).
-    public var defaultGrounding: GroundingMode { .auto }
+    public var defaultGrounding: GroundingMode { supportsGrounding ? .auto : .off }
 
     /// Nota que se muestra en los ajustes de la barra.
     public var seedNote: String {
-        "\(displayName) no admite semilla (seed): cada petición da un resultado distinto."
+        if supportsSeed {
+            return "Con una semilla fija, el mismo prompt y los mismos ajustes dan la misma imagen. Déjala vacía para variar."
+        }
+        return "\(displayName) no admite semilla (seed): cada petición da un resultado distinto."
+    }
+
+    /// Precio orientativo en dólares por imagen generada a esa resolución (bfl.ai, diciembre de 2026).
+    /// Solo para Klein, cuyo precio por tier es fijo y público.
+    public func kleinPrice(resolution: String) -> Double? {
+        guard self == .klein else { return nil }
+        switch resolution {
+        case "768sq": return 0.008
+        case "1k": return 0.009
+        case "1.5k": return 0.011
+        case "2k": return 0.014
+        case "4k": return 0.036
+        default: return nil
+        }
     }
 }

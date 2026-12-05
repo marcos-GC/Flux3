@@ -140,6 +140,8 @@ private struct ImageSettingsPopover: View {
 
             GroundingControl(model: model, grounding: $state.imageParams.grounding)
 
+            SeedControl(model: model, seed: $state.imageParams.seed, steps: $state.imageParams.steps)
+
             Text(model.seedNote)
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.textSecondary)

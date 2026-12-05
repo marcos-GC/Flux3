@@ -120,8 +120,13 @@ extension AppState {
         default:
             text = prompt
             parameters = ["aspect_ratio": .string(imageParams.aspectRatio), "resolution": .string(imageParams.resolution),
-                          "safety_tolerance": .number(Double(imageParams.safety)), "grounding": groundingValue(imageParams.grounding)]
+                          "safety_tolerance": .number(Double(imageParams.safety))]
+            if imageModel.supportsGrounding { parameters["grounding"] = groundingValue(imageParams.grounding) }
             if imageModel.supportsQualityMode { parameters["mode"] = .string(imageParams.quality.rawValue) }
+            if imageModel.supportsSeed {
+                if let seed = imageParams.seed { parameters["seed"] = .number(Double(seed)) }
+                parameters["steps"] = .number(Double(imageParams.steps))
+            }
         }
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return nil }
@@ -193,8 +198,12 @@ extension AppState {
                 imageParams.aspectRatio = model.convertAspectRatio(s.aspectRatio)
                 imageParams.resolution = model.convertResolution(s.resolution)
                 imageParams.safety = s.safetyTolerance
-                imageParams.grounding = s.groundingMode
+                if model.supportsGrounding { imageParams.grounding = s.groundingMode }
                 imageParams.quality = s.quality
+                if model.supportsSeed {
+                    imageParams.seed = s.seed
+                    imageParams.steps = s.steps ?? Flux3KleinImageRequest.defaultSteps
+                }
             }
         }
         notice = "«\(recipe.title)» puesto en \(tool.title)."

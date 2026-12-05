@@ -1,7 +1,7 @@
 import FluxCore
 import SwiftUI
 
-/// Chip para elegir el modelo de imagen (FLUX 3 o FLUX 3.1). Es una sola elección para toda la
+/// Chip para elegir el modelo de imagen (FLUX 3, FLUX 3.1 o Klein). Es una sola elección para toda la
 /// app: al cambiarla se reajustan las opciones de Generar, Editar, Rellenar y Collage, el
 /// mejorador de prompts y el asistente.
 struct ImageModelChip: View {
@@ -26,7 +26,12 @@ struct GroundingControl: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if model.supportsGroundingModes {
+            if !model.supportsGrounding {
+                Text("\(model.displayName) no consulta internet: si nombras un lugar o producto real, descríbelo o añade una foto de referencia.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if model.supportsGroundingModes {
                 Text("Consultar referencias en internet").font(.system(size: 13))
                 Picker("", selection: $grounding) {
                     ForEach(GroundingMode.allCases) { Text($0.spanishName).tag($0) }
@@ -44,6 +49,46 @@ struct GroundingControl: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 Text("El modelo busca en internet cómo son personas, lugares o productos reales que nombres.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+/// Semilla y pasos (solo Klein; en los demás modelos no se muestra).
+struct SeedControl: View {
+    let model: ImageModel
+    @Binding var seed: Int?
+    @Binding var steps: Int
+
+    var body: some View {
+        if model.supportsSeed {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Semilla").font(.system(size: 13))
+                    Spacer()
+                    TextField("Aleatoria", text: Binding(
+                        get: { seed.map(String.init) ?? "" },
+                        set: { text in
+                            let digits = text.filter(\.isNumber)
+                            seed = Int(digits.prefix(10)).map { min($0, Flux3KleinImageRequest.seedRange.upperBound) }
+                        }
+                    ))
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 120)
+                    Button {
+                        seed = Int.random(in: 0...999_999)
+                    } label: { Image(systemName: "dice") }
+                        .buttonStyle(.borderless)
+                        .help("Fijar una semilla al azar")
+                }
+                Stepper(value: $steps, in: Flux3KleinImageRequest.stepsRange) {
+                    Text("Pasos: \(steps)").font(.system(size: 13))
+                }
+                .controlSize(.small)
+                Text("Menos pasos es más rápido pero con menos detalle (por defecto 16).")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

@@ -17,8 +17,24 @@ public enum FluxGuide {
         switch model {
         case .flux3: return text
         case .flux31: return text31
+        case .klein: return text + kleinNote
         }
     }
+
+    /// Klein acepta la misma petición que FLUX 3 Image: se usa su guía con estas diferencias.
+    static let kleinNote = """
+
+
+    ## Modelo elegido: FLUX 3 Image Klein (`flux-3-image-klein`)
+
+    El usuario tiene elegido Klein, la versión ligera de FLUX 3 Image. Todo lo anterior vale igual (mismo prompt, mismas cajas dentro del prompt, mismas proporciones y resoluciones), con estas diferencias:
+    - No hay consulta en internet (`grounding`): si hace falta un lugar, edificio o producto real concreto, descríbelo con detalle visual en el prompt o pasa una foto de referencia; o recomienda cambiar a FLUX 3 / 3.1.
+    - No existe `match_input`: en ediciones usa una resolución fija parecida a la de la original.
+    - Tiene semilla (`seed`): con la misma semilla, prompt y ajustes sale la misma imagen, así que se puede cambiar una sola palabra y comparar de verdad. Recomiéndalo al iterar.
+    - Tiene pasos (`steps`, 1–16, por defecto 16): menos pasos es más rápido pero con menos detalle.
+    - Es unas 5 veces más barato que FLUX 3: ideal para probar redacciones y encuadres antes de la versión final con FLUX 3.1 en calidad. Para tipografía exigente, 4K final o máscara pintada, recomienda FLUX 3.1.
+    - La API amplía siempre el prompt por su cuenta: escríbelo claro y concreto, sin relleno.
+    """
 
     /// Guía de FLUX 3 Image.
     public static let text = """

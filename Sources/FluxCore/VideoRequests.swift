@@ -226,7 +226,7 @@ public struct VideoUpscaleRequest: Encodable, Sendable, Equatable {
                 safetyTolerance: Int = SafetyTolerance.defaultValue) {
         self.inputVideo = inputVideo
         let p = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.prompt = p
+        self.prompt = p.isEmpty ? nil : p
         self.creativity = creativity >= 1 ? 1 : 0
         self.upscaleFactor = min(3, max(1.5, upscaleFactor))
         self.safetyTolerance = SafetyTolerance.clamp(safetyTolerance, for: .videoUpscale)
