@@ -37,7 +37,7 @@ final class Flux31Tests: XCTestCase {
         XCTAssertTrue(ImageModel.flux3.boxesInPrompt)
         XCTAssertFalse(ImageModel.flux31.boxesInPrompt)
         XCTAssertEqual(ImageModel.flux31.suggestedEditResolution(width: 4000, height: 3000), "match_first_image")
-        XCTAssertEqual(ImageModel.flux3.suggestedEditResolution(width: 2000, height: 1500), "1.5k")
+        XCTAssertEqual(ImageModel.flux3.suggestedEditResolution(width: 1800, height: 1350), "1.5k")
     }
 
     func testConvertResolutionBetweenModels() {
