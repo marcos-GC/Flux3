@@ -18,6 +18,9 @@ final class HistoryStore: ObservableObject {
 
     private let settings: SettingsStore
     private var loadedFolder: URL?
+    /// Solo cuenta la última lectura pedida (si se cambia de carpeta a media lectura).
+    private var loadGeneration = 0
+    private var loadingFolder: URL?
 
     init(settings: SettingsStore) {
         self.settings = settings
@@ -27,13 +30,39 @@ final class HistoryStore: ObservableObject {
     func reload(force: Bool = false) {
         let base = settings.outputFolder
         guard force || loadedFolder != base else { return }
+        // Ya se está leyendo esa carpeta: no se empieza otra vez.
+        if !force, isLoading, loadingFolder == base { return }
+        loadingFolder = base
         isLoading = true
+        let firstLoad = loadedFolder != base
+        loadGeneration += 1
+        let generation = loadGeneration
         Task {
+            if firstLoad {
+                // Primero solo los últimos días: la tira aparece al instante aunque haya miles.
+                let recent = await Task.detached(priority: .userInitiated) {
+                    ResultStore.loadRecent(base: base, days: 3)
+                }.value
+                guard generation == loadGeneration else { return }
+                if !recent.isEmpty { items = merged(recent, base: base) }
+            }
             let loaded = await Task.detached(priority: .userInitiated) { ResultStore.loadAll(base: base) }.value
-            items = loaded
+            guard generation == loadGeneration else { return }
+            items = merged(loaded, base: base)
             loadedFolder = base
+            loadingFolder = nil
             isLoading = false
         }
+    }
+
+    /// Lo leído del disco más lo que se haya guardado mientras se leía (para no perderlo).
+    private func merged(_ loaded: [StoredResult], base: URL) -> [StoredResult] {
+        let known = Set(loaded.map(\.fileURL))
+        let pending = items.filter { sessionURLs.contains($0.fileURL) && !known.contains($0.fileURL)
+            && $0.fileURL.path.hasPrefix(base.path)
+            && FileManager.default.fileExists(atPath: $0.fileURL.path) }
+        guard !pending.isEmpty else { return loaded }
+        return (loaded + pending).sorted { $0.record.createdAt > $1.record.createdAt }
     }
 
     func add(_ result: StoredResult) {

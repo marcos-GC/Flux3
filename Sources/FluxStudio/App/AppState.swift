@@ -91,11 +91,23 @@ struct ReadyNotice: Equatable {
     let label: String
 }
 
+/// Texto que se está escribiendo en la caja del prompt de Generar.
+@MainActor
+final class PromptDraft: ObservableObject {
+    @Published var text = ""
+}
+
 /// Estado principal de la app: herramienta activa, imagen seleccionada y trabajos en curso.
 @MainActor
 final class AppState: ObservableObject {
     @Published var mode: AppMode = .generate
-    @Published var prompt = ""
+    /// El texto del prompt vive aparte: al teclear solo se redibuja la caja del prompt,
+    /// no todas las vistas que observan el estado de la app.
+    let draft = PromptDraft()
+    var prompt: String {
+        get { draft.text }
+        set { draft.text = newValue }
+    }
     @Published var imageParams = ImageParams()
     @Published var references: [ReferenceImage] = []
     @Published var sessionCredits: Double = 0

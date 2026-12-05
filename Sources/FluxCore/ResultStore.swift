@@ -113,18 +113,44 @@ public enum ResultStore {
     /// Lee todos los resultados guardados (más recientes primero).
     /// Ignora los .json que no son de la app y los que han perdido su archivo.
     public static func loadAll(base: URL) -> [StoredResult] {
-        guard let enumerator = FileManager.default.enumerator(
-            at: base, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
-        ) else { return [] }
+        load(in: [base])
+    }
 
+    /// Lee solo las carpetas de los últimos días con resultados (más recientes primero):
+    /// lo justo para pintar la tira al arrancar mientras se lee el resto.
+    public static func loadRecent(base: URL, days: Int) -> [StoredResult] {
+        let folders = (try? FileManager.default.contentsOfDirectory(
+            at: base, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]
+        )) ?? []
+        let dayFolders = folders
+            .filter { isDayFolderName($0.lastPathComponent) }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+            .prefix(max(days, 0))
+        return load(in: Array(dayFolders))
+    }
+
+    /// «AAAA-MM-DD».
+    static func isDayFolderName(_ name: String) -> Bool {
+        let parts = name.split(separator: "-", omittingEmptySubsequences: false)
+        return parts.count == 3 && parts[0].count == 4 && parts[1].count == 2 && parts[2].count == 2
+            && parts.allSatisfy { $0.allSatisfy(\.isNumber) }
+    }
+
+    private static func load(in folders: [URL]) -> [StoredResult] {
+        let decoder = Self.decoder
         var results: [StoredResult] = []
-        for case let url as URL in enumerator where url.pathExtension.lowercased() == "json" {
-            guard let data = try? Data(contentsOf: url),
-                  let record = try? decoder.decode(GenerationRecord.self, from: data),
-                  !record.file.isEmpty else { continue }
-            let file = url.deletingLastPathComponent().appendingPathComponent(record.file)
-            guard FileManager.default.fileExists(atPath: file.path) else { continue }
-            results.append(StoredResult(record: record, fileURL: file, metadataURL: url))
+        for folder in folders {
+            guard let enumerator = FileManager.default.enumerator(
+                at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
+            ) else { continue }
+            for case let url as URL in enumerator where url.pathExtension.lowercased() == "json" {
+                guard let data = try? Data(contentsOf: url),
+                      let record = try? decoder.decode(GenerationRecord.self, from: data),
+                      !record.file.isEmpty else { continue }
+                let file = url.deletingLastPathComponent().appendingPathComponent(record.file)
+                guard FileManager.default.fileExists(atPath: file.path) else { continue }
+                results.append(StoredResult(record: record, fileURL: file, metadataURL: url))
+            }
         }
         return results.sorted { $0.record.createdAt > $1.record.createdAt }
     }

@@ -4,6 +4,16 @@ import SwiftUI
 /// Barra de prompt flotante, centrada abajo.
 struct PromptBarView: View {
     @EnvironmentObject private var state: AppState
+
+    var body: some View {
+        PromptBarContent(draft: state.draft)
+    }
+}
+
+private struct PromptBarContent: View {
+    @EnvironmentObject private var state: AppState
+    /// Se observa aquí (y solo aquí) para que teclear no redibuje el resto de la app.
+    @ObservedObject var draft: PromptDraft
     @FocusState private var focused: Bool
     @State private var showSettings = false
 
@@ -27,7 +37,7 @@ struct PromptBarView: View {
                 }
                 .padding(.horizontal, 6)
             }
-            TextField(placeholder, text: $state.prompt, axis: .vertical)
+            TextField(placeholder, text: $draft.text, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.textPrimary)
@@ -86,7 +96,7 @@ struct PromptBarView: View {
 
                 PromptLibraryMenu(library: state.library)
 
-                PromptEnhanceButton(text: $state.prompt) {
+                PromptEnhanceButton(text: $draft.text) {
                     PromptEnhancer.Context(
                         kind: .image,
                         referenceCount: state.references.count,
