@@ -341,7 +341,7 @@ public enum PromptEnhancer {
 
     ## Varios tiempos o planos
     Cuando haya que controlar varios momentos, usa una línea de tiempo compacta de dos o tres tiempos ("0.0-1.5s: …", "1.5-3.0s: …"). Para varios planos, etiquétalos y marca el cambio ("SHOT ONE: … HARD CUT. SHOT TWO: …"). Un clip corto tiene poco "presupuesto" de acción: prefiere una acción clara del sujeto y un movimiento de cámara motivado. Como mucho dos o tres planos por clip; da a cada plano una escala distinta (general, medio, detalle) para que el corte se lea, y mantén una sola idea de sonido que los una.
-Si una acción debe ocurrir una sola vez (un golpe, una puerta que se cierra), dilo: "exactly once".
+    Si una acción debe ocurrir una sola vez (un golpe, una puerta que se cierra), dilo: "exactly once".
 
     ## Sonido y diálogo
     Ata cada sonido a su causa visible ("As the cup hits the tile, it cracks with one sharp ceramic snap"). Para diálogo, cita la frase exacta, di quién habla en pantalla o si es voz en off, fija el idioma ("spoken in Spanish") para que no cambie a mitad de frase, y añade "no on-screen text, no subtitles" si no se quiere texto. Para un ambiente tranquilo, nombra la fuente del sonido suave ("only the low hum of the fridge and distant traffic") en vez de pedir "silence" o "no music", que el modelo entiende peor.
