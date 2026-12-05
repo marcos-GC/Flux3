@@ -1,7 +1,8 @@
 import FluxCore
 import SwiftUI
 
-/// Botón «Mejorar»: reescribe el prompt con Claude Haiku según las guías de FLUX 3.
+/// Botón «Mejorar»: reescribe el prompt con Claude Haiku según las guías del modelo elegido
+/// (FLUX 3 o FLUX 3.1; los vídeos, según las de FLUX 3 Video).
 /// Muestra qué ha cambiado y permite deshacer.
 struct PromptEnhanceButton: View {
     @EnvironmentObject private var state: AppState
@@ -41,7 +42,7 @@ struct PromptEnhanceButton: View {
             .buttonStyle(.plain)
             .disabled(isWorking || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .keyboardShortcut(usesShortcut ? KeyboardShortcut("e", modifiers: .command) : nil)
-            .help("Mejorar el texto con Claude Haiku siguiendo las guías de FLUX 3" + (usesShortcut ? " (⌘E)" : ""))
+            .help("Mejorar el texto con Claude Haiku siguiendo las guías de \(state.imageModel.shortName)" + (usesShortcut ? " (⌘E)" : ""))
             .popover(isPresented: $showNotes, arrowEdge: .top) {
                 VStack(alignment: .leading, spacing: 8) {
                     SectionLabel("Qué ha cambiado Claude")
@@ -92,7 +93,9 @@ struct PromptEnhanceButton: View {
 
     private func enhance() {
         let original = text
-        let ctx = context()
+        var ctx = context()
+        // Imagen y edición siguen siempre al modelo elegido en ese momento.
+        if ctx.kind != .video { ctx.model = state.imageModel }
         let key: String
         do {
             key = try state.settings.anthropicKey()

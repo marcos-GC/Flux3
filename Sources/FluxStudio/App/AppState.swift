@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import FluxCore
 import SwiftUI
 
@@ -182,6 +183,7 @@ final class AppState: ObservableObject {
     private var jobTasks: [UUID: Task<JobOutput, Error>] = [:]
     /// Cómo repetir cada trabajo fallido.
     private var jobRetries: [UUID: () -> Void] = [:]
+    private var cancellables: Set<AnyCancellable> = []
     /// Petición a la que pertenece cada resultado (las variantes de una misma petición).
     private var resultGroups: [URL: UUID] = [:]
 
@@ -198,8 +200,28 @@ final class AppState: ObservableObject {
         self.collage = CollageModel(settings: settings)
         self.library = PromptLibrary(settings: settings)
         self.assistant = AssistantStore(settings: settings)
+        preciseEdit.adapt(to: settings.imageModel)
+        imageParams = ImageParams(model: settings.imageModel)
         imageParams.count = settings.defaultImageCount
-        imageParams.safety = SafetyTolerance.clamp(settings.defaultSafety, for: .flux3Image)
+        imageParams.safety = SafetyTolerance.clamp(settings.defaultSafety, for: settings.imageModel.endpoint)
+        // Al cambiar de modelo se reajustan las opciones de todas las herramientas que lo usan.
+        settings.$imageModel
+            .dropFirst()
+            .removeDuplicates()
+            .sink { [weak self] model in self?.adaptImageModel(model) }
+            .store(in: &cancellables)
+    }
+
+    /// Modelo de imagen elegido (FLUX 3 o FLUX 3.1).
+    var imageModel: ImageModel { settings.imageModel }
+
+    /// Lleva las opciones de Generar, Editar, Rellenar y Collage a sus equivalentes en el modelo nuevo.
+    private func adaptImageModel(_ model: ImageModel) {
+        imageParams.adapt(to: model)
+        preciseEdit.adapt(to: model)
+        fill.adapt(to: model)
+        collage.adapt(to: model)
+        notice = "Modelo: \(model.displayName). Opciones, mejorador de prompts y asistente ajustados."
     }
 
     var canGenerate: Bool {
@@ -215,13 +237,13 @@ final class AppState: ObservableObject {
             alert = AppAlert(title: "Archivo no compatible", message: "Solo se pueden añadir imágenes (JPEG, PNG, WebP, HEIC…).")
             return
         }
-        let free = Flux3Image.maxReferenceImages - references.count
+        let free = ImageModel.maxReferenceImages - references.count
         guard free > 0 else {
-            alert = AppAlert(title: "Máximo de referencias", message: "FLUX 3 Image admite hasta \(Flux3Image.maxReferenceImages) imágenes de referencia. Quita alguna para añadir otra.")
+            alert = AppAlert(title: "Máximo de referencias", message: "\(imageModel.displayName) admite hasta \(ImageModel.maxReferenceImages) imágenes de referencia. Quita alguna para añadir otra.")
             return
         }
         if images.count > free {
-            alert = AppAlert(title: "Máximo de referencias", message: "Solo caben \(Flux3Image.maxReferenceImages) referencias: se han añadido las \(free) primeras.")
+            alert = AppAlert(title: "Máximo de referencias", message: "Solo caben \(ImageModel.maxReferenceImages) referencias: se han añadido las \(free) primeras.")
         }
         for url in images.prefix(free) {
             let reference = ReferenceImage(sourceURL: url)
@@ -303,8 +325,8 @@ final class AppState: ObservableObject {
 
         let focused = use == .ignore ? nil : focusedImageForGenerate
         if use != .ignore, focused != nil,
-           references.count >= Flux3Image.maxReferenceImages {
-            alert = AppAlert(title: "Máximo de referencias", message: "FLUX 3 Image admite hasta \(Flux3Image.maxReferenceImages) imágenes. Quita una referencia para usar también la imagen seleccionada.")
+           references.count >= ImageModel.maxReferenceImages {
+            alert = AppAlert(title: "Máximo de referencias", message: "\(imageModel.displayName) admite hasta \(ImageModel.maxReferenceImages) imágenes. Quita una referencia para usar también la imagen seleccionada.")
             return
         }
         let p = imageParams
@@ -333,14 +355,9 @@ final class AppState: ObservableObject {
 
     private func submitImage(client: BFLClient, text: String, params p: ImageParams,
                              images encoded: [ImageEncoder.Encoded], source: URL?) {
-        let body = Flux3ImageRequest(
-            prompt: text,
-            images: encoded.map(\.base64),
-            aspectRatio: p.aspectRatio,
-            resolution: p.resolution,
-            safetyTolerance: p.safety,
-            grounding: p.grounding
-        )
+        let model = imageModel
+        let body = model.request(prompt: text, images: encoded.map(\.base64),
+                                 options: p.options(outputFormat: settings.imageOutputFormat))
         let parameters = (try? JSONValue(encoding: body))?.strippingLargeStrings() ?? .null
         let referenceCount = encoded.count
         let group = UUID()
@@ -350,8 +367,8 @@ final class AppState: ObservableObject {
             generateTasks[taskID] = Task { [weak self] in
                 // Los fallos ya quedan en la tira (hueco de error con «Reintentar») y en un aviso.
                 _ = try? await self?.runJob(
-                    client: client, endpoint: .flux3Image, body: body,
-                    modelName: BFLEndpoint.flux3Image.displayName, prefix: BFLEndpoint.flux3Image.filePrefix,
+                    client: client, endpoint: body.endpoint, body: body,
+                    modelName: model.displayName, prefix: body.endpoint.filePrefix,
                     index: index, prompt: text, sentPrompt: text, parameters: parameters,
                     referenceCount: referenceCount, source: source, group: group
                 ) { _, _, _ in }
@@ -465,9 +482,14 @@ final class AppState: ObservableObject {
                 await progress(.running(poll.status), nil, nil)
             }
         )
+        // Coste definitivo (si BFL lo devuelve al terminar): corrige el estimado del envío.
+        let cost = final.cost ?? submitted.cost
+        if let settled = final.cost, settled != (submitted.cost ?? 0) {
+            addCredits(settled - (submitted.cost ?? 0))
+        }
         guard let result = final.result, let url = result.sampleURLs.first else { throw BFLError.noResult }
         setJobStatus(jobID, .downloading)
-        progress(.downloading, nil, nil)
+        progress(.downloading, nil, final.cost)
         var download = try await client.download(url)
         if let transform {
             // P. ej. «Pintar y rellenar»: se pega el resultado sobre la foto original antes de guardarlo.
@@ -483,7 +505,7 @@ final class AppState: ObservableObject {
             sentPrompt: sentPrompt,
             expandedPrompt: result.prompt,
             parameters: parameters,
-            cost: submitted.cost,
+            cost: cost,
             inputMP: submitted.inputMP,
             outputMP: submitted.outputMP,
             region: settings.region.rawValue,
@@ -630,12 +652,20 @@ final class AppState: ObservableObject {
         let hadText = !previousPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && previousPrompt != record.prompt
         prompt = record.prompt
-        if record.endpoint == BFLEndpoint.flux3Image.path {
-            let s = Flux3ImageSettings(parameters: record.parameters)
-            imageParams.aspectRatio = s.aspectRatio
-            imageParams.resolution = s.resolution
+        if let model = ImageModel(endpointPath: record.endpoint) {
+            // «Reutilizar» recupera también el modelo con el que se hizo.
+            if settings.imageModel != model { settings.imageModel = model }
+            let s = Flux3ImageSettings(parameters: record.parameters, model: model)
+            imageParams.aspectRatio = model.convertAspectRatio(s.aspectRatio)
+            imageParams.resolution = model.convertResolution(s.resolution)
             imageParams.safety = s.safetyTolerance
-            imageParams.grounding = s.grounding
+            if model.supportsGrounding { imageParams.grounding = s.groundingMode }
+            imageParams.quality = s.quality
+            if model.supportsSeed {
+                // Con la misma semilla, Klein repite el resultado.
+                imageParams.seed = s.seed
+                imageParams.steps = s.steps ?? Flux3KleinImageRequest.defaultSteps
+            }
         }
         tool = .generate
         mode = .generate
@@ -748,9 +778,9 @@ final class AppState: ObservableObject {
         focusedURL = nil
         prompt = ""
         references.removeAll()
-        imageParams = ImageParams()
+        imageParams = ImageParams(model: imageModel)
         imageParams.count = settings.defaultImageCount
-        imageParams.safety = SafetyTolerance.clamp(settings.defaultSafety, for: .flux3Image)
+        imageParams.safety = SafetyTolerance.clamp(settings.defaultSafety, for: imageModel.endpoint)
         tool = .generate
         mode = .generate
     }

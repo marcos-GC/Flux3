@@ -28,6 +28,8 @@ public enum RegionKind: String, CaseIterable, Sendable, Codable {
     case new
     /// Mover un elemento: fila «Move» (`src_bbox` origen y `tgt_bbox` destino).
     case move
+    /// Quitar un elemento: fila «Remove» (`src_bbox` origen y `tgt_bbox: null`).
+    case remove
     /// Mantener la zona sin cambios: fila «Keep» (`src_bbox` igual a `tgt_bbox`).
     case anchor
 
@@ -37,6 +39,7 @@ public enum RegionKind: String, CaseIterable, Sendable, Codable {
         case .new: return "Nuevo"
         case .move: return "Mover"
         case .anchor: return "Proteger"
+        case .remove: return "Quitar"
         }
     }
 }
@@ -45,7 +48,7 @@ public enum RegionKind: String, CaseIterable, Sendable, Codable {
 public struct EditRegionSpec: Sendable, Equatable {
     public var number: Int
     public var kind: RegionKind
-    /// Caja origen (Editar, Mover, Proteger).
+    /// Caja origen (Editar, Mover, Quitar, Proteger).
     public var source: PixelRect?
     /// Caja destino (Nuevo, Mover).
     public var target: PixelRect?
@@ -53,7 +56,7 @@ public struct EditRegionSpec: Sendable, Equatable {
     /// Posición en `images` de la imagen de referencia de esta región (1, 2…), o nil.
     public var referenceImageIndex: Int?
     /// Cajas duplicadas: la misma instrucción (y la misma referencia) en otros sitios.
-    /// Valen para Editar, Nuevo y Proteger; en Mover se ignoran.
+    /// Valen para Editar, Nuevo, Quitar y Proteger; en Mover se ignoran.
     public var copies: [PixelRect]
 
     public init(number: Int, kind: RegionKind = .edit, source: PixelRect? = nil, target: PixelRect? = nil,
@@ -79,7 +82,7 @@ public struct EditRegionSpec: Sendable, Equatable {
         case .edit: return source != nil && hasText
         case .new: return target != nil && hasText
         case .move: return source != nil && target != nil
-        case .anchor: return source != nil
+        case .anchor, .remove: return source != nil
         }
     }
 }
@@ -128,37 +131,42 @@ public enum PreciseEdit {
         max(r.width, r.height) < minimumReliableSize.long || min(r.width, r.height) < minimumReliableSize.short
     }
 
-    /// Prompt completo que se envía a FLUX 3 Image (con la imagen original en `images[0]`).
-    public static func buildPrompt(
-        globalInstruction: String,
-        regions: [EditRegionSpec],
-        imageWidth: Double,
-        imageHeight: Double,
-        extraReferenceIndices: [Int] = []
-    ) -> String {
-        var sentences = ["Edit the first reference image."]
+    /// Una caja tal como la entiende el modelo, antes de escribirla en su formato.
+    struct BoxRow: Equatable {
+        var id: String
+        /// `ref_image_N` de donde sale el elemento, o nil para generarlo en la caja («New»/`target`).
+        var from: String?
+        var source: PixelRect?
+        /// El elemento es la imagen de referencia entera (`src_bbox` = toda la imagen).
+        var sourceIsWholeImage = false
+        var target: PixelRect?
+        /// Quitar el elemento (`tgt_bbox: null`).
+        var removes = false
+        var desc: String
+    }
+
+    /// Frases y cajas de la edición. Es igual para los dos modelos; solo cambian la frase de
+    /// apertura, la de cierre y cómo se escriben las cajas.
+    static func plan(
+        globalInstruction: String, regions: [EditRegionSpec], imageWidth: Double, imageHeight: Double,
+        extraReferenceIndices: [Int], opening: String, closing: String
+    ) -> (sentences: [String], rows: [BoxRow]) {
+        var sentences = [opening]
         let global = globalInstruction.trimmingCharacters(in: .whitespacesAndNewlines)
         if !global.isEmpty {
             sentences.append(endWithPeriod(global))
         }
 
-        var rows: [String] = []
+        var rows: [BoxRow] = []
         for region in regions where region.isUsable {
             let text = quoted(region.instruction)
             let instruction = region.instruction.trimmingCharacters(in: .whitespacesAndNewlines)
             let refClause = region.referenceImageIndex.map { ", using <ref_image_\($0)> as the reference" } ?? ""
             // Fila «New»: genera `desc` en la caja (añade, sustituye o recolorea). Con imagen de
             // referencia, el elemento sale de esa imagen (entera) y va a la caja.
-            func newRow(id: String, target: PixelRect) -> String {
-                let fromRef = region.referenceImageIndex.map { RowValue.string("ref_image_\($0)") } ?? .null
-                let srcRef: RowValue = region.referenceImageIndex == nil ? .null : .bbox([0, 0, 1000, 1000])
-                return row([
-                    ("id", .string(id)),
-                    ("from", fromRef),
-                    ("src_bbox", srcRef),
-                    ("tgt_bbox", .bbox(bbox(target, imageWidth: imageWidth, imageHeight: imageHeight))),
-                    ("desc", .string(instruction)),
-                ])
+            func newRow(id: String, target: PixelRect) -> BoxRow {
+                BoxRow(id: id, from: region.referenceImageIndex.map { "ref_image_\($0)" }, source: nil,
+                       sourceIsWholeImage: region.referenceImageIndex != nil, target: target, desc: instruction)
             }
             // Cajas principales más las duplicadas (no en Mover).
             func boxes(_ main: PixelRect) -> [(id: String, rect: PixelRect)] {
@@ -193,13 +201,20 @@ public enum PreciseEdit {
                 let to = position(of: tgt, imageWidth: imageWidth, imageHeight: imageHeight)
                 sentences.append("Move the element in the marked area <\(region.id)> from the \(from) to the \(to)"
                     + (instruction.isEmpty ? "." : ": \(quoted(instruction))."))
-                rows.append(row([
-                    ("id", .string(region.id)),
-                    ("from", .string("ref_image_0")),
-                    ("src_bbox", .bbox(bbox(src, imageWidth: imageWidth, imageHeight: imageHeight))),
-                    ("tgt_bbox", .bbox(bbox(tgt, imageWidth: imageWidth, imageHeight: imageHeight))),
-                    ("desc", .string(instruction.isEmpty ? "The element in this area, moved without changing its appearance." : instruction)),
-                ]))
+                rows.append(BoxRow(id: region.id, from: "ref_image_0", source: src, target: tgt,
+                                   desc: instruction.isEmpty ? "The element in this area, moved without changing its appearance." : instruction))
+            case .remove:
+                let list = boxes(region.source!)
+                let what = instruction.isEmpty ? "" : ": \(text)"
+                if list.count == 1 {
+                    sentences.append("Remove the element in the marked area \(areas(list))\(what). Fill the area with what was behind it, removing its shadow and reflection too.")
+                } else {
+                    sentences.append("Remove the element in each of the marked areas \(areas(list))\(what). Fill each area with what was behind it, removing its shadow and reflection too.")
+                }
+                for item in list {
+                    rows.append(BoxRow(id: item.id, from: "ref_image_0", source: item.rect, target: nil, removes: true,
+                                       desc: instruction.isEmpty ? "The element in this area, together with its shadow and reflection." : instruction))
+                }
             case .anchor:
                 let list = boxes(region.source!)
                 if list.count == 1 {
@@ -208,14 +223,8 @@ public enum PreciseEdit {
                     sentences.append("Keep the marked areas \(areas(list)) unchanged.")
                 }
                 for item in list {
-                    let box = bbox(item.rect, imageWidth: imageWidth, imageHeight: imageHeight)
-                    rows.append(row([
-                        ("id", .string(item.id)),
-                        ("from", .string("ref_image_0")),
-                        ("src_bbox", .bbox(box)),
-                        ("tgt_bbox", .bbox(box)),
-                        ("desc", .string(instruction.isEmpty ? "The existing content of this area, kept exactly as it is." : instruction)),
-                    ]))
+                    rows.append(BoxRow(id: item.id, from: "ref_image_0", source: item.rect, target: item.rect,
+                                       desc: instruction.isEmpty ? "The existing content of this area, kept exactly as it is." : instruction))
                 }
             }
         }
@@ -224,13 +233,105 @@ public enum PreciseEdit {
             let list = extraReferenceIndices.map { "<ref_image_\($0)>" }.joined(separator: ", ")
             sentences.append("Use \(list) as additional reference.")
         }
-        sentences.append(closingSentence)
+        sentences.append(closing)
+        return (sentences, rows)
+    }
 
+    /// Prompt completo que se envía a FLUX 3 Image (con la imagen original en `images[0]`).
+    /// Las cajas van al final del prompt como filas JSON en una cuadrícula 0–1000.
+    public static func buildPrompt(
+        globalInstruction: String,
+        regions: [EditRegionSpec],
+        imageWidth: Double,
+        imageHeight: Double,
+        extraReferenceIndices: [Int] = []
+    ) -> String {
+        let (sentences, rows) = plan(
+            globalInstruction: globalInstruction, regions: regions, imageWidth: imageWidth, imageHeight: imageHeight,
+            extraReferenceIndices: extraReferenceIndices, opening: "Edit the first reference image.", closing: closingSentence
+        )
         var prompt = sentences.joined(separator: " ")
         if !rows.isEmpty {
-            prompt += " [" + rows.joined(separator: ",") + "]"
+            let rendered = rows.map { r -> String in
+                let source: RowValue
+                if r.sourceIsWholeImage {
+                    source = .bbox([0, 0, 1000, 1000])
+                } else {
+                    source = r.source.map { .bbox(bbox($0, imageWidth: imageWidth, imageHeight: imageHeight)) } ?? .null
+                }
+                let target: RowValue = r.removes ? .null
+                    : (r.target.map { .bbox(bbox($0, imageWidth: imageWidth, imageHeight: imageHeight)) } ?? .null)
+                return row([
+                    ("id", .string(r.id)),
+                    ("from", r.from.map { .string($0) } ?? .null),
+                    ("src_bbox", source),
+                    ("tgt_bbox", target),
+                    ("desc", .string(r.desc)),
+                ])
+            }
+            prompt += " [" + rendered.joined(separator: ",") + "]"
         }
         return prompt
+    }
+
+    // MARK: - FLUX 3.1
+
+    /// Frase de cierre en FLUX 3.1 (la imagen original se cita como `<ref_image_0>`, como en su documentación).
+    public static let closingSentence31 =
+        "Keep everything else — composition, lighting, other subjects, and style — exactly as in <ref_image_0>."
+
+    /// Prompt y cajas de FLUX 3.1 Image: las cajas van en el campo `bounding_boxes`, con
+    /// coordenadas 0–1, y el prompt las cita con `<id>`.
+    public struct Flux31Edit: Equatable, Sendable {
+        public var prompt: String
+        public var boxes: [Flux31BoundingBox]
+        /// Cajas que no caben (la API admite como mucho 32).
+        public var droppedBoxes: Int
+    }
+
+    /// `[y0, x0, y1, x1]` normalizado a 0–1 con 3 decimales.
+    public static func bbox01(_ r: PixelRect, imageWidth: Double, imageHeight: Double) -> [Double] {
+        func n(_ v: Double, _ total: Double) -> Double {
+            guard total > 0 else { return 0 }
+            return min(1, max(0, (v / total * 1000).rounded() / 1000))
+        }
+        return [n(r.y, imageHeight), n(r.x, imageWidth), n(r.maxY, imageHeight), n(r.maxX, imageWidth)]
+    }
+
+    public static func buildFlux31(
+        globalInstruction: String,
+        regions: [EditRegionSpec],
+        imageWidth: Double,
+        imageHeight: Double,
+        extraReferenceIndices: [Int] = []
+    ) -> Flux31Edit {
+        let (sentences, rows) = plan(
+            globalInstruction: globalInstruction, regions: regions, imageWidth: imageWidth, imageHeight: imageHeight,
+            extraReferenceIndices: extraReferenceIndices, opening: "Edit <ref_image_0>.", closing: closingSentence31
+        )
+        let boxes = rows.map { r in
+            Flux31BoundingBox(
+                id: r.id,
+                desc: r.desc,
+                from: r.from ?? "target",
+                srcBbox: r.sourceIsWholeImage ? [0, 0, 1, 1]
+                    : r.source.map { bbox01($0, imageWidth: imageWidth, imageHeight: imageHeight) },
+                tgtBbox: r.target.map { bbox01($0, imageWidth: imageWidth, imageHeight: imageHeight) },
+                removes: r.removes
+            )
+        }
+        let limit = ImageModel.maxBoundingBoxes
+        return Flux31Edit(prompt: sentences.joined(separator: " "), boxes: Array(boxes.prefix(limit)),
+                          droppedBoxes: max(0, boxes.count - limit))
+    }
+
+    /// Las cajas de FLUX 3.1 en JSON legible (para «Ver prompt»).
+    public static func describe(_ boxes: [Flux31BoundingBox]) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        return boxes.compactMap { box in
+            (try? encoder.encode(box)).flatMap { String(data: $0, encoding: .utf8) }
+        }.joined(separator: "\n")
     }
 
     // MARK: - JSON compacto con el orden de claves de la herramienta oficial

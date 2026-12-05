@@ -88,7 +88,8 @@ struct EditCanvas: View {
                 rect: rectBinding(region.id, target: false),
                 layout: layout,
                 label: "\(index + 1)",
-                caption: (region.kind == .new ? "Nuevo: \(region.displayText)" : region.displayText)
+                caption: (region.kind == .new || (region.kind == .remove && region.displayText != "Quitar")
+                          ? "\(region.kind.spanishName): \(region.displayText)" : region.displayText)
                     + (region.copies.isEmpty || region.kind == .move ? "" : " ×\(region.copies.count + 1)"),
                 style: region.kind == .anchor ? .anchor : .primary,
                 color: Theme.regionColor(index, kind: region.kind),

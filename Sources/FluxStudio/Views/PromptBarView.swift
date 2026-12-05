@@ -14,6 +14,7 @@ private struct PromptBarContent: View {
     @EnvironmentObject private var state: AppState
     /// Se observa aquí (y solo aquí) para que teclear no redibuje el resto de la app.
     @ObservedObject var draft: PromptDraft
+    @EnvironmentObject private var settings: SettingsStore
     @FocusState private var focused: Bool
     @State private var showSettings = false
 
@@ -47,6 +48,8 @@ private struct PromptBarContent: View {
                 .padding(.top, 4)
 
             HStack(spacing: 8) {
+                ImageModelChip()
+
                 Button {
                     state.addReferences(chooseImages())
                 } label: {
@@ -63,17 +66,17 @@ private struct PromptBarContent: View {
                 ChipPicker(
                     icon: "aspectratio",
                     title: "Proporción",
-                    options: Flux3Image.aspectRatios,
+                    options: settings.imageModel.aspectRatios,
                     selection: $state.imageParams.aspectRatio,
-                    label: { $0 == "auto" ? "Auto" : $0 }
+                    label: { ImageModel.aspectRatioLabel($0) }
                 )
 
                 ChipPicker(
                     icon: "viewfinder",
                     title: "Resolución",
-                    options: Flux3Image.resolutions,
+                    options: settings.imageModel.resolutions,
                     selection: $state.imageParams.resolution,
-                    label: { Flux3Image.resolutionLabel($0) }
+                    label: { ImageModel.resolutionLabel($0) }
                 )
 
                 ChipPicker(
@@ -88,9 +91,11 @@ private struct PromptBarContent: View {
                     Chip(icon: "slider.horizontal.3", text: "Ajustes", isActive: showSettings)
                 }
                 .buttonStyle(.plain)
-                .help("Tolerancia de seguridad y consulta en internet")
+                .help(settings.imageModel.supportsQualityMode
+                      ? "Modo rápido o calidad, tolerancia de seguridad y consulta en internet"
+                      : "Tolerancia de seguridad y consulta en internet")
                 .popover(isPresented: $showSettings, arrowEdge: .bottom) {
-                    ImageSettingsPopover()
+                    ImageSettingsPopover(model: settings.imageModel)
                         .environmentObject(state)
                 }
 
@@ -100,7 +105,8 @@ private struct PromptBarContent: View {
                     PromptEnhancer.Context(
                         kind: .image,
                         referenceCount: state.references.count,
-                        aspectRatio: state.imageParams.aspectRatio
+                        aspectRatio: state.imageParams.aspectRatio,
+                        grounding: state.imageParams.grounding
                     )
                 }
 
@@ -148,26 +154,24 @@ private struct PromptBarContent: View {
 
 private struct ImageSettingsPopover: View {
     @EnvironmentObject private var state: AppState
+    let model: ImageModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            QualityModeControl(model: model, quality: $state.imageParams.quality)
+
             SafetyToleranceControl(
                 value: $state.imageParams.safety,
-                range: SafetyTolerance.range(for: .flux3Image)
+                range: SafetyTolerance.range(for: model.endpoint)
             )
 
-            VStack(alignment: .leading, spacing: 4) {
-                Toggle(isOn: $state.imageParams.grounding) {
-                    Text("Consultar referencias en internet").font(.system(size: 13))
-                }
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                Text("El modelo busca en internet cómo son personas, lugares o productos reales que nombres.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.textSecondary)
-            }
+            GroundingControl(model: model, grounding: $state.imageParams.grounding)
 
-            Text("FLUX 3 Image no admite semilla (seed): cada petición da un resultado distinto.")
+            SeedControl(model: model, seed: $state.imageParams.seed, steps: $state.imageParams.steps)
+
+            ExactSizeControl(model: model, width: $state.imageParams.width, height: $state.imageParams.height)
+
+            Text(model.seedNote)
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)

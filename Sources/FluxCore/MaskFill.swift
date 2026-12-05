@@ -3,9 +3,10 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// «Pintar y rellenar»: inpainting con máscara sobre FLUX 3 Image.
+/// «Pintar y rellenar»: inpainting con máscara.
 ///
-/// FLUX 3 Image no acepta máscara, así que se hace en dos pasos, como en ComfyUI:
+/// Con FLUX 3.1 Image la máscara se envía tal cual (campo `mask`) y la API conserva lo negro
+/// píxel a píxel. FLUX 3 Image no acepta máscara, así que se hace en dos pasos, como en ComfyUI:
 /// 1. Se envía la imagen entera con un prompt de edición que señala la caja de la zona pintada
 ///    (el mismo formato que «Editar»).
 /// 2. Del resultado solo se copia lo que hay dentro de la zona pintada (con el borde suavizado)
@@ -140,6 +141,51 @@ public enum MaskFill {
                                     referenceImageIndex: hasReference ? 1 : nil)
         return PreciseEdit.buildPrompt(globalInstruction: "", regions: [region],
                                        imageWidth: imageWidth, imageHeight: imageHeight)
+    }
+
+    // MARK: - FLUX 3.1: máscara nativa
+
+    /// Prompt de FLUX 3.1 Image con máscara (la foto va en `images[0]`, la referencia opcional en
+    /// `images[1]` y la máscara en `mask`). Sigue el patrón de la documentación: qué poner
+    /// «inside the painted mask» y qué queda igual fuera.
+    public static func flux31Prompt(instruction: String, hasReference: Bool = false) -> String {
+        var text = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let last = text.last, !".!?".contains(last) { text += "." }
+        var sentences = ["Inside the painted mask in image 1: \(text)"]
+        if hasReference {
+            sentences.append("Use image 2 as the reference for what goes inside the mask.")
+        }
+        sentences.append("Match the perspective, scale and lighting of the surrounding scene. Keep everything outside the mask completely unchanged.")
+        return sentences.joined(separator: " ")
+    }
+
+    /// Máscara para FLUX 3.1 en PNG de grises, al tamaño de la imagen que se envía: blanco = puede
+    /// cambiar, negro = se conserva idéntico, gris = mezcla. La zona pintada se agranda `grow`
+    /// píxeles y el borde se funde en una franja estrecha de `feather` píxeles (la documentación
+    /// avisa de que una franja gris ancha deja «fantasmas»). Medidas para una foto de ~2000 px.
+    public static func flux31MaskPNG(strokes: [MaskStroke], inverted: Bool, width: Int, height: Int,
+                                     grow: Int = defaultGrow, feather: Int = defaultFeather) -> Data? {
+        guard width > 0, height > 0 else { return nil }
+        let mask = MaskRenderer.renderBitmap(strokes: strokes, inverted: inverted, width: width, height: height)
+        let factor = max(Double(max(width, height)) / 2000, 0.25)
+        let alpha = featheredAlpha(mask: mask, width: width, height: height,
+                                   grow: Int((Double(grow) * factor).rounded()),
+                                   feather: Int((Double(feather) * factor).rounded()))
+        return grayPNG(alpha, width: width, height: height)
+    }
+
+    static func grayPNG(_ pixels: [UInt8], width: Int, height: Int) -> Data? {
+        guard pixels.count == width * height,
+              let provider = CGDataProvider(data: Data(pixels) as CFData),
+              let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8,
+                                  bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+                                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+                                  provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+        else { return nil }
+        let output = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, image, nil)
+        return CGImageDestinationFinalize(dest) ? output as Data : nil
     }
 
     // MARK: - Composición

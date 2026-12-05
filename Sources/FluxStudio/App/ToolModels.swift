@@ -380,29 +380,51 @@ final class EraseModel: MaskToolModel {
 
 // MARK: - Pintar y rellenar
 
-/// Inpainting con máscara: se pinta una zona, se describe qué poner y FLUX 3 Image edita la foto;
-/// después solo se pega lo que hay dentro de la zona pintada (con el borde suavizado).
+/// Inpainting con máscara: se pinta una zona y se describe qué poner.
+/// - FLUX 3.1 Image: la zona pintada se envía como máscara (`mask`) y la API conserva lo de fuera
+///   píxel a píxel.
+/// - FLUX 3 Image (sin máscara): se edita la foto con una caja alrededor de lo pintado y después
+///   solo se pega lo que hay dentro de la zona pintada (con el borde suavizado).
 @MainActor
 final class FillModel: MaskToolModel {
     @Published var prompt = ""
-    @Published var resolution = "1k"
-    /// Pegar el resultado solo en la zona pintada. Si se desactiva, se guarda la imagen tal cual la devuelve FLUX.
+    @Published var resolution = ImageModel.default.matchFirstImage
+    /// Calidad o rápido (solo FLUX 3.1).
+    @Published var quality: QualityMode = .quality
+    /// Pegar el resultado solo en la zona pintada (FLUX 3). Si se desactiva, se guarda la imagen tal cual la devuelve FLUX.
     @Published var pasteOnlyMask = true
-    /// Píxeles que se agranda la zona pintada al pegar.
+    /// Píxeles que se agranda la zona pintada (al pegar en FLUX 3; en la máscara en FLUX 3.1).
     @Published var grow = Double(MaskFill.defaultGrow)
-    /// Anchura del borde suavizado al pegar.
+    /// Anchura del borde suavizado (al pegar en FLUX 3; franja gris de la máscara en FLUX 3.1).
     @Published var feather = Double(MaskFill.defaultFeather)
     /// Imagen opcional con lo que se quiere poner (p. ej. un sofá concreto).
     @Published var reference: ToolImage?
     @Published var referenceLoading = false
+    /// Modelo de imagen elegido (lo fija AppState).
+    @Published private(set) var model: ImageModel = .default
 
     init(settings: SettingsStore) {
         super.init(endpoint: .flux3Image, settings: settings)
+        model = settings.imageModel
     }
 
     override func didLoadInput() {
         super.didLoadInput()
-        if let input { resolution = PreciseEditModel.suggestedResolution(for: input.size) }
+        if let input { resolution = model.suggestedEditResolution(width: input.size.width, height: input.size.height) }
+    }
+
+    /// Reajusta las opciones al cambiar de modelo.
+    func adapt(to newModel: ImageModel) {
+        guard newModel != model else { return }
+        model = newModel
+        if newModel == .flux31 {
+            resolution = newModel.matchFirstImage
+        } else if let input {
+            resolution = newModel.suggestedEditResolution(width: input.size.width, height: input.size.height)
+        } else {
+            resolution = newModel.convertResolution(resolution, forEdit: true)
+        }
+        safety = SafetyTolerance.clamp(safety, for: newModel.endpoint)
     }
 
     override func reset() {
@@ -428,8 +450,11 @@ final class FillModel: MaskToolModel {
 
     /// Prompt exacto que se envía (o nil si aún no hay zona pintada).
     var sentPrompt: String? {
-        guard let input,
-              let box = MaskFill.paintedBox(strokes: strokes, inverted: inverted,
+        guard let input, !maskIsEmpty else { return nil }
+        if model.supportsMask {
+            return MaskFill.flux31Prompt(instruction: prompt, hasReference: reference != nil)
+        }
+        guard let box = MaskFill.paintedBox(strokes: strokes, inverted: inverted,
                                             imageWidth: input.size.width, imageHeight: input.size.height)
         else { return nil }
         return MaskFill.prompt(instruction: prompt, box: box, imageWidth: input.size.width,
@@ -441,11 +466,16 @@ final class FillModel: MaskToolModel {
         let reference = reference
         let instruction = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let strokes = strokes, inverted = inverted
-        let resolution = resolution, safety = safety, format = format
+        let format = format, model = model
         let grow = Int(grow), feather = Int(feather)
         let originalURL = input.url
+        let options = FluxImageOptions(
+            aspectRatio: model.editAspectRatio, resolution: resolution, safetyTolerance: safety,
+            grounding: model.defaultGrounding, quality: quality,
+            outputFormat: format == .png ? .png : .jpeg
+        )
         var transform: AppState.JobTransform?
-        if pasteOnlyMask {
+        if !model.supportsMask && pasteOnlyMask {
             transform = { (generated: Data) async throws -> (data: Data, mimeType: String) in
                 try await Task.detached(priority: .userInitiated) { () throws -> (data: Data, mimeType: String) in
                     let original = try Data(contentsOf: originalURL)
@@ -456,14 +486,24 @@ final class FillModel: MaskToolModel {
                 }.value
             }
         }
-        runner.run(state: state, endpoint: .flux3Image, modelName: "Pintar y rellenar", prompt: instruction,
+        runner.run(state: state, endpoint: model.endpoint, modelName: "Pintar y rellenar", prompt: instruction,
                    referenceCount: reference == nil ? 0 : 1, source: originalURL,
-                   sentPrompt: sent, prefix: "fill", transform: transform) {
+                   sentPrompt: sent, prefix: "fill", transform: transform) { () async throws -> FluxImageRequest in
             let photo = try await input.encoded()
             var images = [photo.base64]
             if let reference { images.append(try await reference.encoded().base64) }
-            return Flux3ImageRequest(prompt: sent, images: images, aspectRatio: "auto",
-                                     resolution: resolution, safetyTolerance: safety)
+            guard model.supportsMask else {
+                return model.request(prompt: sent, images: images, options: options)
+            }
+            // La máscara, al tamaño exacto de la imagen que se envía (misma proporción que la imagen 1).
+            let mask = try await Task.detached(priority: .userInitiated) { () throws -> String in
+                guard let png = MaskFill.flux31MaskPNG(strokes: strokes, inverted: inverted,
+                                                       width: photo.pixelWidth, height: photo.pixelHeight,
+                                                       grow: grow, feather: feather)
+                else { throw MaskToolModel.MaskError() }
+                return png.base64EncodedString()
+            }.value
+            return model.request(prompt: sent, images: images, options: options, mask: mask)
         }
     }
 }

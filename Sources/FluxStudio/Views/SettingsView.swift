@@ -62,8 +62,21 @@ struct SettingsView: View {
                 }
 
                 card {
+                    SectionLabel("Modelo de imagen")
+                    Picker("Modelo", selection: $settings.imageModel) {
+                        ForEach(ImageModel.allCases) { Text($0.displayName).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 340)
+                    Text(settings.imageModel.detail + " También se cambia con el chip del modelo en la barra de Generar, Editar o Collage. Al cambiarlo se ajustan solas las opciones de cada herramienta, el botón «Mejorar» y el «Asistente».")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                card {
                     SectionLabel("Mejorar prompts con Claude (opcional)")
-                    Text("El botón «Mejorar» de la caja del prompt usa Claude Haiku para reescribir tu idea siguiendo las guías de FLUX 3, y el «Asistente» (⌘L) usa Claude Sonnet u Opus para analizar imágenes y escribir prompts contigo. Necesita una API key de Anthropic (console.anthropic.com → API Keys). Cada mejora cuesta décimas de céntimo.")
+                    Text("El botón «Mejorar» de la caja del prompt usa Claude Haiku para reescribir tu idea siguiendo las guías del modelo elegido (FLUX 3 o FLUX 3.1), y el «Asistente» (⌘L) usa Claude Sonnet u Opus para analizar imágenes y escribir prompts contigo. Necesita una API key de Anthropic (console.anthropic.com → API Keys). Cada mejora cuesta décimas de céntimo.")
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -151,7 +164,7 @@ struct SettingsView: View {
                         ForEach(OutputFormat.allCases) { Text($0.label).tag($0) }
                     }
                     .frame(maxWidth: 340)
-                    Text("Se usa en las herramientas que lo admiten (Ampliar, Borrar, Enfocar, Probador). FLUX 3 Image elige el formato él solo.")
+                    Text("Se usa en las herramientas que lo admiten (Ampliar, Borrar, Enfocar, Probador). FLUX 3.1 Image lo usa si es JPEG o PNG (con WebP, JPEG); FLUX 3 Image elige el formato él solo.")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -159,7 +172,7 @@ struct SettingsView: View {
                 card {
                     SectionLabel("Valores por defecto")
                     SafetyToleranceControl(value: $settings.defaultSafety, range: 0...5)
-                    Text("Si un modo admite menos (FLUX 3 Image y Vídeo: 0–4), se ajusta al máximo permitido.")
+                    Text("Si un modo admite menos (FLUX 3 y 3.1 Image y Vídeo: 0–4), se ajusta al máximo permitido.")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.textSecondary)
                     Stepper(value: $settings.defaultImageCount, in: 1...4) {

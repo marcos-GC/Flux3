@@ -24,6 +24,7 @@ struct RegionInspector: View {
         switch region.kind {
         case .new: return .regionNew
         case .move: return .regionMove
+        case .remove: return .regionRemove
         default: return .regionEdit
         }
     }
@@ -33,6 +34,7 @@ struct RegionInspector: View {
         case .edit: return "¿Qué debe cambiar aquí?"
         case .new: return "¿Qué debe aparecer aquí?"
         case .move: return "Detalle opcional (p. ej. «gírala hacia la ventana»)"
+        case .remove: return "Qué hay que quitar (p. ej. «la lámpara de pie y su sombra»)"
         case .anchor: return "Nota opcional"
         }
     }
@@ -68,7 +70,7 @@ struct RegionInspector: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .help("Editar: cambia lo de dentro · Nuevo: crea algo · Mover: lleva un elemento a otra caja · Proteger: que no cambie")
+            .help("Editar: cambia lo de dentro · Nuevo: crea algo · Mover: lleva un elemento a otra caja · Quitar: lo elimina y rellena con lo que hay detrás · Proteger: que no cambie")
 
             if region.kind == .anchor {
                 Text("Esta zona se mantendrá exactamente igual.")
@@ -104,7 +106,7 @@ struct RegionInspector: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if region.kind != .anchor {
+            if region.kind != .anchor && region.kind != .remove {
                 referenceRow
             }
 
@@ -131,10 +133,11 @@ struct RegionInspector: View {
         // Arrastrar una imagen (de la tira, del Historial o del Finder) a la tarjeta la pone
         // como referencia de esta región, igual que el botón.
         .dropDestination(for: URL.self) { urls, _ in
-            guard region.kind != .anchor, let url = urls.first(where: ReferenceImage.isSupported) else { return false }
+            guard region.kind != .anchor, region.kind != .remove,
+                  let url = urls.first(where: ReferenceImage.isSupported) else { return false }
             model.setRegionReference(url, for: region.id)
             return true
-        } isTargeted: { isDropTarget = $0 && region.kind != .anchor }
+        } isTargeted: { isDropTarget = $0 && region.kind != .anchor && region.kind != .remove }
         .onAppear { if region.instruction.isEmpty && region.kind != .anchor { focused = true } }
     }
 

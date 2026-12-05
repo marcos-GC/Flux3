@@ -165,7 +165,7 @@ struct AssistantPanel: View {
 
     private var intro: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Analiza imágenes y escribe prompts de FLUX 3 contigo, con la guía de FLUX en la cabeza. Los prompts que proponga llevan botones para usarlos en Editar o Generar.")
+            Text("Analiza imágenes y escribe prompts contigo, con la guía del modelo elegido (FLUX 3 o FLUX 3.1) en la cabeza. Los prompts que proponga llevan botones para usarlos en Editar o Generar.")
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)

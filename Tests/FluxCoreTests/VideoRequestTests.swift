@@ -74,6 +74,30 @@ final class VideoRequestTests: XCTestCase {
 
         let enhanceHD = try json(Flux3VideoRequest.draftEnhance(cache: "c", resolution: "hd"))
         XCTAssertEqual(enhanceHD["resolution"] as? String, "hd")
+
+        // Full HD es el valor por defecto del render final: no se envía. 2K y 4K sí.
+        let enhanceFHD = try json(Flux3VideoRequest.draftEnhance(cache: "c", resolution: "fhd"))
+        XCTAssertNil(enhanceFHD["resolution"])
+        let enhanceUHD = try json(Flux3VideoRequest.draftEnhance(cache: "c", resolution: "uhd"))
+        XCTAssertEqual(enhanceUHD["resolution"] as? String, "uhd")
+    }
+
+    func testHigherResolutionsAndLabels() throws {
+        XCTAssertEqual(Flux3Video.resolutions, ["hd", "fhd", "qhd", "uhd"])
+        XCTAssertEqual(Flux3Video.resolutionLabel("qhd"), "2K")
+        XCTAssertEqual(Flux3Video.resolutionLabel("uhd"), "4K")
+        let body = try json(Flux3VideoRequest(mode: .t2v, prompt: "p", resolution: "qhd"))
+        XCTAssertEqual(body["resolution"] as? String, "qhd")
+    }
+
+    func testPromptIsAlwaysSentAndContinueIsCappedAt15s() throws {
+        let i2v = try json(Flux3VideoRequest(mode: .i2v, prompt: "  ", keyframes: [.init(image: "A")]))
+        XCTAssertEqual(i2v["prompt"] as? String, "")
+        let v2v = try json(Flux3VideoRequest(mode: .v2v, prompt: "", startVideo: "MP4", duration: 20))
+        XCTAssertEqual(v2v["prompt"] as? String, "")
+        XCTAssertEqual(v2v["duration"] as? Int, 15)
+        let t2v = try json(Flux3VideoRequest(mode: .t2v, prompt: "p", duration: 20))
+        XCTAssertEqual(t2v["duration"] as? Int, 20)
     }
 
     func testContinueVideo() throws {

@@ -65,6 +65,13 @@ public final class BFLClient: @unchecked Sendable {
                 networkFailures = 0
                 let code = (response as? HTTPURLResponse)?.statusCode ?? 0
                 if code == 429 || code == 502 || code == 503 || code == 504 {
+                    // Una tarea fallida puede llegar como 503 con un cuerpo JSON normal:
+                    // si trae un estado final, se respeta en lugar de seguir esperando.
+                    if let poll = try? JSONDecoder().decode(PollResponse.self, from: data), poll.status.kind != .running {
+                        await onUpdate(poll)
+                        if poll.status.kind == .success { return poll }
+                        throw BFLError.taskFailed(status: poll.status, detail: Self.failureDetail(poll))
+                    }
                     // La tarea sigue viva: esperar más y volver a consultar. Nunca reenviar.
                     waitSeconds = min(waitSeconds * 2, 30)
                     try await Self.sleep(waitSeconds)
@@ -82,7 +89,7 @@ public final class BFLClient: @unchecked Sendable {
                 case .success:
                     return poll
                 case .failure:
-                    throw BFLError.taskFailed(status: poll.status, detail: poll.details?.readableText)
+                    throw BFLError.taskFailed(status: poll.status, detail: Self.failureDetail(poll))
                 case .running:
                     waitSeconds = interval
                 }
@@ -212,6 +219,14 @@ public final class BFLClient: @unchecked Sendable {
             return text.isEmpty ? nil : String(text.prefix(500))
         }
         let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return text.isEmpty ? nil : String(text.prefix(500))
+    }
+
+    /// Detalle legible de un fallo: los motivos de moderación si los hay; si no, `details`.
+    static func failureDetail(_ poll: PollResponse) -> String? {
+        let reasons = poll.moderationReasons
+        if !reasons.isEmpty { return reasons.joined(separator: ", ") }
+        let text = poll.details?.readableText ?? ""
         return text.isEmpty ? nil : String(text.prefix(500))
     }
 

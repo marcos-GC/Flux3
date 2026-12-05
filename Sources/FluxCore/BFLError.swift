@@ -46,11 +46,13 @@ public enum BFLError: LocalizedError, Equatable, Sendable {
             let extra = detail.flatMap { $0.isEmpty ? nil : " Detalle: \($0)" } ?? ""
             switch status {
             case .requestModerated:
-                return "Moderado: BFL ha bloqueado la petición (prompt o imágenes de entrada). Prueba a subir la tolerancia de seguridad o cambia el prompt."
+                return "Moderado: BFL ha bloqueado la petición (prompt o imágenes de entrada). Prueba a subir la tolerancia de seguridad o cambia el prompt." + Self.reasons(detail)
             case .contentModerated:
-                return "Moderado: BFL ha bloqueado el resultado generado. Prueba a subir la tolerancia de seguridad o cambia el prompt."
+                return "Moderado: BFL ha bloqueado el resultado generado. Prueba a subir la tolerancia de seguridad o cambia el prompt." + Self.reasons(detail)
             case .taskNotFound:
                 return "BFL no encuentra la tarea: puede haber caducado o haberse enviado a otra región."
+            case .noCardGenerated:
+                return "BFL ha terminado la tarea sin generar ningún resultado. No suele cobrarse: cambia el prompt y vuelve a intentarlo." + extra
             default:
                 return "BFL no ha podido completar la tarea." + extra
             }
@@ -64,5 +66,10 @@ public enum BFLError: LocalizedError, Equatable, Sendable {
         case .noResult:
             return "BFL ha terminado pero no ha devuelto ningún archivo."
         }
+    }
+
+    private static func reasons(_ detail: String?) -> String {
+        guard let detail, !detail.isEmpty else { return "" }
+        return " Motivo: \(detail)."
     }
 }
