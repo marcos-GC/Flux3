@@ -149,11 +149,20 @@ public enum MaskFill {
     /// `images[1]` y la máscara en `mask`). Sigue el patrón de la documentación: qué poner
     /// «inside the painted mask» y qué queda igual fuera.
     public static func flux31Prompt(instruction: String, hasReference: Bool = false) -> String {
+        flux31Prompt(instruction: instruction, referenceCount: hasReference ? 1 : 0)
+    }
+
+    /// Igual, con varias imágenes de referencia (`images[1]`, `images[2]`…).
+    public static func flux31Prompt(instruction: String, referenceCount: Int) -> String {
         var text = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
         if let last = text.last, !".!?".contains(last) { text += "." }
         var sentences = ["Inside the painted mask in image 1: \(text)"]
-        if hasReference {
+        if referenceCount == 1 {
             sentences.append("Use image 2 as the reference for what goes inside the mask.")
+        } else if referenceCount > 1 {
+            let numbers = (2...(referenceCount + 1)).map(String.init)
+            let list = numbers.dropLast().joined(separator: ", ") + " and " + numbers[numbers.count - 1]
+            sentences.append("Use images \(list) as references for what goes inside the mask.")
         }
         sentences.append("Match the perspective, scale and lighting of the surrounding scene. Keep everything outside the mask completely unchanged.")
         return sentences.joined(separator: " ")

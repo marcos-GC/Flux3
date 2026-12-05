@@ -11,7 +11,9 @@ struct PreciseEditBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if !model.regions.isEmpty || !model.extraReferences.isEmpty {
+            if model.isPainting {
+                paintControls
+            } else if !model.regions.isEmpty || !model.extraReferences.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(Array(model.regions.enumerated()), id: \.element.id) { index, region in
@@ -46,7 +48,10 @@ struct PreciseEditBar: View {
             }
 
             HStack(alignment: .top, spacing: 8) {
-                TextField("Cambio en toda la imagen (opcional)", text: $model.globalInstruction, axis: .vertical)
+                TextField(model.isPainting
+                          ? "Qué quieres en la zona pintada (mejor en inglés, p. ej. «a green velvet armchair»)"
+                          : "Cambio en toda la imagen (opcional)",
+                          text: $model.globalInstruction, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.system(size: 14))
                     .lineLimit(1...4)
@@ -57,8 +62,33 @@ struct PreciseEditBar: View {
 
                 // ⌘E mejora la región abierta si la hay; si no, el cambio global.
                 PromptEnhanceButton(text: $model.globalInstruction, usesShortcut: model.selectedRegionID == nil) {
-                    PromptEnhancer.Context(kind: .edit, editField: .global, grounding: model.grounding)
+                    if model.isPainting {
+                        return PromptEnhancer.Context(kind: .edit,
+                                                      editField: model.model.supportsMask ? .mask : .regionEdit,
+                                                      regionHasReference: !model.extraReferences.isEmpty)
+                    }
+                    return PromptEnhancer.Context(kind: .edit, editField: .global, grounding: model.grounding)
                 }
+            }
+
+            if model.isPainting || model.canRecoverPrevious {
+                HStack(spacing: 8) {
+                    if model.isPainting {
+                        Text(paintHint)
+                            .font(.system(size: 12))
+                            .foregroundStyle(paintHintIsWarning ? Theme.danger : Theme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    if model.canRecoverPrevious {
+                        Button { model.recoverPrevious() } label: {
+                            Chip(icon: "arrow.uturn.backward.circle", text: "Recuperar la edición anterior", compact: .textOnly)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Esta imagen empieza limpia. Pulsa para traer la instrucción, las regiones y la zona pintada con las que se hizo, y repetirlas o retocarlas")
+                    }
+                }
+                .padding(.horizontal, 6)
             }
 
             HStack(spacing: 8) {
@@ -94,6 +124,18 @@ struct PreciseEditBar: View {
                         QualityModeControl(model: model.model, quality: $model.quality)
                         SafetyToleranceControl(value: $model.safety, range: SafetyTolerance.range(for: model.model.endpoint))
                         GroundingControl(model: model.model, grounding: $model.grounding)
+                        if model.isPainting {
+                            Divider()
+                            sliderRow("Ampliar zona", value: $model.grow, range: 0...30,
+                                      help: "Agranda la zona pintada para dejar sitio a sombras y reflejos")
+                            sliderRow("Suavizar borde", value: $model.feather, range: 0...(model.model.supportsMask ? 30 : 60),
+                                      help: model.model.supportsMask
+                                          ? "Franja gris del borde de la máscara. Mejor estrecha: una franja ancha deja «fantasmas»"
+                                          : "Anchura de la transición entre el resultado y tu foto. Si se nota la costura, súbelo")
+                            Text("Medidas para una foto de unos 2000 px; se ajustan al tamaño real.")
+                                .font(.system(size: 11))
+                                .foregroundStyle(Theme.textSecondary)
+                        }
                     }
                     .padding(16)
                     .frame(width: 320)
@@ -146,6 +188,98 @@ struct PreciseEditBar: View {
         // Se puede lanzar otra edición aunque haya alguna en marcha.
         model.hasSomethingToDo && !model.referencesBusy
     }
+
+    // MARK: Zona pintada
+
+    /// Controles del pincel y del polígono: marcar o desmarcar, tamaño, invertir y limpiar.
+    private var paintControls: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                // «Marcar» pinta en violeta; «Desmarcar» solo corrige esa pintura.
+                Picker("", selection: $model.isEraser) {
+                    Label("Marcar", systemImage: "paintbrush.pointed").tag(false)
+                    Label("Desmarcar", systemImage: "minus.circle").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 200)
+                .help("Marcar: pinta en violeta la zona que quieres cambiar · Desmarcar: quita pintura violeta si te has pasado")
+
+                if model.markTool == .brush {
+                    HStack(spacing: 6) {
+                        Image(systemName: "circle.fill").font(.system(size: 6))
+                        Slider(value: $model.brushRadius, in: 0.005...0.12)
+                            .frame(width: 110)
+                        Image(systemName: "circle.fill").font(.system(size: 13))
+                    }
+                    .foregroundStyle(Theme.textSecondary)
+                    .help("Tamaño del pincel")
+                } else if model.pendingPolygon.isEmpty {
+                    Text("Haz clic en cada esquina")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.textSecondary)
+                } else {
+                    Button { model.closePolygon() } label: { Chip(icon: "checkmark", text: "Cerrar forma") }
+                        .buttonStyle(.plain)
+                        .disabled(!model.canClosePolygon)
+                        .help("Cierra el polígono (también: clic en el primer punto o ↩)")
+                    Button { model.cancelPolygon() } label: { Chip(icon: "xmark", text: "Cancelar") }
+                        .buttonStyle(.plain)
+                        .help("Descarta la forma a medias (Esc)")
+                }
+
+                Button { model.toggleInvertMask() } label: {
+                    Chip(icon: "circle.lefthalf.filled", text: "Invertir", isActive: model.maskInverted)
+                }
+                .buttonStyle(.plain)
+                .help("Invertir: cambia todo menos lo pintado")
+                Button { model.clearMask() } label: { Chip(icon: "trash", text: "Limpiar") }
+                    .buttonStyle(.plain)
+                    .disabled(model.strokes.isEmpty && !model.maskInverted && model.pendingPolygon.isEmpty)
+                    .help("Quita todo lo pintado (se puede deshacer con ⌘Z)")
+
+                ForEach(model.extraReferences) { reference in
+                    ExtraReferenceChip(reference: reference)
+                }
+            }
+        }
+    }
+
+    private var instructionIsEmpty: Bool {
+        model.manualPrompt == nil && model.globalInstruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var paintHintIsWarning: Bool {
+        model.maskIsEmpty ? model.isEraser : model.maskIsThin
+    }
+
+    private var paintHint: String {
+        if model.maskIsEmpty {
+            return model.isEraser
+                ? "«Desmarcar» solo quita pintura violeta. Usa «Marcar» para señalar la zona."
+                : "Pinta en violeta la zona que quieres cambiar y describe qué poner."
+        }
+        if model.maskIsThin {
+            return "Zona muy estrecha: lo nuevo, con su sombra y su reflejo, tiene que caber dentro de lo pintado. Píntala más holgada o usa «Caja»."
+        }
+        if instructionIsEmpty { return "Describe qué quieres en la zona pintada." }
+        let hidden = model.regions.isEmpty ? "" : " Las regiones de «Caja» no se envían mientras pintas."
+        return (model.model.supportsMask
+            ? "Solo cambia lo pintado: lo de fuera queda idéntico, píxel a píxel."
+            : "Solo cambia lo pintado: el resultado se pega sobre tu foto y el resto queda igual.") + hidden
+    }
+
+    private func sliderRow(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, help: String) -> some View {
+        HStack {
+            SectionLabel(title)
+            Spacer()
+            Slider(value: value, in: range, step: 1).frame(width: 130)
+            Text("\(Int(value.wrappedValue)) px")
+                .font(.system(size: 11, design: .monospaced))
+                .frame(width: 40, alignment: .leading)
+        }
+        .help(help)
+    }
 }
 
 private struct ExtraReferenceChip: View {
@@ -189,7 +323,9 @@ struct PromptPanel: View {
                 Image(systemName: "info.circle")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.textSecondary)
-                    .help(model.model.boxesInPrompt
+                    .help(model.isPainting && model.model.supportsMask
+                      ? "El prompt del modelo es el texto exacto que se envía (puedes editarlo a mano). La zona pintada va aparte, como máscara."
+                      : model.model.boxesInPrompt
                       ? "El prompt del modelo es el texto exacto que se envía. Puedes editarlo a mano."
                       : "El prompt del modelo es el texto exacto que se envía (puedes editarlo a mano). Las cajas van aparte, en «bounding_boxes».")
                 Spacer()
@@ -237,13 +373,16 @@ struct PromptPanel: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
-                    pill(Text("TODA LA IMAGEN"))
-                    Text(model.globalInstruction.isEmpty ? "Sin cambio para toda la imagen" : model.globalInstruction)
+                    pill(Text(model.isPainting ? "ZONA PINTADA" : "TODA LA IMAGEN"))
+                    Text(model.globalInstruction.isEmpty
+                         ? (model.isPainting ? "Falta describir qué poner en la zona pintada" : "Sin cambio para toda la imagen")
+                         : model.globalInstruction)
                         .font(.system(size: 13))
                         .foregroundStyle(model.globalInstruction.isEmpty ? Theme.textSecondary : Theme.textPrimary)
                 }
                 let specs = model.specs
-                ForEach(Array(model.regions.enumerated()), id: \.element.id) { index, region in
+                // Pintando no se envían regiones: solo la zona pintada.
+                ForEach(Array((model.isPainting ? [] : model.regions).enumerated()), id: \.element.id) { index, region in
                     HStack(spacing: 10) {
                         pill(HStack(spacing: 5) {
                             Text("\(index + 1)")
@@ -286,7 +425,7 @@ struct PromptPanel: View {
             .font(.system(size: 12, design: .monospaced))
             .scrollContentBackground(.hidden)
             // En FLUX 3.1 las cajas no van en el texto: se enseñan aparte (solo lectura).
-            if !model.model.boxesInPrompt {
+            if !model.model.boxesInPrompt && !model.isPainting {
                 let edit = model.flux31Edit
                 if !edit.boxes.isEmpty {
                     Divider()

@@ -20,14 +20,14 @@ struct AppAlert: Identifiable, Equatable {
 /// Herramientas del Estudio: todas trabajan sobre la imagen seleccionada.
 enum WorkspaceTool: String, CaseIterable, Identifiable {
     // El orden es el de la barra lateral y el de los atajos ⌘1…⌘9.
-    case generate, collage, video, edit, fill, erase, outpaint, deblur, tryOn
+    case generate, collage, video, edit, erase, outpaint, deblur, tryOn
 
     var id: String { rawValue }
 
     /// Grupos de la barra lateral: lo que crea algo nuevo y lo que retoca la imagen seleccionada.
     static let groups: [ToolGroup] = [
         ToolGroup(title: "Crear", tools: [.generate, .collage, .video]),
-        ToolGroup(title: "Retocar", tools: [.edit, .fill, .erase, .outpaint, .deblur, .tryOn]),
+        ToolGroup(title: "Retocar", tools: [.edit, .erase, .outpaint, .deblur, .tryOn]),
     ]
 
     /// Número del atajo ⌘1…⌘9.
@@ -37,7 +37,6 @@ enum WorkspaceTool: String, CaseIterable, Identifiable {
         switch self {
         case .generate: return "Generar"
         case .edit: return "Editar"
-        case .fill: return "Rellenar"
         case .collage: return "Collage"
         case .erase: return "Borrar"
         case .outpaint: return "Ampliar"
@@ -51,7 +50,6 @@ enum WorkspaceTool: String, CaseIterable, Identifiable {
         switch self {
         case .generate: return "sparkles"
         case .edit: return "pencil.and.outline"
-        case .fill: return "paintbrush"
         case .collage: return "square.3.layers.3d"
         case .erase: return "eraser"
         case .outpaint: return "arrow.up.left.and.arrow.down.right"
@@ -64,8 +62,7 @@ enum WorkspaceTool: String, CaseIterable, Identifiable {
     var help: String {
         switch self {
         case .generate: return "Generar imágenes nuevas con FLUX 3 Image"
-        case .edit: return "Editar: describe un cambio o dibuja regiones con instrucciones"
-        case .fill: return "Pintar y rellenar: pinta una zona (o márcala con líneas rectas) y describe qué poner; solo cambia lo pintado"
+        case .edit: return "Editar: describe un cambio, marca regiones con cajas o pinta la zona que debe cambiar"
         case .collage: return "Collage: coloca objetos sobre una foto y conviértelo en una foto realista"
         case .erase: return "Borrar objetos pintando encima"
         case .outpaint: return "Ampliar: extender la imagen más allá de sus bordes"
@@ -168,7 +165,6 @@ final class AppState: ObservableObject {
     let preciseEdit: PreciseEditModel
     let outpaint: OutpaintModel
     let erase: EraseModel
-    let fill: FillModel
     let deblur: DeblurModel
     let tryOn: TryOnModel
     let video: VideoModel
@@ -193,7 +189,6 @@ final class AppState: ObservableObject {
         self.preciseEdit = PreciseEditModel()
         self.outpaint = OutpaintModel(settings: settings)
         self.erase = EraseModel(settings: settings)
-        self.fill = FillModel(settings: settings)
         self.deblur = DeblurModel(settings: settings)
         self.tryOn = TryOnModel(settings: settings)
         self.video = VideoModel(settings: settings)
@@ -215,11 +210,10 @@ final class AppState: ObservableObject {
     /// Modelo de imagen elegido (FLUX 3 o FLUX 3.1).
     var imageModel: ImageModel { settings.imageModel }
 
-    /// Lleva las opciones de Generar, Editar, Rellenar y Collage a sus equivalentes en el modelo nuevo.
+    /// Lleva las opciones de Generar, Editar y Collage a sus equivalentes en el modelo nuevo.
     private func adaptImageModel(_ model: ImageModel) {
         imageParams.adapt(to: model)
         preciseEdit.adapt(to: model)
-        fill.adapt(to: model)
         collage.adapt(to: model)
         notice = "Modelo: \(model.displayName). Opciones, mejorador de prompts y asistente ajustados."
     }
@@ -492,7 +486,7 @@ final class AppState: ObservableObject {
         progress(.downloading, nil, final.cost)
         var download = try await client.download(url)
         if let transform {
-            // P. ej. «Pintar y rellenar»: se pega el resultado sobre la foto original antes de guardarlo.
+            // P. ej. la zona pintada de Editar con FLUX 3: se pega el resultado sobre la foto original antes de guardarlo.
             let (data, mimeType) = try await transform(download.data)
             download.data = data
             download.mimeType = mimeType
@@ -798,7 +792,10 @@ final class AppState: ObservableObject {
         case .preciseEdit: tool = .edit
         case .outpaint: tool = .outpaint
         case .erase: tool = .erase
-        case .fill: tool = .fill
+        case .fill:
+            // «Pintar y rellenar» vive ahora dentro de Editar, con el pincel.
+            tool = .edit
+            preciseEdit.markTool = .brush
         case .deblur: tool = .deblur
         case .tryOn: tool = .tryOn
         case .video: tool = .video

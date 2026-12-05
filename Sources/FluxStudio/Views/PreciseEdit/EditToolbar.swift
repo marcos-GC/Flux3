@@ -34,18 +34,34 @@ struct EditToolbar: View {
                 .keyboardShortcut(.upArrow, modifiers: .command)
                 divider
             }
-            ToolIconButton(icon: "arrow.uturn.backward", help: "Deshacer el último cambio en las regiones (⌘Z)") { model.undo() }
-                .disabled(!model.canUndo)
+            ToolIconButton(icon: "arrow.uturn.backward", help: "Deshacer el último cambio en las regiones o en lo pintado (⌘Z)") { model.undo() }
+                .disabled(!model.canUndo && model.pendingPolygon.isEmpty)
             ToolIconButton(icon: "arrow.uturn.forward", help: "Rehacer (⇧⌘Z)") { model.redo() }
                 .disabled(!model.canRedo)
             divider
-            ToolIconButton(icon: "plus.viewfinder", label: "Región", help: "Añadir región (o arrastra sobre la imagen para dibujarla)") { model.addDefaultRegion() }
-                .disabled(model.compareMode || viewer.isCropping)
-            ToolIconButton(icon: model.showRegions ? "square.dashed" : "eye.slash",
-                           help: model.showRegions ? "Ocultar regiones" : "Mostrar regiones",
-                           isActive: !model.showRegions) { model.showRegions.toggle() }
-            ToolIconButton(icon: "xmark.square", help: "Quitar todas las regiones (se puede deshacer con ⌘Z)") { model.clearRegions() }
-                .disabled(model.regions.isEmpty)
+            // Cómo se marca dónde va el cambio: al arrastrar sobre la imagen se dibuja una caja o se pinta.
+            Group {
+                ToolIconButton(icon: "rectangle.dashed", label: "Caja",
+                               help: "Caja: arrastra sobre la imagen para marcar una región con su instrucción. Guía dónde va el cambio y deja que luz y sombras se adapten alrededor",
+                               isActive: model.markTool == .box) { model.markTool = .box }
+                ToolIconButton(icon: "paintbrush", label: "Pintar",
+                               help: "Pintar: pinta con el pincel la zona que debe cambiar. Solo cambia lo pintado; el resto queda idéntico",
+                               isActive: model.markTool == .brush) { model.markTool = .brush }
+                ToolIconButton(icon: "pentagon",
+                               help: "Polígono: marca la zona clic a clic con líneas rectas, para formas exactas (una mesa, una pared…). Clic en el primer punto o ↩ para cerrar",
+                               isActive: model.markTool == .polygon) { model.markTool = .polygon }
+            }
+            .disabled(model.compareMode || viewer.isCropping)
+            if !model.isPainting {
+                divider
+                ToolIconButton(icon: "plus.viewfinder", help: "Añadir una región en el centro (o arrastra sobre la imagen para dibujarla)") { model.addDefaultRegion() }
+                    .disabled(model.compareMode || viewer.isCropping)
+                ToolIconButton(icon: model.showRegions ? "square.dashed" : "eye.slash",
+                               help: model.showRegions ? "Ocultar regiones" : "Mostrar regiones",
+                               isActive: !model.showRegions) { model.showRegions.toggle() }
+                ToolIconButton(icon: "xmark.square", help: "Quitar todas las regiones (se puede deshacer con ⌘Z)") { model.clearRegions() }
+                    .disabled(model.regions.isEmpty)
+            }
             divider
             ToolIconButton(icon: "arrow.down.to.line", help: "Descargar esta versión") { download() }
             ToolIconButton(icon: "arrow.counterclockwise",

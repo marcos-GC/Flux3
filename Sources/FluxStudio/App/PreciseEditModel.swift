@@ -69,6 +69,43 @@ final class PreciseEditModel: ObservableObject {
     @Published var quality: QualityMode = .quality
     /// Modelo de imagen elegido (lo fija AppState y cambia cómo se envían las cajas).
     @Published private(set) var model: ImageModel = .default
+
+    // MARK: Zona pintada (inpainting)
+
+    /// Con qué se marca dónde va el cambio: cajas (guían la colocación y dejan que luz y sombras
+    /// se adapten) o una zona pintada con pincel o polígono (solo cambia lo pintado).
+    enum MarkTool: Hashable { case box, brush, polygon }
+    @Published var markTool: MarkTool = .box {
+        didSet {
+            if markTool != .polygon { pendingPolygon = [] }
+            if markTool != .box { selectedRegionID = nil }
+        }
+    }
+    /// Se está marcando con pincel o polígono: la edición solo toca la zona pintada.
+    var isPainting: Bool { markTool != .box }
+    @Published private(set) var strokes: [MaskStroke] = []
+    @Published private(set) var maskInverted = false
+    /// true = «Desmarcar» (quita pintura).
+    @Published var isEraser = false
+    /// Radio del pincel como fracción del ancho de la imagen.
+    @Published var brushRadius = 0.03
+    /// Vértices del polígono que se está dibujando (0–1). Se cierra al pulsar el primero.
+    @Published private(set) var pendingPolygon: [CGPoint] = []
+    /// Píxeles que se agranda la zona pintada (máscara en FLUX 3.1; pegado en FLUX 3 y Klein).
+    @Published var grow = Double(MaskFill.defaultGrow)
+    /// Anchura del borde suavizado de la zona pintada.
+    @Published var feather = Double(MaskFill.defaultFeather)
+    /// Caja (0–1) que encierra lo pintado, o nil si no hay nada.
+    @Published private(set) var paintedBox: CGRect?
+
+    var maskIsEmpty: Bool { MaskRenderer.isEmpty(strokes: strokes, inverted: maskInverted) }
+
+    /// Zona pintada muy estrecha: lo nuevo (con su sombra y su reflejo) no cabe dentro.
+    var maskIsThin: Bool {
+        guard let box = paintedBox, let size = current?.pixelSize else { return false }
+        let short = min(Double(box.width) * Double(size.width), Double(box.height) * Double(size.height))
+        return short < 0.04 * Double(max(size.width, size.height))
+    }
     @Published var zoom: CGFloat = 1
     @Published var pan: CGSize = .zero
     /// Ediciones en marcha de la imagen abierta ahora (las de otras imágenes siguen por detrás).
@@ -93,8 +130,14 @@ final class PreciseEditModel: ObservableObject {
     private var explicitResolutionSession: UUID?
 
     // Deshacer / rehacer de regiones (⌘Z / ⇧⌘Z).
-    private var undoStack: [[RegionDraft]] = [] { didSet { canUndo = !undoStack.isEmpty } }
-    private var redoStack: [[RegionDraft]] = [] { didSet { canRedo = !redoStack.isEmpty } }
+    private struct Snapshot {
+        var regions: [RegionDraft]
+        var strokes: [MaskStroke]
+        var inverted: Bool
+    }
+    private var snapshot: Snapshot { Snapshot(regions: regions, strokes: strokes, inverted: maskInverted) }
+    private var undoStack: [Snapshot] = [] { didSet { canUndo = !undoStack.isEmpty } }
+    private var redoStack: [Snapshot] = [] { didSet { canRedo = !redoStack.isEmpty } }
     @Published private(set) var canUndo = false
     @Published private(set) var canRedo = false
     /// Referencias ya preparadas, por id (para restaurarlas listas al deshacer o al volver a una imagen).
@@ -120,13 +163,8 @@ final class PreciseEditModel: ObservableObject {
         reset()
         loadError = nil
         pendingURL = url
-        // Si ya habías trabajado en esta imagen durante la sesión, sus regiones vuelven.
-        if let saved = savedWork[url] {
-            regions = saved.regions.map { self.refreshed($0) }
-            globalInstruction = saved.globalInstruction
-            extraReferences = saved.extraReferences.map { self.refreshed($0) }
-            manualPrompt = saved.manualPrompt
-        }
+        // Si ya habías trabajado en esta imagen durante la sesión, sus regiones y lo pintado vuelven.
+        restoreWork(from: url)
         let token = session
         Task {
             let version = await Self.makeVersion(url, parentIndex: nil)
@@ -145,6 +183,7 @@ final class PreciseEditModel: ObservableObject {
                 versions = [version]
                 currentIndex = 0
             }
+            refreshPaintedBox()
             if explicitResolutionSession != token {
                 resolution = model.suggestedEditResolution(width: version.pixelSize.width, height: version.pixelSize.height)
             }
@@ -179,6 +218,11 @@ final class PreciseEditModel: ObservableObject {
         globalInstruction = ""
         extraReferences = []
         manualPrompt = nil
+        strokes = []
+        maskInverted = false
+        pendingPolygon = []
+        isEraser = false
+        paintedBox = nil
         compareMode = false
         zoom = 1
         pan = .zero
@@ -200,22 +244,68 @@ final class PreciseEditModel: ObservableObject {
 
     // MARK: - Trabajo por imagen
 
-    /// Regiones e instrucciones de cada imagen abierta en la sesión: cambiar de imagen no las pierde.
+    /// Lo que se está preparando sobre cada imagen (instrucción, regiones, zona pintada y
+    /// referencias). Cada versión tiene lo suyo: un resultado nuevo empieza limpio, listo para la
+    /// siguiente edición, y al volver a la imagen de la que sale está la edición que lo produjo.
     private struct SavedWork {
         var regions: [RegionDraft]
         var globalInstruction: String
         var extraReferences: [EditReference]
         var manualPrompt: String?
+        var strokes: [MaskStroke]
+        var inverted: Bool
     }
     private var savedWork: [URL: SavedWork] = [:]
 
-    private func stashWork() {
-        guard !versions.isEmpty else { return }
-        let hasWork = !regions.isEmpty || !extraReferences.isEmpty || manualPrompt != nil
+    /// Hay algo preparado sobre la imagen actual.
+    var hasWork: Bool {
+        !regions.isEmpty || !extraReferences.isEmpty || manualPrompt != nil || !maskIsEmpty
             || !globalInstruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let work = SavedWork(regions: regions, globalInstruction: globalInstruction,
-                             extraReferences: extraReferences, manualPrompt: manualPrompt)
-        for version in versions { savedWork[version.fileURL] = hasWork ? work : nil }
+    }
+
+    private func stashWork() {
+        guard let url = current?.fileURL else { return }
+        savedWork[url] = hasWork
+            ? SavedWork(regions: regions, globalInstruction: globalInstruction, extraReferences: extraReferences,
+                        manualPrompt: manualPrompt, strokes: strokes, inverted: maskInverted)
+            : nil
+    }
+
+    /// Pone en pantalla lo guardado para una imagen (o lo deja todo limpio si no había nada).
+    private func restoreWork(from url: URL) {
+        let saved = savedWork[url]
+        regions = (saved?.regions ?? []).map { self.refreshed($0) }
+        globalInstruction = saved?.globalInstruction ?? ""
+        extraReferences = (saved?.extraReferences ?? []).map { self.refreshed($0) }
+        manualPrompt = saved?.manualPrompt
+        strokes = saved?.strokes ?? []
+        maskInverted = saved?.inverted ?? false
+        pendingPolygon = []
+        isEraser = false
+        selectedRegionID = nil
+        undoStack = []
+        redoStack = []
+        refreshPaintedBox()
+    }
+
+    /// Cambia de versión: guarda lo preparado en la que se deja y recupera lo de la nueva.
+    private func setCurrent(_ index: Int) {
+        guard versions.indices.contains(index), index != currentIndex else { return }
+        stashWork()
+        currentIndex = index
+        restoreWork(from: versions[index].fileURL)
+    }
+
+    /// La imagen actual está limpia y sale de otra que tiene una edición guardada.
+    var canRecoverPrevious: Bool {
+        guard !hasWork, let parent = parentOfCurrent else { return false }
+        return savedWork[parent.fileURL] != nil
+    }
+
+    /// Trae a la imagen actual la edición que la produjo (para repetirla o retocarla encima).
+    func recoverPrevious() {
+        guard !hasWork, let parent = parentOfCurrent, savedWork[parent.fileURL] != nil else { return }
+        restoreWork(from: parent.fileURL)
     }
 
     /// Resolución de salida más parecida a la de la imagen original.
@@ -235,6 +325,8 @@ final class PreciseEditModel: ObservableObject {
         }
         if !newModel.supportsGroundingModes, grounding == .force { grounding = .auto }
         safety = SafetyTolerance.clamp(safety, for: newModel.endpoint)
+        // La franja gris de la máscara de FLUX 3.1 va más estrecha que el pegado de FLUX 3.
+        if newModel.supportsMask { feather = min(feather, 30) }
     }
 
     /// Muestra la imagen seleccionada en el Estudio: si es una versión ya conocida
@@ -255,10 +347,10 @@ final class PreciseEditModel: ObservableObject {
                 guard session == token, pendingURL == url else { return }
                 pendingURL = nil
                 if let existing = versions.firstIndex(where: { $0.fileURL == url }) {
-                    currentIndex = existing
+                    setCurrent(existing)
                 } else if let version {
                     versions.append(version)
-                    currentIndex = versions.count - 1
+                    setCurrent(versions.count - 1)
                 }
             }
         } else {
@@ -268,40 +360,107 @@ final class PreciseEditModel: ObservableObject {
 
     func goToVersion(_ index: Int) {
         guard versions.indices.contains(index) else { return }
-        currentIndex = index
+        setCurrent(index)
         if current?.parentIndex == nil { compareMode = false }
     }
 
     // MARK: - Regiones
 
-    /// Guarda el estado de las regiones antes de un cambio, para poder deshacerlo.
+    /// Guarda el estado de las regiones y de la zona pintada antes de un cambio, para poder deshacerlo.
     func registerUndo() {
-        undoStack.append(regions)
+        undoStack.append(snapshot)
         if undoStack.count > 60 { undoStack.removeFirst() }
         redoStack = []
     }
 
     func undo() {
+        // Con un polígono a medias, ⌘Z quita su último vértice.
+        if !pendingPolygon.isEmpty {
+            pendingPolygon.removeLast()
+            return
+        }
         guard let previous = undoStack.popLast() else { return }
-        redoStack.append(regions)
+        redoStack.append(snapshot)
         restore(previous)
     }
 
     func redo() {
         guard let next = redoStack.popLast() else { return }
-        undoStack.append(regions)
+        undoStack.append(snapshot)
         restore(next)
     }
 
     /// Vuelve a un estado guardado sin perder lo último escrito en las instrucciones.
-    private func restore(_ snapshot: [RegionDraft]) {
+    private func restore(_ saved: Snapshot) {
         let typed = Dictionary(regions.map { ($0.id, $0.instruction) }, uniquingKeysWith: { first, _ in first })
-        regions = snapshot.map { saved in
-            var region = self.refreshed(saved)
+        regions = saved.regions.map { item in
+            var region = self.refreshed(item)
             if let text = typed[region.id] { region.instruction = text }
             return region
         }
         if let id = selectedRegionID, !regions.contains(where: { $0.id == id }) { selectedRegionID = nil }
+        strokes = saved.strokes
+        maskInverted = saved.inverted
+        refreshPaintedBox()
+    }
+
+    // MARK: - Zona pintada
+
+    func addStroke(_ stroke: MaskStroke) {
+        guard stroke.hasArea else { return }
+        registerUndo()
+        strokes.append(stroke)
+        refreshPaintedBox()
+    }
+
+    func addPolygonPoint(_ point: CGPoint) {
+        pendingPolygon.append(point)
+    }
+
+    var canClosePolygon: Bool { pendingPolygon.count >= 3 }
+
+    /// Cierra el polígono en curso y lo añade a la zona pintada (marca o desmarca, según el modo).
+    func closePolygon() {
+        guard canClosePolygon else { return }
+        // Sin nada marcado no hay nada que desmarcar: se marca directamente.
+        if isEraser && maskIsEmpty { isEraser = false }
+        let stroke = MaskStroke(points: pendingPolygon, radius: 0, erases: isEraser, isPolygon: true)
+        pendingPolygon = []
+        addStroke(stroke)
+    }
+
+    func cancelPolygon() {
+        pendingPolygon = []
+    }
+
+    func toggleInvertMask() {
+        registerUndo()
+        maskInverted.toggle()
+        refreshPaintedBox()
+    }
+
+    /// Quita todo lo pintado (se puede deshacer con ⌘Z).
+    func clearMask() {
+        pendingPolygon = []
+        isEraser = false
+        guard !strokes.isEmpty || maskInverted else { return }
+        registerUndo()
+        strokes = []
+        maskInverted = false
+        refreshPaintedBox()
+    }
+
+    private func refreshPaintedBox() {
+        let size = current?.pixelSize ?? CGSize(width: 1000, height: 1000)
+        let width = Double(size.width), height = Double(size.height)
+        guard !maskIsEmpty, width > 0, height > 0,
+              let box = MaskFill.paintedBox(strokes: strokes, inverted: maskInverted,
+                                            imageWidth: width, imageHeight: height, margin: 0)
+        else {
+            paintedBox = nil
+            return
+        }
+        paintedBox = CGRect(x: box.x / width, y: box.y / height, width: box.width / width, height: box.height / height)
     }
 
     /// Una referencia guardada mientras aún se preparaba se sustituye por la ya lista.
@@ -496,7 +655,34 @@ final class PreciseEditModel: ObservableObject {
         )
     }
 
+    /// Prompt de la zona pintada. Con FLUX 3.1 la zona va aparte, como máscara; con FLUX 3 y Klein
+    /// (sin máscara) se señala la caja de lo pintado y después solo se pega lo de dentro.
+    private var paintPrompt: String {
+        let references = extraReferences.count
+        if model.supportsMask {
+            return MaskFill.flux31Prompt(instruction: globalInstruction, referenceCount: references)
+        }
+        let size = current?.pixelSize ?? CGSize(width: 1000, height: 1000)
+        let width = Double(size.width), height = Double(size.height)
+        guard let painted = paintedBox else {
+            return PreciseEdit.buildPrompt(globalInstruction: globalInstruction, regions: [],
+                                           imageWidth: width, imageHeight: height,
+                                           extraReferenceIndices: references > 0 ? Array(1...references) : [])
+        }
+        // Un poco de margen alrededor de lo pintado da contexto al modelo.
+        let pad = 0.02 * max(width, height)
+        let x0 = max(0, Double(painted.minX) * width - pad), y0 = max(0, Double(painted.minY) * height - pad)
+        let x1 = min(width, Double(painted.maxX) * width + pad), y1 = min(height, Double(painted.maxY) * height + pad)
+        let region = EditRegionSpec(number: 1, kind: .edit,
+                                    source: PixelRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0),
+                                    instruction: globalInstruction, referenceImageIndex: references > 0 ? 1 : nil)
+        return PreciseEdit.buildPrompt(globalInstruction: "", regions: [region],
+                                       imageWidth: width, imageHeight: height,
+                                       extraReferenceIndices: references > 1 ? Array(2...references) : [])
+    }
+
     var automaticPrompt: String {
+        if isPainting { return paintPrompt }
         if model == .flux31 { return flux31Edit.prompt }
         let size = current?.pixelSize ?? CGSize(width: 1000, height: 1000)
         return PreciseEdit.buildPrompt(
@@ -512,6 +698,7 @@ final class PreciseEditModel: ObservableObject {
     var summary: String {
         var parts: [String] = []
         let global = globalInstruction.trimmingCharacters(in: .whitespacesAndNewlines)
+        if isPainting { return global.isEmpty ? "Zona pintada" : "Zona pintada: \(global)" }
         if !global.isEmpty { parts.append(global) }
         for (i, r) in regions.enumerated() {
             let times = r.copies.isEmpty ? "" : " ×\(r.copies.count + 1)"
@@ -521,9 +708,11 @@ final class PreciseEditModel: ObservableObject {
     }
 
     var hasSomethingToDo: Bool {
-        manualPrompt != nil
+        let hasText = manualPrompt != nil
             || !globalInstruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || specs.contains { $0.isUsable && $0.kind != .anchor }
+        // Pintando hace falta la zona y qué poner en ella.
+        if isPainting { return !maskIsEmpty && hasText }
+        return hasText || specs.contains { $0.isUsable && $0.kind != .anchor }
     }
 
     var referencesBusy: Bool {
@@ -534,8 +723,11 @@ final class PreciseEditModel: ObservableObject {
 
     func generate(using state: AppState) {
         guard let version = current else { return }
+        let painting = isPainting
         guard hasSomethingToDo else {
-            state.alert = AppAlert(title: "Nada que editar", message: "Escribe qué debe cambiar en alguna región o un cambio para toda la imagen.")
+            state.alert = painting
+                ? AppAlert(title: "Falta la zona o el texto", message: "Pinta la zona que debe cambiar y escribe qué quieres en ella.")
+                : AppAlert(title: "Nada que editar", message: "Escribe qué debe cambiar en alguna región o un cambio para toda la imagen.")
             return
         }
         if let failed = (regions.compactMap(\.reference) + extraReferences).first(where: { $0.error != nil }) {
@@ -552,7 +744,8 @@ final class PreciseEditModel: ObservableObject {
         }
 
         let model = model
-        let edit31 = model == .flux31 ? flux31Edit : nil
+        // Pintando no se envían cajas: la zona pintada es la que manda.
+        let edit31 = !painting && model == .flux31 ? flux31Edit : nil
         if let edit31, edit31.droppedBoxes > 0 {
             state.alert = AppAlert(title: "Demasiadas cajas",
                                    message: "\(model.displayName) admite como mucho \(ImageModel.maxBoundingBoxes) cajas por petición (contando las duplicadas). Quita \(edit31.droppedBoxes) para continuar.")
@@ -561,8 +754,27 @@ final class PreciseEditModel: ObservableObject {
         let boxes = edit31?.boxes ?? []
         let prompt = effectivePrompt
         let summaryText = summary.isEmpty ? "Edición" : summary
-        let regionRefs = regions.compactMap { $0.reference?.encoded?.base64 }
+        let regionRefs = painting ? [] : regions.compactMap { $0.reference?.encoded?.base64 }
         let extraRefs = extraReferences.compactMap { $0.encoded?.base64 }
+        let strokes = strokes, inverted = maskInverted
+        let grow = Int(grow), feather = Int(feather)
+        let sendsMask = painting && model.supportsMask
+        var transform: AppState.JobTransform?
+        if painting && !model.supportsMask {
+            // Sin máscara (FLUX 3 y Klein): del resultado solo se pega lo pintado sobre la foto original.
+            let format = state.settings.imageOutputFormat
+            let originalURL = version.fileURL
+            transform = { (generated: Data) async throws -> (data: Data, mimeType: String) in
+                try await Task.detached(priority: .userInitiated) { () throws -> (data: Data, mimeType: String) in
+                    let original = try Data(contentsOf: originalURL)
+                    return try MaskFill.compositeFile(
+                        originalData: original, generatedData: generated, strokes: strokes, inverted: inverted,
+                        grow: grow, feather: feather, format: format
+                    )
+                }.value
+            }
+        }
+        let jobTransform = transform
         let n = max(1, min(4, count))
         let parentIndex = currentIndex
         let sourceURL = version.fileURL
@@ -587,8 +799,15 @@ final class PreciseEditModel: ObservableObject {
                 let base = try await Task.detached(priority: .userInitiated) {
                     try ImageEncoder.encode(fileURL: sourceURL)
                 }.value
+                // La máscara, al tamaño exacto de la imagen que se envía (misma proporción que la imagen 1).
+                var mask: String?
+                if sendsMask {
+                    mask = try await Self.maskBase64(strokes: strokes, inverted: inverted,
+                                                     width: base.pixelWidth, height: base.pixelHeight,
+                                                     grow: grow, feather: feather)
+                }
                 let body = model.request(prompt: prompt, images: [base.base64] + regionRefs + extraRefs,
-                                         options: options, boxes: boxes)
+                                         options: options, mask: mask, boxes: boxes)
                 let parameters = (try? JSONValue(encoding: body))?.strippingLargeStrings() ?? .null
                 if session == mySession { statusText = "Enviando" }
 
@@ -602,7 +821,7 @@ final class PreciseEditModel: ObservableObject {
                                     modelName: "Editar", prefix: "precise-edit", index: index,
                                     prompt: summaryText, sentPrompt: prompt, parameters: parameters,
                                     referenceCount: regionRefs.count + extraRefs.count,
-                                    source: sourceURL, group: requestID
+                                    source: sourceURL, group: requestID, transform: jobTransform
                                 ) { [weak self] phase, _, _ in
                                     guard let self, self.session == mySession else { return }
                                     self.statusText = Self.describe(phase)
@@ -636,6 +855,16 @@ final class PreciseEditModel: ObservableObject {
         generationTasks[requestID] = (mySession, task)
     }
 
+    private static func maskBase64(strokes: [MaskStroke], inverted: Bool, width: Int, height: Int,
+                                   grow: Int, feather: Int) async throws -> String {
+        try await Task.detached(priority: .userInitiated) { () throws -> String in
+            guard let png = MaskFill.flux31MaskPNG(strokes: strokes, inverted: inverted, width: width, height: height,
+                                                   grow: grow, feather: feather)
+            else { throw MaskToolModel.MaskError() }
+            return png.base64EncodedString()
+        }.value
+    }
+
     /// Cancela las ediciones de la imagen abierta (las de otras imágenes siguen).
     func cancelGeneration() {
         for (_, entry) in generationTasks where entry.session == session {
@@ -646,13 +875,13 @@ final class PreciseEditModel: ObservableObject {
     private func appendVersion(from output: AppState.JobOutput, parent: Int, select: Bool) {
         // Puede que ya se haya añadido al seleccionarla en el Estudio.
         if let existing = versions.firstIndex(where: { $0.fileURL == output.stored.fileURL }) {
-            if select { currentIndex = existing }
+            if select { setCurrent(existing) }
             return
         }
         guard let image = NSImage(data: output.data) else { return }
         let size = ImageEncoder.pixelSize(fileURL: output.stored.fileURL).map { CGSize(width: $0.width, height: $0.height) } ?? image.size
         versions.append(EditVersion(fileURL: output.stored.fileURL, image: image, pixelSize: size, parentIndex: parent))
-        if select { currentIndex = versions.count - 1 }
+        if select { setCurrent(versions.count - 1) }
     }
 
     static func describe(_ phase: ResultSlot.Phase) -> String {

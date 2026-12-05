@@ -12,6 +12,13 @@ struct EditCanvas: View {
     @State private var panStart: CGSize?
     @State private var monitor: Any?
     @State private var compareFraction: CGFloat = 0.5
+    /// Trazo de pincel que se está pintando.
+    @State private var currentStroke: MaskStroke?
+    /// Posición del puntero (solo se sigue mientras se pinta, para el cursor del pincel y el polígono).
+    @State private var hover: CGPoint?
+
+    /// Distancia (en puntos de pantalla) a la que un clic sobre el primer vértice cierra el polígono.
+    private static let closeRadius: CGFloat = 9
 
     /// Márgenes que dejan sitio a las barras flotantes.
     private let insets = EdgeInsets(top: 56, leading: 40, bottom: 270, trailing: 40)
@@ -24,7 +31,7 @@ struct EditCanvas: View {
                     // Fondo: dibujar regiones (arrastrar), pan (espacio + arrastrar) y deseleccionar (clic).
                     Theme.background
                         .contentShape(Rectangle())
-                        .gesture(backgroundDrag(layout))
+                        .gesture(model.isPainting ? paintDrag(layout) : backgroundDrag(layout))
                         .onTapGesture { model.selectedRegionID = nil }
 
                     if model.compareMode, let before = model.parentOfCurrent {
@@ -43,6 +50,8 @@ struct EditCanvas: View {
                         if viewer.isCropping {
                             CropOverlay(viewer: viewer, frame: layout.imageFrame, space: "canvas",
                                         imageAspect: version.pixelSize.height > 0 ? version.pixelSize.width / version.pixelSize.height : 1)
+                        } else if model.isPainting {
+                            paintLayer(layout)
                         } else if model.showRegions {
                             regionsLayer(layout)
                         }
@@ -54,7 +63,7 @@ struct EditCanvas: View {
                                 .offset(x: rect.minX, y: rect.minY)
                                 .allowsHitTesting(false)
                         }
-                        if model.showRegions, !viewer.isCropping, !model.isDraggingBox, let id = model.selectedRegionID,
+                        if model.showRegions, !model.isPainting, !viewer.isCropping, !model.isDraggingBox, let id = model.selectedRegionID,
                            let region = model.regions.first(where: { $0.id == id }) {
                             RegionInspector(region: region)
                                 .id(region.id) // estado propio por región (p. ej. deshacer «Mejorar»)
@@ -64,14 +73,19 @@ struct EditCanvas: View {
                     }
 
                 }
-                .coordinateSpace(name: "canvas")
-                .clipped()
-                .onContinuousHover { phase in
+                // El puntero se sigue dentro del espacio «canvas» (por eso va antes de definirlo).
+                .onContinuousHover(coordinateSpace: .named("canvas")) { phase in
                     switch phase {
-                    case .active: model.pointerInCanvas = true
-                    case .ended: model.pointerInCanvas = false
+                    case .active(let point):
+                        model.pointerInCanvas = true
+                        if model.isPainting { hover = point }
+                    case .ended:
+                        model.pointerInCanvas = false
+                        hover = nil
                     }
                 }
+                .coordinateSpace(name: "canvas")
+                .clipped()
             }
         }
         .onAppear(perform: installMonitor)
@@ -169,10 +183,98 @@ struct EditCanvas: View {
         return CGSize(width: x, height: y)
     }
 
+    // MARK: Zona pintada
+
+    /// Lo pintado (en violeta, semitransparente), el polígono a medias y el cursor del pincel.
+    @ViewBuilder
+    private func paintLayer(_ layout: CanvasLayout) -> some View {
+        let frame = layout.imageFrame
+        Canvas { ctx, size in
+            MaskPaint.draw(in: &ctx, size: size,
+                           strokes: model.strokes + (currentStroke.map { [$0] } ?? []),
+                           inverted: model.maskInverted)
+        }
+        .frame(width: frame.width, height: frame.height)
+        .opacity(0.55)
+        .offset(x: frame.minX, y: frame.minY)
+        .allowsHitTesting(false)
+
+        if model.markTool == .polygon {
+            PolygonOverlay(points: model.pendingPolygon.map { viewPoint($0, layout) }, hover: hover,
+                           closeRadius: Self.closeRadius)
+                .allowsHitTesting(false)
+        } else if let hover, !model.spaceHeld, frame.contains(hover) {
+            let r = CGFloat(model.brushRadius) * frame.width
+            Circle()
+                .strokeBorder(Color.white, lineWidth: 1.5)
+                .background(Circle().strokeBorder(Color.black.opacity(0.4), lineWidth: 3))
+                .frame(width: r * 2, height: r * 2)
+                .offset(x: hover.x - r, y: hover.y - r)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func viewPoint(_ p: CGPoint, _ layout: CanvasLayout) -> CGPoint {
+        CGPoint(x: layout.imageFrame.minX + p.x * layout.imageFrame.width,
+                y: layout.imageFrame.minY + p.y * layout.imageFrame.height)
+    }
+
+    private func normalizedPoint(_ p: CGPoint, _ layout: CanvasLayout) -> CGPoint {
+        let frame = layout.imageFrame
+        return CGPoint(x: min(max((p.x - frame.minX) / frame.width, 0), 1),
+                       y: min(max((p.y - frame.minY) / frame.height, 0), 1))
+    }
+
+    /// Pintar con el pincel (arrastrar), añadir vértices al polígono (clic) o desplazar (espacio + arrastrar).
+    private func paintDrag(_ layout: CanvasLayout) -> AnyGesture<DragGesture.Value> {
+        // Solo cuenta lo que empieza sobre la imagen (con un poco de margen para llegar al borde).
+        let active = layout.imageFrame.insetBy(dx: -24, dy: -24)
+        let gesture = DragGesture(minimumDistance: 0, coordinateSpace: .named("canvas"))
+            .onChanged { value in
+                if model.spaceHeld || panStart != nil {
+                    if panStart == nil { panStart = model.pan }
+                    model.pan = CGSize(width: panStart!.width + value.translation.width,
+                                       height: panStart!.height + value.translation.height)
+                    return
+                }
+                hover = value.location
+                guard model.markTool == .brush, !model.compareMode, !viewer.isCropping,
+                      active.contains(value.startLocation) else { return }
+                let point = normalizedPoint(value.location, layout)
+                if currentStroke == nil {
+                    // Sin nada marcado no hay nada que desmarcar: se pinta directamente.
+                    if model.isEraser && model.maskIsEmpty { model.isEraser = false }
+                    currentStroke = MaskStroke(points: [point], radius: model.brushRadius, erases: model.isEraser)
+                } else {
+                    currentStroke?.points.append(point)
+                }
+            }
+            .onEnded { value in
+                defer { panStart = nil; currentStroke = nil }
+                guard panStart == nil, !model.compareMode, !viewer.isCropping else { return }
+                if model.markTool == .polygon {
+                    guard active.contains(value.startLocation) else { return }
+                    if model.canClosePolygon, let first = model.pendingPolygon.first {
+                        let p = viewPoint(first, layout)
+                        let dx: CGFloat = p.x - value.location.x
+                        let dy: CGFloat = p.y - value.location.y
+                        if (dx * dx + dy * dy).squareRoot() <= Self.closeRadius {
+                            model.closePolygon()
+                            return
+                        }
+                    }
+                    model.addPolygonPoint(normalizedPoint(value.location, layout))
+                } else if let stroke = currentStroke {
+                    model.addStroke(stroke)
+                }
+            }
+        return AnyGesture(gesture)
+    }
+
     // MARK: Dibujar / pan
 
-    private func backgroundDrag(_ layout: CanvasLayout) -> some Gesture {
-        DragGesture(minimumDistance: 3, coordinateSpace: .named("canvas"))
+    private func backgroundDrag(_ layout: CanvasLayout) -> AnyGesture<DragGesture.Value> {
+        let gesture = DragGesture(minimumDistance: 3, coordinateSpace: .named("canvas"))
             .onChanged { value in
                 if model.spaceHeld || panStart != nil {
                     if panStart == nil { panStart = model.pan }
@@ -192,6 +294,7 @@ struct EditCanvas: View {
                     model.addRegion(normalized)
                 }
             }
+        return AnyGesture(gesture)
     }
 
     private func drawingRect(_ layout: CanvasLayout) -> CGRect? {
@@ -224,6 +327,15 @@ struct EditCanvas: View {
             model.spaceHeld = false
             NSCursor.arrow.set()
             return true
+        case .keyDown where event.keyCode == 53 && !model.pendingPolygon.isEmpty:
+            // Esc: descartar el polígono a medias.
+            model.cancelPolygon()
+            return true
+        case .keyDown where event.keyCode == 36 && !editingText && model.canClosePolygon
+            && event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty:
+            // ↩: cerrar el polígono.
+            model.closePolygon()
+            return true
         case .keyDown where event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command
             && event.charactersIgnoringModifiers?.lowercased() == "d":
             // ⌘D: duplicar la caja de la región seleccionada (misma instrucción y referencia).
@@ -235,13 +347,13 @@ struct EditCanvas: View {
             return false
         case .keyDown where !editingText && event.charactersIgnoringModifiers?.lowercased() == "z"
             && event.modifierFlags.contains(.command):
-            // ⌘Z / ⇧⌘Z: deshacer y rehacer cambios en las regiones (escribiendo, deshace el texto).
+            // ⌘Z / ⇧⌘Z: deshacer y rehacer cambios en las regiones y en lo pintado (escribiendo, deshace el texto).
             if event.modifierFlags.contains(.shift) { model.redo() } else { model.undo() }
             return true
         case .keyDown where (event.keyCode == 51 || event.keyCode == 117) && !editingText
             && !event.modifierFlags.contains(.command):
             // Borrar la región seleccionada con ⌫ / Supr.
-            if let id = model.selectedRegionID { model.removeRegion(id); return true }
+            if !model.isPainting, let id = model.selectedRegionID { model.removeRegion(id); return true }
             return false
         case .scrollWheel where model.pointerInCanvas:
             if event.modifierFlags.contains(.command) {

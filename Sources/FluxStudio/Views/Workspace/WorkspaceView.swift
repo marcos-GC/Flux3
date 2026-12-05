@@ -188,7 +188,6 @@ struct WorkspaceView: View {
         if compare || state.compareURL != nil { return focusedSize }
         switch state.tool {
         case .erase: return state.erase.input?.size ?? focusedSize
-        case .fill: return state.fill.input?.size ?? focusedSize
         case .outpaint:
             guard state.outpaint.input != nil else { return focusedSize }
             // Deja sitio al texto con el tamaño del lienzo.
@@ -209,7 +208,7 @@ struct WorkspaceView: View {
     }
 
     /// Zoom y recorte a la derecha de la imagen (en todas las herramientas, también en los
-    /// lienzos de Borrar, Rellenar y Ampliar).
+    /// lienzos de Borrar y Ampliar).
     private var showsViewerControls: Bool {
         guard let url = state.focusedURL else { return false }
         return !VideoModel.isVideo(url)
@@ -241,8 +240,6 @@ struct WorkspaceView: View {
         switch state.compareURL != nil || compare ? WorkspaceTool.generate : state.tool {
         case .erase where state.focusedURL != nil:
             MaskStage(model: state.erase, viewer: viewer)
-        case .fill where state.focusedURL != nil:
-            MaskStage(model: state.fill, viewer: viewer)
         case .outpaint where state.focusedURL != nil:
             OutpaintStage(model: state.outpaint, viewer: viewer)
         default:
@@ -257,8 +254,6 @@ struct WorkspaceView: View {
             PromptBarView()
         case .erase:
             if state.focusedURL != nil { EraseBar(model: state.erase) } else { NeedsImageBar() }
-        case .fill:
-            if state.focusedURL != nil { FillBar(model: state.fill) } else { NeedsImageBar() }
         case .outpaint:
             if state.focusedURL != nil { OutpaintBar(model: state.outpaint) } else { NeedsImageBar() }
         case .deblur:
@@ -295,7 +290,6 @@ struct WorkspaceView: View {
         switch state.tool {
         case .edit: preciseEdit.sync(with: url, parent: state.parent(of: url))
         case .erase: state.erase.sync(with: url)
-        case .fill: state.fill.sync(with: url)
         case .outpaint: state.outpaint.sync(with: url)
         case .deblur: state.deblur.sync(with: url)
         case .tryOn: state.tryOn.sync(with: url)
