@@ -3,9 +3,17 @@ import Foundation
 /// Opciones de FLUX 3 Video según la documentación.
 public enum Flux3Video {
     public static let aspectRatios = ["auto", "21:9", "2:1", "16:9", "4:3", "1:1", "3:4", "9:16", "9:21"]
-    /// La documentación solo admite hd y fhd (para más, usar el escalado de vídeo).
-    public static let resolutions = ["hd", "fhd"]
+    /// hd (720p), fhd (1080p), qhd (1440p) y uhd (4K). qhd/uhd existen desde el 10-9-2026.
+    public static let resolutions = ["hd", "fhd", "qhd", "uhd"]
     public static let durations = 5...20
+    /// Continuar vídeo (v2v) admite de 5 a 15 s.
+    public static let continueDurations = 5...15
+    /// Resolución por defecto del render final de un borrador (`draft_enhance`).
+    public static let defaultEnhanceResolution = "fhd"
+
+    public static func durations(for mode: Flux3VideoRequest.Mode) -> ClosedRange<Int> {
+        mode == .v2v ? continueDurations : durations
+    }
     public static let maxKeyframes = 10
     public static let minKeyframeSide = 256
     /// Límites de los vídeos de entrada.
@@ -16,7 +24,24 @@ public enum Flux3Video {
     public static let maxVideoBytes = 50 * 1024 * 1024
 
     public static func resolutionLabel(_ value: String) -> String {
-        value == "fhd" ? "Full HD" : "HD"
+        switch value {
+        case "fhd": return "Full HD"
+        case "qhd": return "2K"
+        case "uhd": return "4K"
+        default: return "HD"
+        }
+    }
+
+    /// Precio orientativo en dólares por segundo (bfl.ai, diciembre de 2026).
+    public static func pricePerSecond(resolution: String, draft: Bool, mode: Flux3VideoRequest.Mode) -> Double {
+        let continuing = mode == .v2v
+        if draft { return continuing ? 0.12 : 0.06 }
+        switch resolution {
+        case "fhd": return continuing ? 0.27 : 0.24
+        case "qhd": return continuing ? 0.31 : 0.28
+        case "uhd": return continuing ? 0.45 : 0.41
+        default: return continuing ? 0.21 : 0.15
+        }
     }
 }
 
@@ -40,6 +65,7 @@ public struct Flux3VideoRequest: Encodable, Sendable, Equatable {
     }
 
     public var mode: Mode
+    /// Obligatorio en t2v, i2v y v2v según el esquema (se envía "" si está vacío).
     public var prompt: String?
     public var keyframes: [Keyframe]?
     public var startVideo: String?
@@ -58,11 +84,12 @@ public struct Flux3VideoRequest: Encodable, Sendable, Equatable {
                 safetyTolerance: Int = SafetyTolerance.defaultValue) {
         self.mode = mode
         let p = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.prompt = p.isEmpty ? nil : p
+        self.prompt = p
         self.keyframes = keyframes
         self.startVideo = startVideo
         self.aspectRatio = aspectRatio == "auto" ? nil : aspectRatio
-        self.duration = duration.map { min(max($0, Flux3Video.durations.lowerBound), Flux3Video.durations.upperBound) }
+        let range = Flux3Video.durations(for: mode)
+        self.duration = duration.map { min(max($0, range.lowerBound), range.upperBound) }
         // Los borradores se generan siempre en HD.
         self.resolution = draft ? "hd" : resolution
         self.generateAudio = generateAudio
@@ -71,11 +98,17 @@ public struct Flux3VideoRequest: Encodable, Sendable, Equatable {
     }
 
     /// Render a calidad final de un borrador: solo `mode` y `draft_cache`
-    /// (y la resolución únicamente si se pide HD en lugar de Full HD).
+    /// (y la resolución únicamente si no es la de por defecto, Full HD).
     public static func draftEnhance(cache: String, resolution: String? = nil) -> Flux3VideoRequest {
         var r = Flux3VideoRequest(mode: .draftEnhance, prompt: "")
         r.draftCache = cache
-        r.resolution = resolution == "hd" ? "hd" : nil
+        r.prompt = nil
+        if let resolution, resolution != Flux3Video.defaultEnhanceResolution,
+           Flux3Video.resolutions.contains(resolution) {
+            r.resolution = resolution
+        } else {
+            r.resolution = nil
+        }
         r.aspectRatio = nil
         r.safetyTolerance = nil
         return r
@@ -125,7 +158,7 @@ public struct Flux3VideoRequest: Encodable, Sendable, Equatable {
     public func validationError() -> String? {
         switch mode {
         case .t2v:
-            if prompt == nil { return "Escribe qué debe pasar en el vídeo." }
+            if (prompt ?? "").isEmpty { return "Escribe qué debe pasar en el vídeo." }
         case .i2v:
             let frames = keyframes ?? []
             if frames.isEmpty { return "Añade al menos un fotograma clave." }
@@ -145,6 +178,9 @@ public struct Flux3VideoRequest: Encodable, Sendable, Equatable {
             }
         case .v2v:
             if startVideo == nil { return "Selecciona el vídeo que quieres continuar." }
+            if let d = duration, !Flux3Video.continueDurations.contains(d) {
+                return "Al continuar un vídeo, la duración va de \(Flux3Video.continueDurations.lowerBound) a \(Flux3Video.continueDurations.upperBound) s."
+            }
         case .draftEnhance:
             if draftCache == nil { return "Este vídeo no tiene borrador para renderizar." }
         }
@@ -190,7 +226,7 @@ public struct VideoUpscaleRequest: Encodable, Sendable, Equatable {
                 safetyTolerance: Int = SafetyTolerance.defaultValue) {
         self.inputVideo = inputVideo
         let p = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.prompt = p.isEmpty ? nil : p
+        self.prompt = p
         self.creativity = creativity >= 1 ? 1 : 0
         self.upscaleFactor = min(3, max(1.5, upscaleFactor))
         self.safetyTolerance = SafetyTolerance.clamp(safetyTolerance, for: .videoUpscale)

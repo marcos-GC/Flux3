@@ -420,9 +420,14 @@ final class AppState: ObservableObject {
                 await progress(.running(poll.status), nil, nil)
             }
         )
+        // Coste definitivo (si BFL lo devuelve al terminar): corrige el estimado del envío.
+        let cost = final.cost ?? submitted.cost
+        if let settled = final.cost, settled != (submitted.cost ?? 0) {
+            addCredits(settled - (submitted.cost ?? 0))
+        }
         guard let result = final.result, let url = result.sampleURLs.first else { throw BFLError.noResult }
         setJobStatus(jobID, .downloading)
-        progress(.downloading, nil, nil)
+        progress(.downloading, nil, final.cost)
         var download = try await client.download(url)
         if let transform {
             // P. ej. «Pintar y rellenar»: se pega el resultado sobre la foto original antes de guardarlo.
@@ -438,7 +443,7 @@ final class AppState: ObservableObject {
             sentPrompt: sentPrompt,
             expandedPrompt: result.prompt,
             parameters: parameters,
-            cost: submitted.cost,
+            cost: cost,
             inputMP: submitted.inputMP,
             outputMP: submitted.outputMP,
             region: settings.region.rawValue,

@@ -67,7 +67,14 @@ final class VideoModel: ObservableObject {
         var needsVideo: Bool { self == .v2v || self == .edit || self == .upscale }
     }
 
-    @Published var mode: Mode = .t2v
+    @Published var mode: Mode = .t2v {
+        didSet {
+            // Continuar vídeo admite como máximo 15 s: no dejar una duración que no se puede pedir.
+            if mode == .v2v, let d = duration, d > Flux3Video.continueDurations.upperBound {
+                duration = Flux3Video.continueDurations.upperBound
+            }
+        }
+    }
     @Published var prompt = ""
     @Published var keyframes: [VideoKeyframe] = []
     @Published var useTimestamps = false
