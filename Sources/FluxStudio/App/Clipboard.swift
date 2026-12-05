@@ -107,7 +107,7 @@ enum Clipboard {
                state.preciseEdit.showRegions,
                let id = state.preciseEdit.selectedRegionID,
                let region = state.preciseEdit.regions.first(where: { $0.id == id }),
-               region.kind != .anchor {
+               region.kind != .anchor, region.kind != .remove {
                 state.preciseEdit.setRegionReference(urls[0], for: id)
                 return true
             }

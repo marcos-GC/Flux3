@@ -1,6 +1,6 @@
 # FLUX Studio
 
-App para Mac (macOS 14 o superior) que usa la API de Black Forest Labs (**FLUX 3**) para generar y editar imágenes y vídeos. Pensada para el estudio: se trabaja en una sola pantalla, con la imagen en grande, las herramientas a la izquierda y los resultados en una tira a la derecha.
+App para Mac (macOS 14 o superior) que usa la API de Black Forest Labs (**FLUX 3.1** y **FLUX 3**) para generar y editar imágenes y vídeos. Pensada para el estudio: se trabaja en una sola pantalla, con la imagen en grande, las herramientas a la izquierda y los resultados en una tira a la derecha.
 
 ## Instalar y actualizar
 
@@ -67,24 +67,42 @@ Al arrastrar una imagen sobre la pantalla aparecen dos zonas:
 - **Editar esta imagen** (izquierda): se abre en grande y directamente en **Editar**.
 - **Usar como referencia** (derecha): se añade a la caja de **Generar** como «image 1», «image 2»… (hasta 10).
 
+### Modelo de imagen: FLUX 3.1 o FLUX 3
+
+El chip del modelo (en la barra de **Generar**, **Editar** y **Collage**, en los ajustes de **Rellenar** o en **Ajustes → Modelo de imagen**) elige entre **FLUX 3.1 Image** (por defecto) y **FLUX 3 Image**. Es una sola elección para toda la app y, al cambiarla, se reajusta todo solo:
+
+| | FLUX 3.1 Image | FLUX 3 Image |
+|---|---|---|
+| Proporción | Auto, **Como la imagen 1** y 15 fijas | Auto y 15 fijas |
+| Resolución | Auto, 1–16 MP, 1K/2K/4K, HD/Full HD/QHD/4K UHD y, al editar, **Como la original** | 768, 1K, 1,5K, 2K, 4K y, al editar, Como la original (≤4 MP) |
+| Modo | **Calidad** o **Rápido** («Ajustes» de la barra) | — |
+| Consulta en internet | Desactivada, **Automática** (por defecto en la app) o Siempre | Activada o no |
+| Editar con regiones | Cajas en el campo `bounding_boxes` (coordenadas 0–1, hasta 32) | Cajas como filas JSON dentro del prompt (0–1000) |
+| Rellenar | La zona pintada va como **máscara**: lo de fuera queda idéntico píxel a píxel | Edita y pega solo lo pintado sobre la foto |
+| Formato | JPEG o PNG (según el formato por defecto de Ajustes) | Lo elige el modelo |
+
+Las opciones que no existen en el modelo nuevo pasan a su equivalente más cercano (p. ej. 1,5K → 2 MP; «Como la original» se mantiene). El botón **Mejorar** y el **Asistente** usan la guía de prompting del modelo elegido. **Reutilizar** recupera también el modelo con el que se hizo la imagen.
+
 ### Herramientas
 
 | Herramienta | Para qué | Qué haces |
 |---|---|---|
-| **Generar** | Imágenes nuevas con FLUX 3 Image | Prompt, referencias (hasta 10), proporción, resolución, 1–4 imágenes, tolerancia y «Consultar referencias en internet» en «Ajustes». ⌘↩ genera. |
-| **Editar** | Cambios precisos (réplica de *Precise Editing* de BFL) | Escribe un cambio para toda la imagen o arrastra sobre ella para dibujar **regiones**, cada una con su instrucción, su imagen de referencia y su tipo (Editar, Nuevo, Mover, Proteger). **Duplicar caja** (⌘D) en la tarjeta de la región añade otra caja con la misma instrucción y la misma referencia, para poner lo mismo en varios sitios (p. ej. el mismo aplique en varias paredes) sin repetir la región; cada copia se mueve y se redimensiona por separado y se quita con su ✕. La imagen de referencia de una región también se puede **arrastrar** a su tarjeta (desde la tira, el Historial o el Finder) o **pegar con ⌘V** con la tarjeta abierta; las referencias extra se pueden arrastrar a «Añadir referencia». En **Resolución** está también **Como la original** (`match_input`): la edición sale del mismo tamaño que la foto, hasta 4 MP. «Ver prompt» enseña el texto exacto que se envía y deja editarlo. La barra de encima solo lleva iconos (al pasar el ratón se ve qué hace cada uno). Zoom con ⌘ + rueda o pellizco; desplazamiento con espacio + arrastrar. |
-| **Rellenar** | *Pintar y rellenar*: inpainting con máscara | Pinta con el **pincel** la zona que quieres cambiar, o márcala con el **polígono** (clic en cada esquina, clic en el primer punto para cerrar) para formas exactas como el tablero de una mesa. Describe qué poner (mejor en inglés) y, si quieres, añade una imagen de **referencia**. Solo cambia lo marcado. |
+| **Generar** | Imágenes nuevas con FLUX 3.1 o FLUX 3 Image | Modelo, prompt, referencias (hasta 10), proporción, resolución, 1–4 imágenes; en «Ajustes», modo (calidad/rápido, FLUX 3.1), tolerancia y «Consultar referencias en internet». ⌘↩ genera. |
+| **Editar** | Cambios precisos (réplica de *Precise Editing* de BFL) | Escribe un cambio para toda la imagen o arrastra sobre ella para dibujar **regiones**, cada una con su instrucción, su imagen de referencia y su tipo (Editar, Nuevo, Mover, **Quitar**, Proteger). **Quitar** elimina lo que hay en la caja (y su sombra) y rellena con lo que había detrás. **Duplicar caja** (⌘D) en la tarjeta de la región añade otra caja con la misma instrucción y la misma referencia, para poner lo mismo en varios sitios (p. ej. el mismo aplique en varias paredes) sin repetir la región; cada copia se mueve y se redimensiona por separado y se quita con su ✕. La imagen de referencia de una región también se puede **arrastrar** a su tarjeta (desde la tira, el Historial o el Finder) o **pegar con ⌘V** con la tarjeta abierta; las referencias extra se pueden arrastrar a «Añadir referencia». En **Resolución** está también **Como la original** (`match_first_image` en FLUX 3.1, que es lo que propone por defecto; `match_input` en FLUX 3, hasta 4 MP): la edición sale del mismo tamaño que la foto. «Ver prompt» enseña el texto exacto que se envía y deja editarlo; en FLUX 3.1 enseña también las cajas (`bounding_boxes`), que van aparte. La barra de encima solo lleva iconos (al pasar el ratón se ve qué hace cada uno). Zoom con ⌘ + rueda o pellizco; desplazamiento con espacio + arrastrar. |
+| **Rellenar** | *Pintar y rellenar*: inpainting con máscara | Pinta con el **pincel** la zona que quieres cambiar, o márcala con el **polígono** (clic en cada esquina, clic en el primer punto para cerrar) para formas exactas como el tablero de una mesa. Describe qué poner (mejor en inglés, o con **Mejorar**) y, si quieres, añade una imagen de **referencia**. Solo cambia lo marcado. |
 | **Borrar** | Quitar objetos | Con **Marcar**, pinta en violeta lo que sobra y pulsa ↑. **Desmarcar** solo quita pintura violeta si te has pasado (no borra nada de la imagen). También: deshacer ⌘Z, invertir y limpiar. «Ampliar máscara» suaviza el borde. |
 | **Ampliar** | Outpainting: extender la imagen | Elige la proporción del lienzo o los píxeles, arrastra la imagen dentro del lienzo y, si quieres, describe la zona nueva. |
 | **Deblur** | Quitar desenfoque | Pulsa generar. |
 | **Probador** | Vestir a una persona con una prenda | La persona es la imagen seleccionada; añade la prenda y descríbela en inglés. |
 | **Vídeo** | FLUX 3 Video | Texto a vídeo, Imagen a vídeo (1–10 fotogramas clave, con segundos opcionales), Continuar, Editar y Escalar vídeo. **Borrador rápido** para probar barato y luego «Renderizar a calidad final» (antes de una hora). |
 
-**Tolerancia de seguridad:** controla lo estricta que es la moderación de BFL (0 = muy estricto). No cambia el estilo. Va de 0 a 4 en FLUX 3 Image y Vídeo, y de 0 a 5 en Borrar, Ampliar, Deblur y Probador.
+**Tolerancia de seguridad:** controla lo estricta que es la moderación de BFL (0 = muy estricto). No cambia el estilo. Va de 0 a 4 en FLUX 3 y 3.1 Image y en Vídeo, y de 0 a 5 en Borrar, Ampliar, Deblur y Probador.
 
 ### Pintar y rellenar (inpainting con máscara)
 
-FLUX 3 Image no acepta máscara, así que la app hace lo mismo que un flujo de inpainting de ComfyUI en dos pasos:
+**Con FLUX 3.1** la zona pintada se envía como **máscara** (blanco = puede cambiar, negro = se conserva idéntico, con un borde gris estrecho para fundir). El prompt sigue el patrón de la documentación: «Inside the painted mask in image 1: …» y «Keep everything outside the mask completely unchanged». En los ajustes, **Ampliar zona** deja margen para sombras y reflejos y **Suavizar borde** es la franja gris (mejor estrecha: una ancha deja «fantasmas»). Si lo nuevo o su sombra tiene que salirse mucho de lo pintado, usa **Editar** con regiones.
+
+**Con FLUX 3**, que no acepta máscara, la app hace lo mismo que un flujo de inpainting de ComfyUI en dos pasos:
 
 1. Envía la foto entera a FLUX 3 Image con un prompt de edición que señala la caja de la zona marcada (el mismo formato que **Editar**; «Ver prompt» lo enseña).
 2. Del resultado **solo pega lo que hay dentro de la zona marcada** sobre tu foto original, con el borde suavizado. Lo de fuera queda idéntico, píxel a píxel, y a la resolución original.
@@ -109,13 +127,13 @@ Una capa propia de la app, por encima de FLUX: un pequeño Photoshop para montar
 4. **Capas:** panel a la derecha (arriba = delante): ocultar, opacidad, voltear, delante/detrás, duplicar (⌘D), quitar transformaciones y borrar (⌫). **⌘Z / ⇧⌘Z** deshacen y rehacen.
 5. **Goma:** con una capa seleccionada, **Goma** (E) borra partes pintando encima y **Recuperar** (R) las vuelve a pintar; **[** y **]** cambian el tamaño del pincel y **V** o **Esc** vuelven a mover. Funciona aunque la capa esté girada o en perspectiva, y ⌘Z lo deshace.
 6. **Se guarda solo:** cada collage se guarda automáticamente en «Collages/Proyectos» (dentro de la carpeta de salida). El menú del proyecto (icono de capas, a la izquierda de la barra; su nombre sale al pasar el ratón) permite renombrarlo, abrir otro o empezar uno nuevo; al entrar en Collage sin nada abierto aparecen los últimos para seguir con ellos.
-7. **Hacer realista** (⌘↩): junta el collage (se guarda en «Collages», dentro de la carpeta de salida) y lo envía a FLUX 3 Image con instrucciones para mantener la composición e integrar luz, sombras y bordes. Con **Enviar fotos originales**, también van las fotos de cada objeto (hasta 9) para que respete mejor cómo son. Puedes añadir indicaciones propias y usar **Mejorar**. El resultado aparece en la tira con **Antes / Después** frente al collage.
+7. **Hacer realista** (⌘↩): junta el collage (se guarda en «Collages», dentro de la carpeta de salida) y lo envía al modelo elegido (FLUX 3.1 o FLUX 3) con instrucciones para mantener la composición e integrar luz, sombras y bordes. Con **Enviar fotos originales**, también van las fotos de cada objeto (hasta 9) para que respete mejor cómo son. Puedes añadir indicaciones propias y usar **Mejorar**. El resultado aparece en la tira con **Antes / Después** frente al collage.
 
 ### Mejorar prompts con Claude (opcional)
 
-En la caja de **Generar** y de **Vídeo** hay un botón **Mejorar** (⌘E). Envía tu idea a **Claude Haiku 5.5**, que la reescribe en inglés siguiendo las guías oficiales de prompting de FLUX 3 sin cambiar lo que pediste. Con imágenes de referencia escribe la edición como pide BFL: qué objetivo, qué cambia y en qué, y qué se conserva, con la imagen base como image 1. Debajo explica en español qué ha cambiado, y con **↶** vuelves a tu texto.
+En la caja de **Generar** y de **Vídeo** hay un botón **Mejorar** (⌘E). Envía tu idea a **Claude Haiku 5.5**, que la reescribe en inglés siguiendo las guías oficiales de prompting del modelo elegido (FLUX 3.1 o FLUX 3) sin cambiar lo que pediste. Con FLUX 3.1 tiene en cuenta además la consulta en internet (si nombras un lugar u objeto real y está desactivada, te lo avisa) y recomienda el modo Calidad cuando hay texto o detalle fino. Con imágenes de referencia escribe la edición como pide BFL: qué objetivo, qué cambia y en qué, y qué se conserva, con la imagen base como image 1. Debajo explica en español qué ha cambiado, y con **↶** vuelves a tu texto.
 
-En **Editar** también está: junto a «Cambio en toda la imagen» y, con la varita pequeña, dentro de la tarjeta de cada región (Editar, Nuevo y Mover). Ahí Claude escribe una instrucción corta y concreta, pensada para encajar en el prompt de edición que monta la app (sin repetir posiciones ni cajas). ⌘E mejora la región abierta o, si no hay ninguna, el cambio global.
+En **Editar** también está: junto a «Cambio en toda la imagen» y, con la varita pequeña, dentro de la tarjeta de cada región (Editar, Nuevo, Mover y Quitar), y en **Rellenar** junto a la descripción de la zona pintada. Ahí Claude escribe una instrucción corta y concreta, pensada para encajar en el prompt de edición que monta la app (sin repetir posiciones ni cajas). ⌘E mejora la región abierta o, si no hay ninguna, el cambio global.
 
 Para usarlo, crea una API key en https://console.anthropic.com → API Keys y pégala en **Ajustes → Mejorar prompts con Claude → Guardar en el Llavero**. Pulsa **Probar** para comprobarla. Cada mejora cuesta décimas de céntimo.
 
@@ -129,7 +147,7 @@ Un chat en un panel lateral para los prompts difíciles: quitarle a una imagen e
 4. **Itera:** genera, pulsa **Imagen en grande** para enseñarle el resultado y dile qué falla. Compara y corrige cambiando una cosa cada vez.
 
 - **Modelo:** **Sonnet** por defecto (rápido y suficiente para casi todo) y **Opus** para casos difíciles, en el selector de arriba del panel.
-- **Lo que sabe de FLUX:** lleva una guía de FLUX 3 Image (la del skill del estudio revisada con la documentación oficial de Black Forest Labs en docs.bfl.ml, leída el 1-11-2026, y sus skills oficiales): cómo escribir ediciones, quitar el aspecto de IA, transferir un estilo, citar referencias, texto, colores hex, layouts y parámetros. Puedes añadir notas propias (estilo de la casa, ópticas, trucos) en el menú del reloj → **Notas propias para la guía de FLUX…**, que crea `Asistente/guia-flux-extra.md` en la carpeta de salida; lo que escribas ahí se añade en cada conversación y tiene prioridad.
+- **Lo que sabe de FLUX:** lleva la guía del modelo elegido. La de **FLUX 3.1 Image** sale de su documentación (leída el 5-12-2026: overview, *Edit and control*, *Bounding boxes* y la API `flux-3.1-image`): máscara, cajas, modo, consulta en internet y tamaños. La de FLUX 3 Image es (la del skill del estudio revisada con la documentación oficial de Black Forest Labs en docs.bfl.ml, leída el 1-11-2026, y sus skills oficiales): cómo escribir ediciones, quitar el aspecto de IA, transferir un estilo, citar referencias, texto, colores hex, layouts y parámetros. Puedes añadir notas propias (estilo de la casa, ópticas, trucos) en el menú del reloj → **Notas propias para la guía de FLUX…**, que crea `Asistente/guia-flux-extra.md` en la carpeta de salida; lo que escribas ahí se añade en cada conversación y tiene prioridad.
 - **Conversaciones:** se guardan solas en `Asistente/` dentro de la carpeta de salida; el menú del reloj abre las recientes y el lápiz empieza una nueva.
 - **Coste:** las imágenes se envían reducidas (1568 px) y la guía va en caché, así que una conversación normal con Sonnet cuesta céntimos; Opus cuesta el doble por token. Si un filtro de seguridad de Claude rechaza una petición, se reintenta sola con otro modelo.
 
@@ -171,9 +189,10 @@ Si una clave queda expuesta (por ejemplo, en una captura), bórrala en dashboard
 El 1-11-2026 se contrastaron con la referencia oficial de la API (docs.bfl.ml) todos los campos que envía la app:
 
 - **FLUX 3 Image** (`flux-3-image`): `prompt`, `images`, `aspect_ratio`, `resolution` (también `match_input`), `safety_tolerance`, `grounding`. Correcto.
+- **FLUX 3.1 Image** (`flux-3.1-image`, documentación del 5-12-2026): `prompt`, `images` (hasta 10; 9 con `mask`), `mask` (blanco cambia, negro se conserva, a la proporción de la imagen 1), `aspect_ratio` (también `auto` y `match_first_image`), `resolution` (`auto`, `1MP`–`16MP`, `1k`/`2k`/`4k`, `hd`/`fhd`/`qhd`/`uhd`, `match_first_image`), `width`/`height` (0,25–16,82 MP, lado ≥177 px, hasta 8:1), `safety_tolerance` (0–4 en la app), `grounding` (`off`/`auto`/`force`), `bounding_boxes` (1–32; `bbox`, o `from`/`src_bbox`/`tgt_bbox` en ediciones, sin `src_bbox` con `from: "target"` y con `tgt_bbox: null` para quitar), `mode` (`quality`/`fast`) y `output_format` (`jpeg`/`png`). Solo se envía lo que no es el valor por defecto. Estados nuevos: `Reasoning`, ya contemplado.
 - **Ampliar** (`flux-tools/outpainting-v1`): `input_image`, `width`, `height` (mínimo 64), `prompt`, `reference_offset_x/y`, `auto_crop`, `mode` (`high`/`fast`), `disable_pup`, `safety_tolerance`, `output_format`. Correcto.
 - **Borrar** (`flux-tools/erase-v1`): `image`, `mask` (blanco = borrar, mismo tamaño que la imagen), `dilate_pixels` (0–25), `seed`, `safety_tolerance`, `output_format`. Correcto.
 - **Deblur** (`flux-tools/deblur-v1`): `image`, `seed`, `safety_tolerance`, `output_format`. Correcto.
 - **Probador** (`flux-tools/vto-v2`): `prompt`, `person`, `garment`, `seed`, `safety_tolerance`, `output_format`, y la fórmula de prompt recomendada. Correcto.
 - **Editar vídeo** (`flux-tools/video-edit-v1`): el campo es `video` (URL o mp4 en base64), con `prompt` de hasta 4096 caracteres. Correcto.
-- **Regiones de Editar:** las filas de cajas siguen la tabla de la documentación de FLUX 3 («Edit an image box by box»): las regiones Editar y Nuevo son filas *New* (`from: null`, o la imagen de referencia de la región, con `tgt_bbox` y `desc`), Mover es una fila *Move* (caja de origen y de destino) y Proteger una fila *Keep* (misma caja de origen y destino). Una región con cajas duplicadas manda una sola frase («…each of the marked areas <region_1>, <region_1_2>…») y una fila por caja, todas con el mismo `from` (la referencia va una sola vez en `images`). Las frases del prompt siguen siendo las de la herramienta oficial de Precise Editing.
+- **Regiones de Editar:** las filas de cajas siguen la tabla de la documentación de FLUX 3 («Edit an image box by box»): las regiones Editar y Nuevo son filas *New* (`from: null`, o la imagen de referencia de la región, con `tgt_bbox` y `desc`), Mover es una fila *Move* (caja de origen y de destino), Quitar una fila *Remove* (caja de origen y `tgt_bbox: null`) y Proteger una fila *Keep* (misma caja de origen y destino). Con FLUX 3.1 las mismas filas van en `bounding_boxes` con coordenadas 0–1 (las filas *New* llevan `from: "target"` y sin `src_bbox`), el prompt cita la foto como `<ref_image_0>` y la proporción y la resolución van a `match_first_image`, como recomienda la documentación para ediciones locales. Una región con cajas duplicadas manda una sola frase («…each of the marked areas <region_1>, <region_1_2>…») y una fila por caja, todas con el mismo `from` (la referencia va una sola vez en `images`). Las frases del prompt siguen siendo las de la herramienta oficial de Precise Editing.

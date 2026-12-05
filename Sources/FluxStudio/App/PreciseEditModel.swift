@@ -43,6 +43,7 @@ struct RegionDraft: Identifiable, Equatable {
         switch kind {
         case .anchor: return text.isEmpty ? "No cambiar" : text
         case .move: return text.isEmpty ? "Mover" : text
+        case .remove: return text.isEmpty ? "Quitar" : text
         default: return text.isEmpty ? "Sin instrucción" : text
         }
     }
@@ -63,7 +64,11 @@ final class PreciseEditModel: ObservableObject {
     @Published var resolution = "1k"
     @Published var count = 1
     @Published var safety = SafetyTolerance.defaultValue
-    @Published var grounding = true
+    @Published var grounding: GroundingMode = ImageModel.default.defaultGrounding
+    /// Calidad o rápido (solo FLUX 3.1).
+    @Published var quality: QualityMode = .quality
+    /// Modelo de imagen elegido (lo fija AppState y cambia cómo se envían las cajas).
+    @Published private(set) var model: ImageModel = .default
     @Published var zoom: CGFloat = 1
     @Published var pan: CGSize = .zero
     /// Ediciones en marcha de la imagen abierta ahora (las de otras imágenes siguen por detrás).
@@ -111,7 +116,7 @@ final class PreciseEditModel: ObservableObject {
             versions = [version]
             currentIndex = 0
         }
-        resolution = Self.suggestedResolution(for: version.pixelSize)
+        resolution = model.suggestedEditResolution(width: version.pixelSize.width, height: version.pixelSize.height)
         loadError = nil
     }
 
@@ -139,14 +144,22 @@ final class PreciseEditModel: ObservableObject {
     }
 
     /// Resolución de salida más parecida a la de la imagen original.
-    static func suggestedResolution(for size: CGSize) -> String {
-        let mp = size.width * size.height / 1_000_000
-        switch mp {
-        case ..<1.3: return "1k"
-        case ..<3: return "1.5k"
-        case ..<7: return "2k"
-        default: return "4k"
+    static func suggestedResolution(for size: CGSize, model: ImageModel = .flux3) -> String {
+        model.suggestedEditResolution(width: size.width, height: size.height)
+    }
+
+    /// Reajusta las opciones al cambiar de modelo.
+    func adapt(to newModel: ImageModel) {
+        guard newModel != model else { return }
+        model = newModel
+        if newModel == .flux31 {
+            // En FLUX 3.1 la documentación recomienda editar «como la original».
+            resolution = newModel.matchFirstImage
+        } else {
+            resolution = newModel.convertResolution(resolution, forEdit: true)
         }
+        if !newModel.supportsGroundingModes, grounding == .force { grounding = .auto }
+        safety = SafetyTolerance.clamp(safety, for: newModel.endpoint)
     }
 
     /// Muestra la imagen seleccionada en el Estudio: si es una versión ya conocida
@@ -238,6 +251,8 @@ final class PreciseEditModel: ObservableObject {
                 region.target = t.clampedToUnit
             }
             if kind != .move { region.target = nil } else { region.copies = [] }
+            // «Quitar» no usa imagen de referencia: no se envía para nada.
+            if kind == .remove { region.reference = nil }
         }
     }
 
@@ -323,7 +338,7 @@ final class PreciseEditModel: ObservableObject {
                 return EditRegionSpec(number: index + 1, kind: .move, source: primary,
                                       target: region.target.map(pixelRect), instruction: region.instruction,
                                       referenceImageIndex: layout.regionIndex[region.id])
-            case .edit, .anchor:
+            case .edit, .anchor, .remove:
                 return EditRegionSpec(number: index + 1, kind: region.kind, source: primary,
                                       instruction: region.instruction, referenceImageIndex: layout.regionIndex[region.id],
                                       copies: copies)
@@ -331,7 +346,18 @@ final class PreciseEditModel: ObservableObject {
         }
     }
 
+    /// Prompt y cajas de FLUX 3.1 (las cajas van en `bounding_boxes`).
+    var flux31Edit: PreciseEdit.Flux31Edit {
+        let size = current?.pixelSize ?? CGSize(width: 1000, height: 1000)
+        return PreciseEdit.buildFlux31(
+            globalInstruction: globalInstruction, regions: specs,
+            imageWidth: size.width, imageHeight: size.height,
+            extraReferenceIndices: referenceLayout.extra
+        )
+    }
+
     var automaticPrompt: String {
+        if model == .flux31 { return flux31Edit.prompt }
         let size = current?.pixelSize ?? CGSize(width: 1000, height: 1000)
         return PreciseEdit.buildPrompt(
             globalInstruction: globalInstruction, regions: specs,
@@ -385,6 +411,14 @@ final class PreciseEditModel: ObservableObject {
             return
         }
 
+        let model = model
+        let edit31 = model == .flux31 ? flux31Edit : nil
+        if let edit31, edit31.droppedBoxes > 0 {
+            state.alert = AppAlert(title: "Demasiadas cajas",
+                                   message: "\(model.displayName) admite como mucho \(ImageModel.maxBoundingBoxes) cajas por petición (contando las duplicadas). Quita \(edit31.droppedBoxes) para continuar.")
+            return
+        }
+        let boxes = edit31?.boxes ?? []
         let prompt = effectivePrompt
         let summaryText = summary.isEmpty ? "Edición" : summary
         let regionRefs = regions.compactMap { $0.reference?.encoded?.base64 }
@@ -392,7 +426,9 @@ final class PreciseEditModel: ObservableObject {
         let n = max(1, min(4, count))
         let parentIndex = currentIndex
         let sourceURL = version.fileURL
-        let res = resolution, st = safety, gr = grounding
+        let options = FluxImageOptions(aspectRatio: model.editAspectRatio, resolution: resolution,
+                                       safetyTolerance: safety, grounding: grounding, quality: quality,
+                                       outputFormat: state.settings.imageOutputFormat)
         let requestID = UUID()
         let mySession = session
 
@@ -411,10 +447,8 @@ final class PreciseEditModel: ObservableObject {
                 let base = try await Task.detached(priority: .userInitiated) {
                     try ImageEncoder.encode(fileURL: sourceURL)
                 }.value
-                let body = Flux3ImageRequest(
-                    prompt: prompt, images: [base.base64] + regionRefs + extraRefs,
-                    aspectRatio: "auto", resolution: res, safetyTolerance: st, grounding: gr
-                )
+                let body = model.request(prompt: prompt, images: [base.base64] + regionRefs + extraRefs,
+                                         options: options, boxes: boxes)
                 let parameters = (try? JSONValue(encoding: body))?.strippingLargeStrings() ?? .null
                 if session == mySession { statusText = "Enviando" }
 
@@ -424,7 +458,7 @@ final class PreciseEditModel: ObservableObject {
                         group.addTask { @MainActor in
                             do {
                                 return .success(try await state.runJob(
-                                    client: client, endpoint: .flux3Image, body: body,
+                                    client: client, endpoint: body.endpoint, body: body,
                                     modelName: "Editar", prefix: "precise-edit", index: index,
                                     prompt: summaryText, sentPrompt: prompt, parameters: parameters,
                                     referenceCount: regionRefs.count + extraRefs.count,
