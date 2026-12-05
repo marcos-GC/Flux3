@@ -3,18 +3,35 @@ import Combine
 import FluxCore
 import SwiftUI
 
-struct AppAlert: Identifiable {
+/// Aviso no modal (arriba a la derecha): errores y avisos que antes bloqueaban la ventana.
+struct AppAlert: Identifiable, Equatable {
     let id = UUID()
     let title: String
     let message: String
     var opensSettings = false
+    /// Trabajo fallido que se puede reintentar desde el aviso.
+    var retryJob: UUID?
+    /// Se cierra solo a los pocos segundos (los errores normales esperan a que los cierres).
+    var transient = false
+
+    static func == (a: AppAlert, b: AppAlert) -> Bool { a.id == b.id }
 }
 
 /// Herramientas del Estudio: todas trabajan sobre la imagen seleccionada.
 enum WorkspaceTool: String, CaseIterable, Identifiable {
-    case generate, edit, fill, collage, erase, outpaint, deblur, tryOn, video
+    // El orden es el de la barra lateral y el de los atajos ⌘1…⌘9.
+    case generate, collage, video, edit, fill, erase, outpaint, deblur, tryOn
 
     var id: String { rawValue }
+
+    /// Grupos de la barra lateral: lo que crea algo nuevo y lo que retoca la imagen seleccionada.
+    static let groups: [ToolGroup] = [
+        ToolGroup(title: "Crear", tools: [.generate, .collage, .video]),
+        ToolGroup(title: "Retocar", tools: [.edit, .fill, .erase, .outpaint, .deblur, .tryOn]),
+    ]
+
+    /// Número del atajo ⌘1…⌘9.
+    var shortcutNumber: Int { (Self.allCases.firstIndex(of: self) ?? 0) + 1 }
 
     var title: String {
         switch self {
@@ -24,7 +41,7 @@ enum WorkspaceTool: String, CaseIterable, Identifiable {
         case .collage: return "Collage"
         case .erase: return "Borrar"
         case .outpaint: return "Ampliar"
-        case .deblur: return "Deblur"
+        case .deblur: return "Enfocar"
         case .tryOn: return "Probador"
         case .video: return "Vídeo"
         }
@@ -33,12 +50,12 @@ enum WorkspaceTool: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .generate: return "sparkles"
-        case .edit: return "selection.pin.in.out"
+        case .edit: return "pencil.and.outline"
         case .fill: return "paintbrush"
         case .collage: return "square.3.layers.3d"
         case .erase: return "eraser"
         case .outpaint: return "arrow.up.left.and.arrow.down.right"
-        case .deblur: return "camera.aperture"
+        case .deblur: return "camera.viewfinder"
         case .tryOn: return "tshirt"
         case .video: return "film"
         }
@@ -52,7 +69,7 @@ enum WorkspaceTool: String, CaseIterable, Identifiable {
         case .collage: return "Collage: coloca objetos sobre una foto y conviértelo en una foto realista"
         case .erase: return "Borrar objetos pintando encima"
         case .outpaint: return "Ampliar: extender la imagen más allá de sus bordes"
-        case .deblur: return "Quitar el desenfoque"
+        case .deblur: return "Enfocar: quitar el desenfoque de la imagen"
         case .tryOn: return "Probador: vestir a la persona con una prenda"
         case .video: return "Crear un vídeo a partir de la imagen"
         }
@@ -62,14 +79,10 @@ enum WorkspaceTool: String, CaseIterable, Identifiable {
     var needsImage: Bool { self != .generate && self != .video && self != .collage }
 }
 
-/// Qué hacer con la imagen seleccionada al pulsar generar.
-enum FocusedImageUse {
-    /// Se envía como primera imagen y el prompt describe el cambio.
-    case edit
-    /// Se añade como referencia más.
-    case reference
-    /// No se usa: imagen nueva solo con el prompt y las referencias.
-    case ignore
+struct ToolGroup: Identifiable {
+    let title: String
+    let tools: [WorkspaceTool]
+    var id: String { title }
 }
 
 /// Aviso discreto de un resultado que ha llegado mientras trabajabas en otra imagen.
@@ -79,23 +92,38 @@ struct ReadyNotice: Equatable {
     let label: String
 }
 
-/// Petición en curso (se muestra en la tira de resultados).
-struct ActiveJob: Identifiable, Equatable {
-    let id = UUID()
-    let label: String
-    var status: String
+/// Texto que se está escribiendo en la caja del prompt de Generar.
+@MainActor
+final class PromptDraft: ObservableObject {
+    @Published var text = ""
 }
 
-/// Estado principal de la app: modo activo, feed y generaciones en curso.
+/// Estado principal de la app: herramienta activa, imagen seleccionada y trabajos en curso.
 @MainActor
 final class AppState: ObservableObject {
     @Published var mode: AppMode = .generate
-    @Published var feed: [FeedItem] = []
-    @Published var prompt = ""
+    /// El texto del prompt vive aparte: al teclear solo se redibuja la caja del prompt,
+    /// no todas las vistas que observan el estado de la app.
+    let draft = PromptDraft()
+    var prompt: String {
+        get { draft.text }
+        set { draft.text = newValue }
+    }
     @Published var imageParams = ImageParams()
     @Published var references: [ReferenceImage] = []
     @Published var sessionCredits: Double = 0
-    @Published var alert: AppAlert?
+    /// Avisos visibles (no modales). `alert = …` añade uno.
+    @Published var banners: [AppAlert] = []
+    var alert: AppAlert? {
+        get { banners.last }
+        set {
+            guard let newValue else { return }
+            // El mismo aviso repetido (p. ej. varias variantes que fallan igual) se muestra una vez.
+            banners.removeAll { $0.title == newValue.title && $0.message == newValue.message }
+            banners.append(newValue)
+            if banners.count > 3 { banners.removeFirst(banners.count - 3) }
+        }
+    }
     /// Imagen seleccionada en el Estudio (todas las herramientas trabajan sobre ella).
     @Published var focusedURL: URL? {
         didSet {
@@ -111,8 +139,10 @@ final class AppState: ObservableObject {
     /// Resultados que han llegado sin seleccionarse (se marcan «Nuevo» en la tira).
     @Published private(set) var unseenResults: Set<URL> = []
     @Published var readyNotice: ReadyNotice?
-    /// Pregunta qué hacer con la imagen seleccionada antes de generar.
-    @Published var askFocusedUse = false
+    /// Qué hacer con la imagen seleccionada al generar (selector de la caja del prompt; se recuerda).
+    @Published var focusedUse: FocusedImageUse = FocusedImageUse(rawValue: UserDefaults.standard.string(forKey: "focusedUse") ?? "") ?? .ignore {
+        didSet { UserDefaults.standard.set(focusedUse.rawValue, forKey: "focusedUse") }
+    }
     /// Confirmación de «Nuevo» cuando hay algo escrito.
     @Published var confirmNew = false
     /// Imágenes pegadas con ⌘V a la espera de elegir «Editar» o «Referencia».
@@ -123,6 +153,10 @@ final class AppState: ObservableObject {
     @Published var recipeDraft: RecipeDraft?
     /// Aviso breve abajo (p. ej. «Prompt copiado»).
     @Published var notice: String?
+    /// Aviso breve con «Deshacer» (p. ej. al sustituir el prompt con «Reutilizar»).
+    @Published var undoNotice: UndoNotice?
+    /// Qué muestra la tira de la derecha.
+    @Published var stripFilter: StripFilter = .all
     /// Segunda imagen para comparar con la seleccionada (⌘-clic en la tira o «Comparar con…»).
     @Published var compareURL: URL?
     @Published var activeJobs: [ActiveJob] = []
@@ -142,7 +176,13 @@ final class AppState: ObservableObject {
     let library: PromptLibrary
     /// Asistente de prompts (chat con Claude en el panel lateral).
     let assistant: AssistantStore
-    private var tasks: [UUID: [Task<Void, Never>]] = [:]
+    /// Peticiones de Generar en marcha (para «Cancelar» en su caja).
+    private var generateTasks: [UUID: Task<Void, Never>] = [:]
+    @Published private(set) var generatingCount = 0
+    /// Tarea de cada trabajo en curso (para cancelarlo desde su hueco de la tira).
+    private var jobTasks: [UUID: Task<JobOutput, Error>] = [:]
+    /// Cómo repetir cada trabajo fallido.
+    private var jobRetries: [UUID: () -> Void] = [:]
     private var cancellables: Set<AnyCancellable> = []
     /// Petición a la que pertenece cada resultado (las variantes de una misma petición).
     private var resultGroups: [URL: UUID] = [:]
@@ -254,20 +294,17 @@ final class AppState: ObservableObject {
     // MARK: - Generar con FLUX 3 Image
 
     /// Imagen seleccionada que se podría usar al generar (no un vídeo ni una que ya es referencia).
-    private var focusedImageForGenerate: URL? {
+    var focusedImageForGenerate: URL? {
         guard let url = focusedURL, !VideoModel.isVideo(url),
               !references.contains(where: { $0.sourceURL == url }) else { return nil }
         return url
     }
 
-    /// Botón de generar: si hay una imagen seleccionada, primero se pregunta qué hacer con ella.
+    /// Botón de generar. Con una imagen seleccionada se hace lo elegido en la caja del prompt
+    /// (imagen nueva, editarla o usarla como referencia), sin preguntar.
     func requestGenerate() {
         guard canGenerate else { return }
-        if focusedImageForGenerate != nil {
-            askFocusedUse = true
-        } else {
-            generateImage(using: .ignore)
-        }
+        generateImage(using: focusedImageForGenerate == nil ? .ignore : focusedUse)
     }
 
     func generateImage(using use: FocusedImageUse) {
@@ -294,7 +331,8 @@ final class AppState: ObservableObject {
         }
         let p = imageParams
         let referencesEncoded = references.compactMap(\.encoded)
-        prompt = ""
+        // El prompt se conserva para iterar: queda seleccionado, así que escribir lo sustituye.
+        (NSApp.keyWindow?.firstResponder as? NSTextView)?.selectAll(nil)
 
         guard let focused else {
             submitImage(client: client, text: text, params: p, images: referencesEncoded, source: nil)
@@ -310,7 +348,6 @@ final class AppState: ObservableObject {
                 self?.submitImage(client: client, text: text, params: p, images: images,
                                   source: use == .edit ? focused : nil)
             } catch {
-                self?.prompt = text
                 self?.alert = AppAlert(title: "No se puede usar la imagen", message: "«\(focused.lastPathComponent)»: \(error.localizedDescription)")
             }
         }
@@ -321,67 +358,27 @@ final class AppState: ObservableObject {
         let model = imageModel
         let body = model.request(prompt: text, images: encoded.map(\.base64),
                                  options: p.options(outputFormat: settings.imageOutputFormat))
-        // Con "auto" y referencias, la primera imagen fija la proporción.
-        let aspect = AspectRatio.value(of: p.aspectRatio) ?? encoded.first?.aspectRatio ?? 1
-        let item = FeedItem(
-            prompt: text,
-            modelName: model.displayName,
-            aspectRatio: aspect,
-            slots: (0..<max(1, min(4, p.count))).map { _ in ResultSlot() }
-        )
-        feed.append(item)
-
         let parameters = (try? JSONValue(encoding: body))?.strippingLargeStrings() ?? .null
         let referenceCount = encoded.count
-        tasks[item.id] = item.slots.enumerated().map { index, slot in
-            Task { [weak self] in
-                await self?.runSlot(
-                    itemID: item.id, slotID: slot.id, index: index, client: client,
-                    endpoint: body.endpoint, body: body, prompt: text,
-                    parameters: parameters, referenceCount: referenceCount, source: source
-                )
+        let group = UUID()
+        for index in 0..<max(1, min(4, p.count)) {
+            let taskID = UUID()
+            generatingCount += 1
+            generateTasks[taskID] = Task { [weak self] in
+                // Los fallos ya quedan en la tira (hueco de error con «Reintentar») y en un aviso.
+                _ = try? await self?.runJob(
+                    client: client, endpoint: body.endpoint, body: body,
+                    modelName: model.displayName, prefix: body.endpoint.filePrefix,
+                    index: index, prompt: text, sentPrompt: text, parameters: parameters,
+                    referenceCount: referenceCount, source: source, group: group
+                ) { _, _, _ in }
+                self?.generateTasks[taskID] = nil
+                self?.generatingCount = max(0, (self?.generatingCount ?? 1) - 1)
             }
         }
     }
 
-    /// Ejecuta una petición del feed y refleja su estado en el hueco correspondiente.
-    private func runSlot<Body: Encodable & Sendable>(
-        itemID: UUID, slotID: UUID, index: Int, client: BFLClient,
-        endpoint: BFLEndpoint, body: Body, prompt: String, parameters: JSONValue, referenceCount: Int,
-        source: URL?
-    ) async {
-        do {
-            let output = try await runJob(
-                client: client, endpoint: endpoint, body: body, modelName: endpoint.displayName,
-                prefix: endpoint.filePrefix, index: index, prompt: prompt, sentPrompt: prompt,
-                parameters: parameters, referenceCount: referenceCount, source: source, group: itemID
-            ) { [weak self] phase, taskID, cost in
-                self?.updateSlot(itemID, slotID) {
-                    $0.phase = phase
-                    if let taskID { $0.taskID = taskID }
-                    if let cost { $0.cost = cost }
-                }
-            }
-            updateSlot(itemID, slotID) {
-                $0.fileURL = output.stored.fileURL
-                $0.image = NSImage(data: output.data)
-                $0.expandedPrompt = output.result.prompt
-                $0.phase = .done
-            }
-        } catch is CancellationError {
-            updateSlot(itemID, slotID) { $0.phase = .cancelled }
-        } catch let error as URLError where error.code == .cancelled {
-            updateSlot(itemID, slotID) { $0.phase = .cancelled }
-        } catch {
-            updateSlot(itemID, slotID) { $0.phase = .failed(error.localizedDescription) }
-            // Sin filas de feed, el error se muestra en un aviso (uno solo si fallan varias a la vez).
-            if alert == nil {
-                alert = AppAlert(title: "No se ha podido generar", message: error.localizedDescription)
-            }
-        }
-    }
-
-    struct JobOutput {
+    struct JobOutput: @unchecked Sendable {
         let stored: StoredResult
         let data: Data
         let result: PollResult
@@ -393,6 +390,8 @@ final class AppState: ObservableObject {
     typealias JobTransform = @Sendable (Data) async throws -> (data: Data, mimeType: String)
 
     /// Mecanismo común: enviar → esperar → descargar → guardar en disco y en el Historial.
+    /// Cada trabajo tiene su hueco en la tira: se puede cancelar ahí y, si falla, el hueco se
+    /// queda como error con «Reintentar» (y se lanza `ReportedJobError`, ya avisado).
     func runJob<Body: Encodable & Sendable>(
         client: BFLClient, endpoint: BFLEndpoint, body: Body, modelName: String, prefix: String,
         index: Int, prompt: String, sentPrompt: String, parameters: JSONValue, referenceCount: Int,
@@ -402,11 +401,74 @@ final class AppState: ObservableObject {
     ) async throws -> JobOutput {
         // Imagen en la que estabas al lanzar la petición: el resultado solo se selecciona si sigues en ella.
         let origin = focusedURL
-        let job = ActiveJob(label: modelName, status: "Enviando")
+        let job = ActiveJob(id: UUID(), label: modelName, status: "Enviando")
         activeJobs.insert(job, at: 0)
-        defer { activeJobs.removeAll { $0.id == job.id } }
         let jobID = job.id
+        let started = Date()
 
+        let work = Task { [weak self] () throws -> JobOutput in
+            guard let self else { throw CancellationError() }
+            return try await self.performJob(
+                jobID: jobID, origin: origin, client: client, endpoint: endpoint, body: body,
+                modelName: modelName, prefix: prefix, index: index, prompt: prompt, sentPrompt: sentPrompt,
+                parameters: parameters, referenceCount: referenceCount, source: source, group: group,
+                transform: transform, progress: progress
+            )
+        }
+        jobTasks[jobID] = work
+        defer { jobTasks[jobID] = nil }
+        do {
+            let output = try await withTaskCancellationHandler {
+                try await work.value
+            } onCancel: {
+                work.cancel()
+            }
+            activeJobs.removeAll { $0.id == jobID }
+            JobNotifier.finished(label: ToolNames.display(modelName), seconds: Date().timeIntervalSince(started))
+            return output
+        } catch {
+            let cancelled = error is CancellationError || (error as? URLError)?.code == .cancelled
+            if cancelled {
+                activeJobs.removeAll { $0.id == jobID }
+                throw CancellationError()
+            }
+            let message = error.localizedDescription
+            if let i = activeJobs.firstIndex(where: { $0.id == jobID }) {
+                activeJobs[i].error = message
+                activeJobs[i].status = "Error"
+            }
+            jobRetries[jobID] = { [weak self] in
+                Task {
+                    _ = try? await self?.runJob(
+                        client: client, endpoint: endpoint, body: body, modelName: modelName, prefix: prefix,
+                        index: index, prompt: prompt, sentPrompt: sentPrompt, parameters: parameters,
+                        referenceCount: referenceCount, source: source, group: group,
+                        transform: transform, progress: progress
+                    )
+                }
+            }
+            alert = AppAlert(title: "No se ha podido completar: \(ToolNames.display(modelName))", message: message,
+                             opensSettings: Self.needsSettings(error), retryJob: jobID, transient: true)
+            throw ReportedJobError(message: message)
+        }
+    }
+
+    /// Errores que se arreglan en Ajustes (falta la clave o BFL la rechaza).
+    private static func needsSettings(_ error: Error) -> Bool {
+        guard let error = error as? BFLError else { return false }
+        switch error {
+        case .missingAPIKey: return true
+        case .http(let status, _, _): return status == 401 || status == 403
+        default: return false
+        }
+    }
+
+    private func performJob<Body: Encodable & Sendable>(
+        jobID: UUID, origin: URL?,
+        client: BFLClient, endpoint: BFLEndpoint, body: Body, modelName: String, prefix: String,
+        index: Int, prompt: String, sentPrompt: String, parameters: JSONValue, referenceCount: Int,
+        source: URL?, group: UUID?, transform: JobTransform?, progress: @escaping JobProgress
+    ) async throws -> JobOutput {
         let (submitted, final) = try await client.run(
             endpoint,
             body: body,
@@ -451,15 +513,53 @@ final class AppState: ObservableObject {
             draftCaches: result.draftCaches.isEmpty ? nil : result.draftCaches
         )
         record.sourceFile = source?.path
-        let stored = try ResultStore.save(
-            data: download.data, mimeType: download.mimeType, sourceURL: url,
-            base: settings.outputFolder, prefix: prefix, index: index, record: record
-        )
+        // Escribir en disco (un vídeo pesa decenas de MB) fuera del hilo principal.
+        let base = settings.outputFolder
+        let payloadData = download.data, payloadType = download.mimeType, finalRecord = record
+        let stored = try await Task.detached(priority: .userInitiated) {
+            try ResultStore.save(
+                data: payloadData, mimeType: payloadType, sourceURL: url,
+                base: base, prefix: prefix, index: index, record: finalRecord
+            )
+        }.value
         history.add(stored)
         if let source { parents[stored.fileURL] = source }
         if let group { resultGroups[stored.fileURL] = group }
         reveal(stored.fileURL, label: modelName, origin: origin, group: group)
         return JobOutput(stored: stored, data: download.data, result: result, submitted: submitted)
+    }
+
+    // MARK: - Trabajos de la tira
+
+    /// Trabajos que siguen en marcha (sin los fallidos).
+    var runningJobCount: Int { activeJobs.filter { !$0.isFailed }.count }
+
+    /// ✕ del hueco de la tira: cancela el trabajo si está en marcha o lo descarta si había fallado.
+    func cancelJob(_ id: UUID) {
+        if let task = jobTasks[id] {
+            task.cancel()
+        } else {
+            dismissJob(id)
+        }
+    }
+
+    func dismissJob(_ id: UUID) {
+        activeJobs.removeAll { $0.id == id }
+        jobRetries[id] = nil
+        banners.removeAll { $0.retryJob == id }
+    }
+
+    func canRetryJob(_ id: UUID) -> Bool { jobRetries[id] != nil }
+
+    /// Repite un trabajo fallido con los mismos datos.
+    func retryJob(_ id: UUID) {
+        guard let retry = jobRetries[id] else { return }
+        dismissJob(id)
+        retry()
+    }
+
+    func dismissBanner(_ id: UUID) {
+        banners.removeAll { $0.id == id }
     }
 
     /// Selección estable: el resultado pasa a la pantalla solo si sigues en la imagen de la que sale
@@ -490,58 +590,67 @@ final class AppState: ObservableObject {
         sessionCredits += cost ?? 0
     }
 
-    func cancel(itemID: UUID) {
-        tasks[itemID]?.forEach { $0.cancel() }
-        tasks[itemID] = nil
-    }
-
     // MARK: - Recortar
 
     /// Guarda un recorte de `source` como resultado nuevo (en la tira y el Historial, con
     /// «Antes / Después» respecto a la imagen recortada) y lo selecciona.
     /// `image` permite recortar algo que no está en disco tal cual (p. ej. el collage aplanado).
-    @discardableResult
-    func saveCrop(of source: URL, image: CGImage? = nil, rect: CGRect, label: String = "Recorte") -> URL? {
-        do {
-            guard let full = image ?? ImageCropper.loadOriented(fileURL: source) else {
-                throw ImageCropper.CropError.unreadable
+    /// Decodificar, recortar y guardar se hace fuera del hilo principal; `onSaved` avisa al terminar.
+    func saveCrop(of source: URL, image: CGImage? = nil, rect: CGRect, label: String = "Recorte",
+                  select: Bool = true, onSaved: (@MainActor (URL) -> Void)? = nil) {
+        let sourceRecord = history.record(for: source)
+        let base = settings.outputFolder
+        let region = settings.region.rawValue
+        let origin = focusedURL
+        Task { [weak self] in
+            do {
+                let (stored, width, height) = try await Task.detached(priority: .userInitiated) { () throws -> (StoredResult, Int, Int) in
+                    guard let full = image ?? ImageCropper.loadOriented(fileURL: source) else {
+                        throw ImageCropper.CropError.unreadable
+                    }
+                    let cropped = try ImageCropper.crop(full, normalized: rect)
+                    let encoded = try ImageCropper.encode(cropped, likeFile: image == nil ? source : nil)
+                    var record = GenerationRecord(
+                        taskID: UUID().uuidString.lowercased(),
+                        endpoint: "local/crop",
+                        model: label,
+                        prompt: sourceRecord?.prompt ?? "\(label) de \(source.lastPathComponent)",
+                        sentPrompt: "",
+                        parameters: .object([
+                            "x": .number(Double(rect.minX)), "y": .number(Double(rect.minY)),
+                            "width": .number(Double(rect.width)), "height": .number(Double(rect.height)),
+                            "pixel_width": .number(Double(cropped.width)), "pixel_height": .number(Double(cropped.height)),
+                        ]),
+                        region: region
+                    )
+                    record.sourceFile = source.path
+                    let stored = try ResultStore.save(
+                        data: encoded.data, mimeType: encoded.mimeType, sourceURL: nil,
+                        base: base, prefix: "recorte", index: 0, record: record
+                    )
+                    return (stored, cropped.width, cropped.height)
+                }.value
+                guard let self else { return }
+                self.history.add(stored)
+                self.parents[stored.fileURL] = source
+                // Solo se selecciona si sigues en la imagen que estabas recortando.
+                if select && self.focusedURL == origin { self.focusedURL = stored.fileURL }
+                self.notice = "Recorte guardado (\(width)×\(height))"
+                onSaved?(stored.fileURL)
+            } catch {
+                self?.alert = AppAlert(title: "No se ha podido recortar", message: error.localizedDescription)
             }
-            let cropped = try ImageCropper.crop(full, normalized: rect)
-            let encoded = try ImageCropper.encode(cropped, likeFile: image == nil ? source : nil)
-            let sourceRecord = history.items.first { $0.fileURL == source }?.record
-            var record = GenerationRecord(
-                taskID: UUID().uuidString.lowercased(),
-                endpoint: "local/crop",
-                model: label,
-                prompt: sourceRecord?.prompt ?? "\(label) de \(source.lastPathComponent)",
-                sentPrompt: "",
-                parameters: .object([
-                    "x": .number(Double(rect.minX)), "y": .number(Double(rect.minY)),
-                    "width": .number(Double(rect.width)), "height": .number(Double(rect.height)),
-                    "pixel_width": .number(Double(cropped.width)), "pixel_height": .number(Double(cropped.height)),
-                ]),
-                region: settings.region.rawValue
-            )
-            record.sourceFile = source.path
-            let stored = try ResultStore.save(
-                data: encoded.data, mimeType: encoded.mimeType, sourceURL: nil,
-                base: settings.outputFolder, prefix: "recorte", index: 0, record: record
-            )
-            history.add(stored)
-            parents[stored.fileURL] = source
-            focusedURL = stored.fileURL
-            notice = "Recorte guardado (\(cropped.width)×\(cropped.height))"
-            return stored.fileURL
-        } catch {
-            alert = AppAlert(title: "No se ha podido recortar", message: error.localizedDescription)
-            return nil
         }
     }
 
     // MARK: - Reutilizar y enviar a otras herramientas
 
-    /// Recupera prompt y parámetros de un resultado guardado.
+    /// Recupera prompt y parámetros de un resultado guardado. Si había algo escrito,
+    /// se puede volver a ello con «Deshacer».
     func reuse(_ record: GenerationRecord) {
+        let previousPrompt = prompt, previousParams = imageParams
+        let hadText = !previousPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && previousPrompt != record.prompt
         prompt = record.prompt
         if let model = ImageModel(endpointPath: record.endpoint) {
             // «Reutilizar» recupera también el modelo con el que se hizo.
@@ -560,12 +669,65 @@ final class AppState: ObservableObject {
         }
         tool = .generate
         mode = .generate
-        if (record.referenceCount ?? 0) > 0 {
-            alert = AppAlert(
-                title: "Parámetros recuperados",
-                message: "Esta imagen usó \(record.referenceCount ?? 0) referencia(s). Las referencias no se guardan: vuelve a añadirlas si las necesitas."
-            )
+        let references = record.referenceCount ?? 0
+        let text = references > 0
+            ? "Prompt y parámetros recuperados. Usó \(references) referencia(s): vuelve a añadirlas si las necesitas."
+            : "Prompt y parámetros recuperados."
+        if hadText {
+            undoNotice = UndoNotice(text: text) { [weak self] in
+                self?.prompt = previousPrompt
+                self?.imageParams = previousParams
+            }
+        } else {
+            notice = text
         }
+    }
+
+    // MARK: - Tira: filtro, teclado y Papelera
+
+    /// Lo que muestra la tira según su filtro, lo más reciente primero.
+    var stripItems: [StoredResult] {
+        switch stripFilter {
+        case .all: return history.items
+        case .favorites: return history.items.filter(\.record.isFavorite)
+        case .session: return history.sessionItems
+        }
+    }
+
+    /// ↑ / ↓: pasa a la imagen anterior o siguiente de la tira.
+    func selectAdjacent(_ offset: Int) {
+        let items = stripItems
+        guard !items.isEmpty else { return }
+        guard let current = items.firstIndex(where: { $0.fileURL == focusedURL }) else {
+            focusedURL = items[0].fileURL
+            return
+        }
+        let next = current + offset
+        guard items.indices.contains(next) else { return }
+        focusedURL = items[next].fileURL
+    }
+
+    /// Mueve un resultado a la Papelera de macOS (se puede recuperar desde allí).
+    /// Si era la imagen seleccionada, se pasa a la siguiente de la tira.
+    func moveToTrash(_ url: URL) {
+        guard let item = history.item(for: url) else {
+            alert = AppAlert(title: "No se puede mover a la Papelera",
+                             message: "Solo se mueven a la Papelera los resultados de la app. Esta imagen se abrió desde el Mac: bórrala en el Finder.")
+            return
+        }
+        if focusedURL == url {
+            let items = stripItems
+            if let index = items.firstIndex(where: { $0.fileURL == url }) {
+                let neighbor = items.indices.contains(index + 1) ? items[index + 1] : (index > 0 ? items[index - 1] : nil)
+                focusedURL = neighbor?.fileURL
+            } else {
+                focusedURL = nil
+            }
+        }
+        if compareURL == url { compareURL = nil }
+        unseenResults.remove(url)
+        history.moveToTrash(item)
+        notice = "Movida a la Papelera (se puede recuperar desde la Papelera de macOS)"
     }
 
     func useAsReference(_ url: URL) {
@@ -649,7 +811,7 @@ final class AppState: ObservableObject {
     func parent(of url: URL?) -> URL? {
         guard let url else { return nil }
         if let parent = parents[url] { return parent }
-        guard let path = history.items.first(where: { $0.fileURL == url })?.record.sourceFile else { return nil }
+        guard let path = history.record(for: url)?.sourceFile else { return nil }
         let parent = URL(fileURLWithPath: path)
         return FileManager.default.fileExists(atPath: parent.path) ? parent : nil
     }
@@ -691,17 +853,9 @@ final class AppState: ObservableObject {
         focus(original, tool: tool)
     }
 
-    var isGenerating: Bool {
-        feed.contains { $0.isRunning }
-    }
+    var isGenerating: Bool { generatingCount > 0 }
 
     func cancelAllGenerations() {
-        for item in feed where item.isRunning { cancel(itemID: item.id) }
-    }
-
-    private func updateSlot(_ itemID: UUID, _ slotID: UUID, _ change: (inout ResultSlot) -> Void) {
-        guard let i = feed.firstIndex(where: { $0.id == itemID }),
-              let j = feed[i].slots.firstIndex(where: { $0.id == slotID }) else { return }
-        change(&feed[i].slots[j])
+        generateTasks.values.forEach { $0.cancel() }
     }
 }

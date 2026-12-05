@@ -14,7 +14,7 @@ struct EditCanvas: View {
     @State private var compareFraction: CGFloat = 0.5
 
     /// Márgenes que dejan sitio a las barras flotantes.
-    private let insets = EdgeInsets(top: 28, leading: 40, bottom: 270, trailing: 40)
+    private let insets = EdgeInsets(top: 56, leading: 40, bottom: 270, trailing: 40)
 
     var body: some View {
         GeometryReader { geo in
@@ -135,6 +135,7 @@ struct EditCanvas: View {
                 return (target ? region?.target : region?.rect) ?? .zero
             },
             set: { newValue in
+                model.registerUndo()
                 model.update(id) { region in
                     if target { region.target = newValue } else { region.rect = newValue }
                 }
@@ -150,6 +151,7 @@ struct EditCanvas: View {
                 return region.copies[copy]
             },
             set: { newValue in
+                model.registerUndo()
                 model.update(id) { region in
                     if region.copies.indices.contains(copy) { region.copies[copy] = newValue }
                 }
@@ -231,7 +233,13 @@ struct EditCanvas: View {
                 return true
             }
             return false
-        case .keyDown where (event.keyCode == 51 || event.keyCode == 117) && !editingText:
+        case .keyDown where !editingText && event.charactersIgnoringModifiers?.lowercased() == "z"
+            && event.modifierFlags.contains(.command):
+            // ⌘Z / ⇧⌘Z: deshacer y rehacer cambios en las regiones (escribiendo, deshace el texto).
+            if event.modifierFlags.contains(.shift) { model.redo() } else { model.undo() }
+            return true
+        case .keyDown where (event.keyCode == 51 || event.keyCode == 117) && !editingText
+            && !event.modifierFlags.contains(.command):
             // Borrar la región seleccionada con ⌫ / Supr.
             if let id = model.selectedRegionID { model.removeRegion(id); return true }
             return false
@@ -354,7 +362,7 @@ struct BoxEditor: View {
             HStack(spacing: 5) {
                 Text(label)
                     .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.onRegion)
                     .padding(.horizontal, 6)
                     .frame(minWidth: 18, minHeight: 18)
                     .background(Capsule().fill(tint))
@@ -371,11 +379,12 @@ struct BoxEditor: View {
                     }
                     .buttonStyle(.plain)
                     .help("Quitar esta copia")
+                    .accessibilityLabel("Quitar esta copia")
                 }
             }
             .padding(.trailing, 7)
             .padding(2)
-            .background(Capsule().fill(Color.white.opacity(0.92)))
+            .background(Capsule().fill(Theme.surface.opacity(0.94)))
             .fixedSize()
             .offset(x: vr.minX, y: vr.minY - 26)
             .onTapGesture(perform: onSelect)
@@ -497,7 +506,7 @@ struct CompareView: View {
                 Circle()
                     .fill(Color.white)
                     .frame(width: 30, height: 30)
-                    .overlay(Image(systemName: "arrow.left.and.right").font(.system(size: 12, weight: .bold)))
+                    .overlay(Image(systemName: "arrow.left.and.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.black))
                     .shadow(radius: 3)
                     .offset(x: geo.size.width * fraction - 15, y: geo.size.height / 2 - 15)
                 label(beforeLabel).offset(x: 10, y: 10)

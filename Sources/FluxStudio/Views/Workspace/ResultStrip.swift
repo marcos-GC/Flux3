@@ -13,11 +13,11 @@ struct ResultStrip: View {
             Button {
                 if let url = chooseImages(allowsMultiple: false).first { state.focus(url) }
             } label: {
-                Label("Abrir", systemImage: "plus")
+                Label("Abrir", systemImage: "folder.badge.plus")
                     .font(.system(size: 12, weight: .medium))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 7)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.7)))
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Theme.control))
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.border))
             }
             .buttonStyle(.plain)
@@ -25,27 +25,43 @@ struct ResultStrip: View {
             .help("Abrir una imagen del Mac para trabajar con ella")
             .padding(.horizontal, 10)
             .padding(.top, 34)
+            .padding(.bottom, 6)
+
+            // Qué se ve en la tira: todo, solo favoritas o solo esta sesión.
+            HStack(spacing: 2) {
+                ForEach(StripFilter.allCases) { filter in
+                    let selected = state.stripFilter == filter
+                    Button { state.stripFilter = filter } label: {
+                        Image(systemName: selected && filter == .favorites ? "star.fill" : filter.icon)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(selected ? Theme.onAction : Theme.textPrimary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 22)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Theme.action : .clear))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(filter.help)
+                    .accessibilityLabel(filter.help)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .padding(2)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Theme.control))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.border))
+            .padding(.horizontal, 10)
             .padding(.bottom, 8)
 
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 8) {
                         ForEach(state.activeJobs) { job in
-                            ShimmerView(cornerRadius: 8)
-                                .frame(height: 96)
-                                .overlay(alignment: .bottomLeading) {
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(job.label).font(.system(size: 9, weight: .semibold))
-                                        Text(job.status).font(.system(size: 9))
-                                    }
-                                    .foregroundStyle(Theme.textPrimary)
-                                    .padding(5)
-                                }
+                            JobTile(job: job)
                         }
                         if state.isGenerating && state.activeJobs.isEmpty {
                             ShimmerView(cornerRadius: 8).frame(height: 96)
                         }
-                        ForEach(history.itemsByDay) { group in
+                        ForEach(dayGroups) { group in
                             DayHeader(day: group.day)
                             ForEach(group.items) { item in
                                 StripThumb(item: item, selected: item.fileURL == state.focusedURL,
@@ -61,11 +77,11 @@ struct ResultStrip: View {
                                     }
                             }
                         }
-                        if history.items.isEmpty && state.activeJobs.isEmpty && !state.isGenerating {
+                        if dayGroups.isEmpty && state.activeJobs.isEmpty && !state.isGenerating {
                             VStack(spacing: 6) {
-                                Image(systemName: "square.stack")
+                                Image(systemName: state.stripFilter.icon)
                                     .font(.system(size: 18, weight: .light))
-                                Text(history.isLoading ? "Cargando…" : "Aquí aparecerá todo lo que generes.")
+                                Text(history.isLoading ? "Cargando…" : state.stripFilter.emptyText)
                             }
                             .font(.system(size: 11))
                             .multilineTextAlignment(.center)
@@ -77,13 +93,20 @@ struct ResultStrip: View {
                     .padding(.bottom, 16)
                 }
                 .onChange(of: state.focusedURL) {
-                    if let id = history.items.first(where: { $0.fileURL == state.focusedURL })?.id {
+                    if let id = history.item(for: state.focusedURL)?.id {
                         withAnimation { proxy.scrollTo(id, anchor: .center) }
                     }
                 }
             }
         }
         .background(Theme.surface)
+    }
+}
+
+extension ResultStrip {
+    /// Lo que se ve según el filtro, por días («Todo» usa la agrupación ya calculada).
+    fileprivate var dayGroups: [HistoryStore.DayGroup] {
+        state.stripFilter == .all ? history.itemsByDay : HistoryStore.groupByDay(state.stripItems)
     }
 }
 
@@ -101,7 +124,7 @@ private struct DayHeader: View {
 
     var body: some View {
         Text(title.uppercased())
-            .font(.system(size: 9, weight: .semibold))
+            .font(.system(size: 10, weight: .semibold))
             .tracking(0.6)
             .foregroundStyle(Theme.textSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -135,8 +158,8 @@ private struct StripThumb: View {
             }
             if isNew {
                 Text("Nuevo")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.white)
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Theme.onAction)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(Capsule().fill(Theme.action))
@@ -166,11 +189,102 @@ private struct StripThumb: View {
                 .strokeBorder(selected ? Theme.textPrimary : Theme.border, lineWidth: selected ? 2.5 : 1)
         )
         .contentShape(Rectangle())
-        .help("\(ToolNames.display(item.record.model)): \(item.record.prompt)\n⌘-clic para compararla con la imagen en grande")
+        .help("\(ToolNames.display(item.record.model)): \(item.record.prompt)\n⌘-clic: comparar con la imagen en grande · ↑ ↓: anterior y siguiente · ⌘⌫: a la Papelera")
+        .accessibilityLabel("\(ToolNames.display(item.record.model)): \(item.record.prompt)")
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .contextMenu { ResultActions(fileURL: item.fileURL, record: item.record) }
         .onDrag { fileDragProvider(item.fileURL) }
         .task(id: item.fileURL) {
             thumbnail = await ThumbnailLoader.load(item.fileURL, maxPixelSize: 240)
+        }
+    }
+}
+
+/// Hueco de un trabajo en la tira: en marcha (con ✕ para cancelarlo) o fallido
+/// (con el motivo, «Reintentar» y ✕ para descartarlo).
+private struct JobTile: View {
+    @EnvironmentObject private var state: AppState
+    let job: ActiveJob
+    @State private var showError = false
+
+    var body: some View {
+        Group {
+            if job.isFailed { failed } else { running }
+        }
+        .frame(height: 96)
+        .overlay(alignment: .topTrailing) {
+            Button { state.cancelJob(job.id) } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 18, height: 18)
+                    .background(Circle().fill(Color.black.opacity(0.6)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .padding(4)
+            .help(job.isFailed ? "Descartar" : "Cancelar este trabajo. BFL puede cobrarlo igualmente si ya había empezado.")
+            .accessibilityLabel(job.isFailed ? "Descartar" : "Cancelar este trabajo")
+        }
+    }
+
+    private var running: some View {
+        ShimmerView(cornerRadius: 8)
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(ToolNames.display(job.label)).font(.system(size: 10, weight: .semibold)).lineLimit(1)
+                    Text(job.status).font(.system(size: 10)).lineLimit(1)
+                }
+                .foregroundStyle(Theme.textPrimary)
+                .padding(5)
+            }
+    }
+
+    private var failed: some View {
+        Button { showError = true } label: {
+            VStack(spacing: 4) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.danger)
+                Text(ToolNames.display(job.label))
+                    .font(.system(size: 10, weight: .semibold))
+                    .lineLimit(1)
+                Text("Ha fallado · ver")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            .foregroundStyle(Theme.textPrimary)
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Theme.danger.opacity(0.08)))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.danger.opacity(0.6)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(job.error ?? "")
+        .popover(isPresented: $showError, arrowEdge: .leading) {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionLabel("No se ha podido completar")
+                Text(job.error ?? "")
+                    .font(.system(size: 12))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                HStack {
+                    if state.canRetryJob(job.id) {
+                        Button("Reintentar") {
+                            showError = false
+                            state.retryJob(job.id)
+                        }
+                        .keyboardShortcut(.defaultAction)
+                    }
+                    Button("Descartar") {
+                        showError = false
+                        state.dismissJob(job.id)
+                    }
+                }
+            }
+            .padding(16)
+            .frame(width: 320)
         }
     }
 }

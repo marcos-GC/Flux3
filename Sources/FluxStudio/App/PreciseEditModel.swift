@@ -88,6 +88,17 @@ final class PreciseEditModel: ObservableObject {
     /// lanzadas antes siguen en marcha y guardan su resultado en la tira y el Historial,
     /// pero ya no tocan las versiones ni el estado de la imagen nueva.
     private var session = UUID()
+    /// Imagen pedida que aún se está cargando.
+    private var pendingURL: URL?
+    private var explicitResolutionSession: UUID?
+
+    // Deshacer / rehacer de regiones (⌘Z / ⇧⌘Z).
+    private var undoStack: [[RegionDraft]] = [] { didSet { canUndo = !undoStack.isEmpty } }
+    private var redoStack: [[RegionDraft]] = [] { didSet { canRedo = !redoStack.isEmpty } }
+    @Published private(set) var canUndo = false
+    @Published private(set) var canRedo = false
+    /// Referencias ya preparadas, por id (para restaurarlas listas al deshacer o al volver a una imagen).
+    private var readyReferences: [UUID: EditReference] = [:]
     private var generationTasks: [UUID: (session: UUID, task: Task<Void, Never>)] = [:]
 
     var current: EditVersion? {
@@ -103,32 +114,64 @@ final class PreciseEditModel: ObservableObject {
 
     /// Abre una imagen. Si sale de una edición (`parent`), la imagen de la que sale se carga
     /// como versión anterior, para poder comparar «Antes / Después» y volver a ella.
+    /// La imagen se decodifica fuera del hilo principal; mientras tanto no hay versión actual.
     func load(_ url: URL, parent: URL? = nil) {
-        guard let version = Self.makeVersion(url, parentIndex: nil) else {
-            loadError = "No se puede abrir «\(url.lastPathComponent)»."
-            return
-        }
+        stashWork()
         reset()
-        if let parent, parent != url, let before = Self.makeVersion(parent, parentIndex: nil) {
-            versions = [before, EditVersion(fileURL: url, image: version.image, pixelSize: version.pixelSize, parentIndex: 0)]
-            currentIndex = 1
-        } else {
-            versions = [version]
-            currentIndex = 0
-        }
-        resolution = model.suggestedEditResolution(width: version.pixelSize.width, height: version.pixelSize.height)
         loadError = nil
+        pendingURL = url
+        // Si ya habías trabajado en esta imagen durante la sesión, sus regiones vuelven.
+        if let saved = savedWork[url] {
+            regions = saved.regions.map { self.refreshed($0) }
+            globalInstruction = saved.globalInstruction
+            extraReferences = saved.extraReferences.map { self.refreshed($0) }
+            manualPrompt = saved.manualPrompt
+        }
+        let token = session
+        Task {
+            let version = await Self.makeVersion(url, parentIndex: nil)
+            var before: EditVersion?
+            if let parent, parent != url { before = await Self.makeVersion(parent, parentIndex: nil) }
+            guard session == token, pendingURL == url else { return }
+            pendingURL = nil
+            guard let version else {
+                loadError = "No se puede abrir «\(url.lastPathComponent)»."
+                return
+            }
+            if let before {
+                versions = [before, EditVersion(fileURL: url, image: version.image, pixelSize: version.pixelSize, parentIndex: 0)]
+                currentIndex = 1
+            } else {
+                versions = [version]
+                currentIndex = 0
+            }
+            if explicitResolutionSession != token {
+                resolution = model.suggestedEditResolution(width: version.pixelSize.width, height: version.pixelSize.height)
+            }
+        }
     }
 
-    private static func makeVersion(_ url: URL, parentIndex: Int?) -> EditVersion? {
-        guard let image = NSImage(contentsOf: url) else { return nil }
-        let size = ImageEncoder.pixelSize(fileURL: url).map { CGSize(width: $0.width, height: $0.height) } ?? image.size
+    /// Fija la resolución a mano (p. ej. desde el Asistente) para que al terminar de cargar
+    /// la imagen no se sustituya por la sugerida.
+    func setResolution(_ value: String) {
+        resolution = value
+        explicitResolutionSession = session
+    }
+
+    private static func makeVersion(_ url: URL, parentIndex: Int?) async -> EditVersion? {
+        guard let image = await ThumbnailLoader.load(url, maxPixelSize: 4096) else { return nil }
+        var size = ImageEncoder.pixelSize(fileURL: url).map { CGSize(width: $0.width, height: $0.height) } ?? image.size
+        // Fotos con orientación EXIF girada: el tamaño va como se ve en pantalla.
+        if (size.width > size.height) != (image.size.width > image.size.height) {
+            size = CGSize(width: size.height, height: size.width)
+        }
         return EditVersion(fileURL: url, image: image, pixelSize: size, parentIndex: parentIndex)
     }
 
     func reset() {
         // No se cancela nada: lo que esté en marcha termina por detrás.
         session = UUID()
+        pendingURL = nil
         versions = []
         currentIndex = 0
         regions = []
@@ -141,6 +184,38 @@ final class PreciseEditModel: ObservableObject {
         pan = .zero
         runningCount = 0
         statusText = ""
+        undoStack = []
+        redoStack = []
+    }
+
+    /// «Empezar de nuevo»: olvida regiones y versiones (también lo guardado de estas imágenes)
+    /// y devuelve la imagen original para volver a abrirla.
+    func startOver() -> URL? {
+        let original = versions.first?.fileURL
+        for version in versions { savedWork[version.fileURL] = nil }
+        versions = []
+        reset()
+        return original
+    }
+
+    // MARK: - Trabajo por imagen
+
+    /// Regiones e instrucciones de cada imagen abierta en la sesión: cambiar de imagen no las pierde.
+    private struct SavedWork {
+        var regions: [RegionDraft]
+        var globalInstruction: String
+        var extraReferences: [EditReference]
+        var manualPrompt: String?
+    }
+    private var savedWork: [URL: SavedWork] = [:]
+
+    private func stashWork() {
+        guard !versions.isEmpty else { return }
+        let hasWork = !regions.isEmpty || !extraReferences.isEmpty || manualPrompt != nil
+            || !globalInstruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let work = SavedWork(regions: regions, globalInstruction: globalInstruction,
+                             extraReferences: extraReferences, manualPrompt: manualPrompt)
+        for version in versions { savedWork[version.fileURL] = hasWork ? work : nil }
     }
 
     /// Resolución de salida más parecida a la de la imagen original.
@@ -163,17 +238,29 @@ final class PreciseEditModel: ObservableObject {
     }
 
     /// Muestra la imagen seleccionada en el Estudio: si es una versión ya conocida
-    /// se conserva el trabajo (regiones); si es otra imagen, empieza de cero con ella.
+    /// se conserva el trabajo (regiones); si es otra imagen, se abre (y recupera lo que
+    /// hubieras dejado a medias en ella).
     func sync(with url: URL?, parent: URL? = nil) {
-        guard let url else { return }
+        guard let url, pendingURL != url else { return }
         if let index = versions.firstIndex(where: { $0.fileURL == url }) {
+            pendingURL = nil
             if index != currentIndex { goToVersion(index) }
-        } else if let parent, let parentIndex = versions.firstIndex(where: { $0.fileURL == parent }),
-                  let version = Self.makeVersion(url, parentIndex: parentIndex) {
+        } else if let parent, let parentIndex = versions.firstIndex(where: { $0.fileURL == parent }) {
             // Un resultado de esta imagen (p. ej. una edición que acaba de llegar): se añade
             // como versión nueva y se conservan las anteriores, las regiones y «Antes / Después».
-            versions.append(version)
-            currentIndex = versions.count - 1
+            pendingURL = url
+            let token = session
+            Task {
+                let version = await Self.makeVersion(url, parentIndex: parentIndex)
+                guard session == token, pendingURL == url else { return }
+                pendingURL = nil
+                if let existing = versions.firstIndex(where: { $0.fileURL == url }) {
+                    currentIndex = existing
+                } else if let version {
+                    versions.append(version)
+                    currentIndex = versions.count - 1
+                }
+            }
         } else {
             load(url, parent: parent)
         }
@@ -187,7 +274,49 @@ final class PreciseEditModel: ObservableObject {
 
     // MARK: - Regiones
 
+    /// Guarda el estado de las regiones antes de un cambio, para poder deshacerlo.
+    func registerUndo() {
+        undoStack.append(regions)
+        if undoStack.count > 60 { undoStack.removeFirst() }
+        redoStack = []
+    }
+
+    func undo() {
+        guard let previous = undoStack.popLast() else { return }
+        redoStack.append(regions)
+        restore(previous)
+    }
+
+    func redo() {
+        guard let next = redoStack.popLast() else { return }
+        undoStack.append(regions)
+        restore(next)
+    }
+
+    /// Vuelve a un estado guardado sin perder lo último escrito en las instrucciones.
+    private func restore(_ snapshot: [RegionDraft]) {
+        let typed = Dictionary(regions.map { ($0.id, $0.instruction) }, uniquingKeysWith: { first, _ in first })
+        regions = snapshot.map { saved in
+            var region = self.refreshed(saved)
+            if let text = typed[region.id] { region.instruction = text }
+            return region
+        }
+        if let id = selectedRegionID, !regions.contains(where: { $0.id == id }) { selectedRegionID = nil }
+    }
+
+    /// Una referencia guardada mientras aún se preparaba se sustituye por la ya lista.
+    private func refreshed(_ reference: EditReference) -> EditReference {
+        reference.isProcessing ? (readyReferences[reference.id] ?? reference) : reference
+    }
+
+    private func refreshed(_ region: RegionDraft) -> RegionDraft {
+        var region = region
+        if let reference = region.reference { region.reference = refreshed(reference) }
+        return region
+    }
+
     func addRegion(_ rect: CGRect) {
+        registerUndo()
         let region = RegionDraft(rect: rect.clampedToUnit)
         regions.append(region)
         selectedRegionID = region.id
@@ -201,6 +330,8 @@ final class PreciseEditModel: ObservableObject {
     /// Duplica la caja de una región: añade otra caja igual al lado de la última, con la
     /// misma instrucción y la misma referencia (la referencia se envía una sola vez).
     func duplicateBox(of id: UUID) {
+        guard regions.first(where: { $0.id == id })?.kind != .move else { return }
+        registerUndo()
         update(id) { region in
             guard region.kind != .move else { return }
             let last = region.copies.last ?? region.rect
@@ -221,6 +352,7 @@ final class PreciseEditModel: ObservableObject {
     }
 
     func removeCopy(_ index: Int, of id: UUID) {
+        registerUndo()
         update(id) { region in
             guard region.copies.indices.contains(index) else { return }
             region.copies.remove(at: index)
@@ -228,11 +360,15 @@ final class PreciseEditModel: ObservableObject {
     }
 
     func clearRegions() {
+        guard !regions.isEmpty else { return }
+        registerUndo()
         regions.removeAll()
         selectedRegionID = nil
     }
 
     func removeRegion(_ id: UUID) {
+        guard regions.contains(where: { $0.id == id }) else { return }
+        registerUndo()
         regions.removeAll { $0.id == id }
         if selectedRegionID == id { selectedRegionID = nil }
     }
@@ -243,6 +379,8 @@ final class PreciseEditModel: ObservableObject {
     }
 
     func setKind(_ kind: RegionKind, for id: UUID) {
+        guard regions.first(where: { $0.id == id })?.kind != kind else { return }
+        registerUndo()
         update(id) { region in
             region.kind = kind
             if kind == .move && region.target == nil {
@@ -275,6 +413,7 @@ final class PreciseEditModel: ObservableObject {
 
     func setRegionReference(_ url: URL, for id: UUID) {
         let reference = EditReference(url: url)
+        registerUndo()
         update(id) { $0.reference = reference }
         prepare(reference) { [weak self] ready in
             self?.update(id) { if $0.reference?.id == ready.id { $0.reference = ready } }
@@ -306,6 +445,7 @@ final class PreciseEditModel: ObservableObject {
             case .success(let encoded): ready.encoded = encoded
             case .failure(let error): ready.error = error.localizedDescription
             }
+            readyReferences[ready.id] = ready
             completion(ready)
         }
     }
@@ -481,7 +621,7 @@ final class PreciseEditModel: ObservableObject {
                             self.appendVersion(from: output, parent: parentIndex,
                                                select: state.focusedURL == output.stored.fileURL)
                         case .failure(let error):
-                            if !(error is CancellationError) { failures.append(error.localizedDescription) }
+                            if !(error is CancellationError), !(error is ReportedJobError) { failures.append(error.localizedDescription) }
                         }
                     }
                 }

@@ -59,7 +59,7 @@ final class VideoModel: ObservableObject {
             case .i2v: return "photo.on.rectangle"
             case .v2v: return "forward.end"
             case .edit: return "wand.and.stars"
-            case .upscale: return "arrow.up.left.and.arrow.down.right"
+            case .upscale: return "4k.tv"
             }
         }
 

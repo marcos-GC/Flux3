@@ -5,13 +5,22 @@ import Foundation
 /// Lista de resultados guardados en la carpeta de salida.
 @MainActor
 final class HistoryStore: ObservableObject {
-    @Published private(set) var items: [StoredResult] = []
+    @Published private(set) var items: [StoredResult] = [] {
+        didSet { rebuildIndex() }
+    }
+    /// Índice por archivo: evita recorrer toda la lista por cada miniatura visible.
+    private var byURL: [URL: StoredResult] = [:]
+    /// Todo lo guardado agrupado por día, lo más reciente primero (se calcula al cambiar la lista).
+    private(set) var itemsByDay: [DayGroup] = []
     @Published private(set) var isLoading = false
     /// Lo que se ha generado o abierto desde el Historial en esta sesión (la tira del Estudio).
     @Published private(set) var sessionURLs: Set<URL> = []
 
     private let settings: SettingsStore
     private var loadedFolder: URL?
+    /// Solo cuenta la última lectura pedida (si se cambia de carpeta a media lectura).
+    private var loadGeneration = 0
+    private var loadingFolder: URL?
 
     init(settings: SettingsStore) {
         self.settings = settings
@@ -21,13 +30,39 @@ final class HistoryStore: ObservableObject {
     func reload(force: Bool = false) {
         let base = settings.outputFolder
         guard force || loadedFolder != base else { return }
+        // Ya se está leyendo esa carpeta: no se empieza otra vez.
+        if !force, isLoading, loadingFolder == base { return }
+        loadingFolder = base
         isLoading = true
+        let firstLoad = loadedFolder != base
+        loadGeneration += 1
+        let generation = loadGeneration
         Task {
+            if firstLoad {
+                // Primero solo los últimos días: la tira aparece al instante aunque haya miles.
+                let recent = await Task.detached(priority: .userInitiated) {
+                    ResultStore.loadRecent(base: base, days: 3)
+                }.value
+                guard generation == loadGeneration else { return }
+                if !recent.isEmpty { items = merged(recent, base: base) }
+            }
             let loaded = await Task.detached(priority: .userInitiated) { ResultStore.loadAll(base: base) }.value
-            items = loaded
+            guard generation == loadGeneration else { return }
+            items = merged(loaded, base: base)
             loadedFolder = base
+            loadingFolder = nil
             isLoading = false
         }
+    }
+
+    /// Lo leído del disco más lo que se haya guardado mientras se leía (para no perderlo).
+    private func merged(_ loaded: [StoredResult], base: URL) -> [StoredResult] {
+        let known = Set(loaded.map(\.fileURL))
+        let pending = items.filter { sessionURLs.contains($0.fileURL) && !known.contains($0.fileURL)
+            && $0.fileURL.path.hasPrefix(base.path)
+            && FileManager.default.fileExists(atPath: $0.fileURL.path) }
+        guard !pending.isEmpty else { return loaded }
+        return (loaded + pending).sorted { $0.record.createdAt > $1.record.createdAt }
     }
 
     func add(_ result: StoredResult) {
@@ -37,7 +72,7 @@ final class HistoryStore: ObservableObject {
 
     /// Añade a la tira de esta sesión un resultado guardado (p. ej. abierto desde el Historial).
     func includeInSession(_ url: URL) {
-        guard !sessionURLs.contains(url), items.contains(where: { $0.fileURL == url }) else { return }
+        guard !sessionURLs.contains(url), contains(url) else { return }
         sessionURLs.insert(url)
     }
 
@@ -47,10 +82,10 @@ final class HistoryStore: ObservableObject {
     }
 
     func isFavorite(_ url: URL) -> Bool {
-        items.first { $0.fileURL == url }?.record.isFavorite ?? false
+        byURL[url]?.record.isFavorite ?? false
     }
 
-    /// Marca o desmarca el corazón y lo guarda en el .json del resultado.
+    /// Marca o desmarca la estrella y lo guarda en el .json del resultado.
     func toggleFavorite(_ url: URL) {
         guard let index = items.firstIndex(where: { $0.fileURL == url }) else { return }
         var result = items[index]
@@ -69,7 +104,13 @@ final class HistoryStore: ObservableObject {
         var id: Date { day }
     }
 
-    var itemsByDay: [DayGroup] {
+    private func rebuildIndex() {
+        byURL = Dictionary(items.map { ($0.fileURL, $0) }, uniquingKeysWith: { first, _ in first })
+        itemsByDay = Self.groupByDay(items)
+    }
+
+    /// Agrupa por día una lista ya ordenada de más reciente a más antigua.
+    static func groupByDay(_ items: [StoredResult]) -> [DayGroup] {
         let calendar = Calendar.current
         var groups: [DayGroup] = []
         for item in items {
@@ -83,10 +124,23 @@ final class HistoryStore: ObservableObject {
         return groups
     }
 
-    /// Mueve el archivo y su .json a la Papelera.
+    /// Resultado guardado de un archivo (nil si se abrió desde el Mac y no es de la app).
+    func item(for url: URL?) -> StoredResult? {
+        guard let url else { return nil }
+        return byURL[url]
+    }
+
+    func record(for url: URL?) -> GenerationRecord? {
+        item(for: url)?.record
+    }
+
+    func contains(_ url: URL) -> Bool { byURL[url] != nil }
+
+    /// Mueve el archivo y su .json a la Papelera (se pueden recuperar desde la Papelera de macOS).
     func moveToTrash(_ result: StoredResult) {
         NSWorkspace.shared.recycle([result.fileURL, result.metadataURL]) { _, _ in }
         items.removeAll { $0.id == result.id }
+        sessionURLs.remove(result.fileURL)
     }
 
     /// Nombres de modelo presentes, para el filtro.

@@ -39,6 +39,20 @@ final class ResultStoreTests: XCTestCase {
         XCTAssertEqual(loaded.last?.fileURL.lastPathComponent, a.fileURL.lastPathComponent)
     }
 
+    func testLoadRecentReadsOnlyTheLatestDayFolders() throws {
+        let older = Date(timeIntervalSince1970: 1_790_000_000)
+        let newer = older.addingTimeInterval(3 * 86_400)
+        _ = try ResultStore.save(data: Data([1]), mimeType: "image/jpeg", sourceURL: nil,
+                                 base: base, prefix: "x", index: 0, record: record("eeeeeeee5", prompt: "antiguo", date: older))
+        _ = try ResultStore.save(data: Data([2]), mimeType: "image/jpeg", sourceURL: nil,
+                                 base: base, prefix: "x", index: 0, record: record("ffffffff6", prompt: "reciente", date: newer))
+
+        XCTAssertEqual(ResultStore.loadRecent(base: base, days: 1).map(\.record.prompt), ["reciente"])
+        XCTAssertEqual(ResultStore.loadRecent(base: base, days: 5).map(\.record.prompt), ["reciente", "antiguo"])
+        XCTAssertTrue(ResultStore.loadRecent(base: base, days: 0).isEmpty)
+        XCTAssertEqual(ResultStore.loadAll(base: base).count, 2)
+    }
+
     func testFavoriteIsSavedAndOldFilesAreNotFavorite() throws {
         var saved = try ResultStore.save(data: Data([1]), mimeType: "image/jpeg", sourceURL: nil,
                                          base: base, prefix: "x", index: 0, record: record("dddddddd4", prompt: "p", date: Date()))

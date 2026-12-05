@@ -63,7 +63,7 @@ private struct ReferenceThumb: View {
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.border))
         .overlay(alignment: .bottomLeading) {
             Text("Image \(index + 1)")
-                .font(.system(size: 9, weight: .semibold))
+                .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 5)
                 .padding(.vertical, 2)
@@ -82,6 +82,7 @@ private struct ReferenceThumb: View {
                 .buttonStyle(.plain)
                 .padding(3)
                 .help("Quitar")
+                .accessibilityLabel("Quitar")
             }
         }
         .overlay(alignment: .center) {

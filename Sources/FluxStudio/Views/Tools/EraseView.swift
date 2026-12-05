@@ -287,7 +287,7 @@ struct MaskBrushControls: View {
             Image(systemName: icon)
                 .font(.system(size: 13))
                 .frame(width: 30, height: 28)
-                .background(Capsule().fill(Color.white.opacity(0.7)))
+                .background(Capsule().fill(Theme.control))
                 .overlay(Capsule().strokeBorder(Theme.border))
         }
         .buttonStyle(.plain)

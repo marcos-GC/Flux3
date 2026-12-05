@@ -448,6 +448,7 @@ private struct CollageLayersPanel: View {
                 }
                 .buttonStyle(.plain)
                 .help("Añadir objetos (PNG recortados o fotos)")
+                .accessibilityLabel("Añadir objetos")
             }
 
             ScrollView {
@@ -613,7 +614,7 @@ private struct CollageLayersPanel: View {
                 .font(.system(size: 12))
                 .foregroundStyle(color)
                 .frame(maxWidth: .infinity, minHeight: 26)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.7)))
+                .background(RoundedRectangle(cornerRadius: 6).fill(Theme.control))
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.border))
         }
         .buttonStyle(.plain)
@@ -704,7 +705,7 @@ private struct CollageToolbar: View {
         .frame(maxWidth: .infinity)
         .surfaceStyle(cornerRadius: 14)
         // Mismo ancho que la caja de abajo.
-        .frame(maxWidth: 900)
+        .frame(maxWidth: Theme.barWidth)
         .padding(.horizontal, 28)
     }
 
@@ -733,8 +734,11 @@ private struct CollageToolbar: View {
         viewer.cancelCrop()
         do {
             let flattened = try model.saveFlattened()
-            if let url = state.saveCrop(of: flattened, rect: rect, label: "Recorte del collage") {
-                state.readyNotice = ReadyNotice(url: url, label: "Recorte del collage")
+            let state = state
+            state.saveCrop(of: flattened, rect: rect, label: "Recorte del collage") { url in
+                if state.focusedURL != url {
+                    state.readyNotice = ReadyNotice(url: url, label: "Recorte del collage")
+                }
             }
         } catch {
             state.alert = AppAlert(title: "No se ha podido recortar", message: error.localizedDescription)
@@ -813,7 +817,7 @@ private struct CollageBar: View {
                         Image(systemName: "sparkles").font(.system(size: 13, weight: .semibold))
                         Text("Hacer realista").font(.system(size: 13, weight: .semibold))
                     }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.onAction)
                     .padding(.horizontal, 16)
                     .frame(height: 36)
                     .background(Capsule().fill(Theme.action.opacity(model.canGenerate ? 1 : 0.3)))

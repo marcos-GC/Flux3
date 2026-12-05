@@ -19,7 +19,7 @@ struct PreciseEditBar: View {
                                 HStack(spacing: 6) {
                                     Text("\(index + 1)")
                                         .font(.system(size: 10, weight: .bold))
-                                        .foregroundStyle(.white)
+                                        .foregroundStyle(Theme.onRegion)
                                         .frame(width: 16, height: 16)
                                         .background(Circle().fill(Theme.regionColor(index, kind: region.kind)))
                                     Text(region.displayText)
@@ -32,7 +32,7 @@ struct PreciseEditBar: View {
                                 }
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 5)
-                                .background(Capsule().fill(model.selectedRegionID == region.id ? Theme.regionColor(index, kind: region.kind).opacity(0.16) : Color.white.opacity(0.7)))
+                                .background(Capsule().fill(model.selectedRegionID == region.id ? Theme.regionColor(index, kind: region.kind).opacity(0.16) : Theme.control))
                                 .overlay(Capsule().strokeBorder(Theme.border))
                                 .foregroundStyle(Theme.textPrimary)
                             }
@@ -122,7 +122,7 @@ struct PreciseEditBar: View {
                 Button { model.generate(using: state) } label: {
                     Image(systemName: "arrow.up")
                         .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.onAction)
                         .frame(width: 36, height: 36)
                         .background(Circle().fill(Theme.action.opacity(canGenerate ? 1 : 0.3)))
                 }
@@ -130,10 +130,11 @@ struct PreciseEditBar: View {
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(!canGenerate)
                 .help("Generar (⌘↩)")
+                .accessibilityLabel("Generar")
             }
         }
         .padding(14)
-        .frame(maxWidth: 860)
+        .frame(maxWidth: Theme.barWidth)
         .surfaceStyle(cornerRadius: Theme.cornerPromptBar)
         .padding(.horizontal, 28)
         .onChange(of: model.safety) {
@@ -154,7 +155,7 @@ private struct ExtraReferenceChip: View {
     var body: some View {
         HStack(spacing: 5) {
             ZStack {
-                Color(hex: 0xE2E2E2)
+                Theme.placeholder
                 if let thumb = reference.thumbnail { Image(nsImage: thumb).resizable().scaledToFill() }
             }
             .frame(width: 20, height: 20)
@@ -169,7 +170,7 @@ private struct ExtraReferenceChip: View {
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 4)
-        .background(Capsule().fill(Color.white.opacity(0.7)))
+        .background(Capsule().fill(Theme.control))
         .overlay(Capsule().strokeBorder(reference.error == nil ? Theme.border : Theme.danger))
         .help(reference.error ?? reference.url.lastPathComponent)
     }
@@ -210,7 +211,7 @@ struct PromptPanel: View {
             }
             .frame(height: 150)
             .padding(10)
-            .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.75)))
+            .background(RoundedRectangle(cornerRadius: 12).fill(Theme.control))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.border))
         }
         .padding(14)
@@ -247,7 +248,7 @@ struct PromptPanel: View {
                         pill(HStack(spacing: 5) {
                             Text("\(index + 1)")
                                 .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(Theme.onRegion)
                                 .frame(width: 16, height: 16)
                                 .background(Circle().fill(Theme.regionColor(index, kind: region.kind)))
                             Text(region.kind == .edit ? "REGIÓN" : region.kind.spanishName.uppercased())

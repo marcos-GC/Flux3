@@ -223,7 +223,7 @@ struct CropActionButtons: View {
             Button(action: onApply) {
                 Image(systemName: "checkmark")
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.onAction)
                     .frame(width: 28, height: 24)
                     .background(RoundedRectangle(cornerRadius: 7).fill(Theme.action))
                     .contentShape(Rectangle())
@@ -231,6 +231,7 @@ struct CropActionButtons: View {
             .buttonStyle(.plain)
             .keyboardShortcut(.return, modifiers: [])
             .help("Recortar (↩). El recorte se guarda como imagen nueva en la tira; la original no cambia.")
+            .accessibilityLabel("Recortar")
             .padding(axis == .vertical ? Edge.Set.vertical : Edge.Set.leading, 3)
         }
     }

@@ -27,19 +27,24 @@ struct EditToolbar: View {
     var body: some View {
         HStack(spacing: 0) {
             if canGoToOriginal {
-                ToolIconButton(icon: "arrow.uturn.backward",
+                ToolIconButton(icon: "backward.end", label: "Original",
                                help: "Original: volver a la imagen antes de editarla (⌘↑). Las ediciones siguen en la tira.") {
                     goToOriginal()
                 }
                 .keyboardShortcut(.upArrow, modifiers: .command)
                 divider
             }
-            ToolIconButton(icon: "plus.square", help: "Añadir región") { model.addDefaultRegion() }
+            ToolIconButton(icon: "arrow.uturn.backward", help: "Deshacer el último cambio en las regiones (⌘Z)") { model.undo() }
+                .disabled(!model.canUndo)
+            ToolIconButton(icon: "arrow.uturn.forward", help: "Rehacer (⇧⌘Z)") { model.redo() }
+                .disabled(!model.canRedo)
+            divider
+            ToolIconButton(icon: "plus.viewfinder", label: "Región", help: "Añadir región (o arrastra sobre la imagen para dibujarla)") { model.addDefaultRegion() }
                 .disabled(model.compareMode || viewer.isCropping)
             ToolIconButton(icon: model.showRegions ? "square.dashed" : "eye.slash",
                            help: model.showRegions ? "Ocultar regiones" : "Mostrar regiones",
                            isActive: !model.showRegions) { model.showRegions.toggle() }
-            ToolIconButton(icon: "xmark.square", help: "Quitar todas las regiones") { model.clearRegions() }
+            ToolIconButton(icon: "xmark.square", help: "Quitar todas las regiones (se puede deshacer con ⌘Z)") { model.clearRegions() }
                 .disabled(model.regions.isEmpty)
             divider
             ToolIconButton(icon: "arrow.down.to.line", help: "Descargar esta versión") { download() }
@@ -48,7 +53,7 @@ struct EditToolbar: View {
                 confirmReset = true
             }
             divider
-            ToolIconButton(icon: "rectangle.split.2x1",
+            ToolIconButton(icon: "rectangle.split.2x1", label: "Comparar",
                            help: model.parentOfCurrent == nil
                                ? "Antes / Después: esta versión no sale de otra todavía"
                                : "Antes / Después: comparar con la versión de la que sale",
@@ -57,24 +62,6 @@ struct EditToolbar: View {
                 model.compareMode.toggle()
             }
             .disabled(model.parentOfCurrent == nil)
-            ToolIconButton(icon: "crop", help: "Recortar: la versión recortada se guarda como imagen nueva",
-                           isActive: viewer.isCropping) {
-                if viewer.isCropping {
-                    viewer.cancelCrop()
-                } else {
-                    model.compareMode = false
-                    model.selectedRegionID = nil
-                    viewer.startCrop()
-                }
-            }
-            .disabled(model.current == nil)
-            if viewer.isCropping, let version = model.current {
-                CropActionButtons(viewer: viewer, imageAspect: aspect(version.pixelSize)) {
-                    guard let rect = viewer.cropRect else { return }
-                    viewer.cancelCrop()
-                    state.saveCrop(of: version.fileURL, rect: rect)
-                }
-            }
 
             if model.versions.count > 1 {
                 divider
@@ -97,7 +84,7 @@ struct EditToolbar: View {
                             .monospacedDigit()
                     }
                     .foregroundStyle(Theme.textPrimary)
-                    .frame(height: 28)
+                    .frame(height: 32)
                     .padding(.horizontal, 4)
                 }
                 .menuStyle(.borderlessButton)
@@ -111,19 +98,14 @@ struct EditToolbar: View {
             }
 
             Spacer(minLength: 8)
-            ZoomButtons(zoom: $model.zoom, pan: $model.pan)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .frame(maxWidth: .infinity)
         .surfaceStyle(cornerRadius: 14)
         // Mismo ancho que la caja de abajo.
-        .frame(maxWidth: 860)
+        .frame(maxWidth: Theme.barWidth)
         .padding(.horizontal, 28)
-    }
-
-    private func aspect(_ size: CGSize) -> CGFloat {
-        size.height > 0 ? size.width / size.height : 1
     }
 
     private var divider: some View {
@@ -139,5 +121,41 @@ struct EditToolbar: View {
             try? FileManager.default.removeItem(at: dest)
             try? FileManager.default.copyItem(at: version.fileURL, to: dest)
         }
+    }
+}
+
+/// Zoom y recorte de Editar, arriba a la derecha: en el mismo sitio que en las demás herramientas.
+struct EditViewerControls: View {
+    @EnvironmentObject private var model: PreciseEditModel
+    @EnvironmentObject private var state: AppState
+    @ObservedObject var viewer: ViewerZoom
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if viewer.isCropping, let version = model.current {
+                CropActionButtons(viewer: viewer, imageAspect: aspect(version.pixelSize)) {
+                    guard let rect = viewer.cropRect else { return }
+                    viewer.cancelCrop()
+                    state.saveCrop(of: version.fileURL, rect: rect)
+                }
+            } else {
+                ZoomButtons(zoom: $model.zoom, pan: $model.pan)
+                Rectangle().fill(Theme.border).frame(width: 1, height: 18).padding(.horizontal, 4)
+                ToolIconButton(icon: "crop", help: model.compareMode
+                    ? "Termina la comparación para recortar"
+                    : "Recortar: el recorte se guarda como imagen nueva en la tira; la original no cambia") {
+                    model.selectedRegionID = nil
+                    viewer.startCrop()
+                }
+                .disabled(model.current == nil || model.compareMode)
+            }
+        }
+        .padding(.vertical, 2)
+        .padding(.horizontal, 6)
+        .surfaceStyle(cornerRadius: 12)
+    }
+
+    private func aspect(_ size: CGSize) -> CGFloat {
+        size.height > 0 ? size.width / size.height : 1
     }
 }

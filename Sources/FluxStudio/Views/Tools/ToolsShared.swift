@@ -9,7 +9,7 @@ struct ToolBarContainer<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10, content: content)
             .padding(14)
-            .frame(maxWidth: 900)
+            .frame(maxWidth: Theme.barWidth)
             .surfaceStyle(cornerRadius: Theme.cornerPromptBar)
             .padding(.horizontal, 28)
     }
@@ -35,7 +35,7 @@ struct ToolGenerateControls: View {
             Button(action: action) {
                 Image(systemName: "arrow.up")
                     .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.onAction)
                     .frame(width: 36, height: 36)
                     .background(Circle().fill(Theme.action.opacity(enabled ? 1 : 0.3)))
             }
@@ -43,6 +43,7 @@ struct ToolGenerateControls: View {
             .keyboardShortcut(.return, modifiers: .command)
             .disabled(!enabled) // se puede lanzar otra aunque haya alguna en marcha
             .help("Generar (⌘↩)")
+            .accessibilityLabel("Generar")
         }
     }
 }

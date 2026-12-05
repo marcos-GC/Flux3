@@ -144,7 +144,7 @@ struct FillBar: View {
                 if let url = chooseImages(allowsMultiple: false).first { model.loadReference(url) }
             } label: {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 10).fill(isDropTarget ? Theme.region.opacity(0.1) : Color.white.opacity(0.7))
+                    RoundedRectangle(cornerRadius: 10).fill(isDropTarget ? Theme.region.opacity(0.1) : Theme.control)
                     if let reference = model.reference {
                         Image(nsImage: reference.image).resizable().scaledToFill()
                     } else if model.referenceLoading {
@@ -152,7 +152,7 @@ struct FillBar: View {
                     } else {
                         VStack(spacing: 3) {
                             Image(systemName: "photo.badge.plus").font(.system(size: 15))
-                            Text("Referencia").font(.system(size: 9, weight: .medium))
+                            Text("Referencia").font(.system(size: 10, weight: .medium))
                         }
                         .foregroundStyle(Theme.textSecondary)
                     }
@@ -180,6 +180,7 @@ struct FillBar: View {
                 .buttonStyle(.plain)
                 .offset(x: 5, y: -5)
                 .help("Quitar la referencia")
+                .accessibilityLabel("Quitar la referencia")
             }
         }
     }

@@ -311,7 +311,7 @@ final class AssistantStore: ObservableObject {
             edit.addExtraReferences(Array(urls.dropFirst()))
             edit.manualPrompt = suggestion.prompt
             if let r = suggestion.resolution {
-                edit.resolution = state.imageModel.convertResolution(r, forEdit: true)
+                edit.setResolution(state.imageModel.convertResolution(r, forEdit: true))
             }
             state.notice = "Prompt del asistente en Editar · «Ver prompt» para revisarlo"
         case .generate:

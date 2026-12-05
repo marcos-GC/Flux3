@@ -20,7 +20,10 @@ final class ToolImage {
 
     static func load(_ url: URL) async throws -> ToolImage {
         let size = await Task.detached(priority: .userInitiated) { ImageEncoder.uploadSize(fileURL: url) }.value
-        guard let size, let image = NSImage(contentsOf: url) else { throw ImageEncoder.EncodeError.unreadable }
+        // Se decodifica fuera del hilo principal (una foto 4K tarda lo bastante como para dar un tirón).
+        guard let size, let image = await ThumbnailLoader.load(url, maxPixelSize: 4096) else {
+            throw ImageEncoder.EncodeError.unreadable
+        }
         return ToolImage(url: url, image: image, size: CGSize(width: size.width, height: size.height))
     }
 
@@ -36,12 +39,6 @@ final class ToolImage {
     }
 }
 
-struct ToolResult: Identifiable {
-    let id = UUID()
-    let url: URL
-    let image: NSImage
-}
-
 /// Ejecuta una petición de herramienta y guarda sus resultados.
 @MainActor
 final class ToolRunner: ObservableObject {
@@ -49,14 +46,7 @@ final class ToolRunner: ObservableObject {
     @Published private(set) var runningCount = 0
     var isRunning: Bool { runningCount > 0 }
     @Published private(set) var status = ""
-    @Published var results: [ToolResult] = []
-    @Published var selectedID: UUID?
-
     private var tasks: [UUID: Task<Void, Never>] = [:]
-
-    var current: ToolResult? {
-        results.first { $0.id == selectedID } ?? results.last
-    }
 
     func run<Body: Encodable & Sendable>(
         state: AppState, endpoint: BFLEndpoint, modelName: String, prompt: String, body: Body,
@@ -103,13 +93,10 @@ final class ToolRunner: ObservableObject {
                 ) { [weak self] phase, _, _ in
                     self?.status = PreciseEditModel.describe(phase)
                 }
-                if let image = NSImage(data: output.data) {
-                    let result = ToolResult(url: output.stored.fileURL, image: image)
-                    self?.results.append(result)
-                    self?.selectedID = result.id
-                }
                 onDone?(output.stored.fileURL)
             } catch is CancellationError {
+            } catch is ReportedJobError {
+                // Ya está en la tira como hueco de error con «Reintentar».
             } catch let error as URLError where error.code == .cancelled {
             } catch {
                 state.alert = AppAlert(title: "No se ha podido completar", message: error.localizedDescription)
@@ -121,11 +108,6 @@ final class ToolRunner: ObservableObject {
         tasks.values.forEach { $0.cancel() }
     }
 
-    /// Olvida los resultados mostrados; lo que esté en marcha sigue y se guarda en la tira.
-    func clear() {
-        results = []
-        selectedID = nil
-    }
 }
 
 /// Base común: imagen de entrada, tolerancia, formato, semilla y ejecución.
@@ -148,32 +130,43 @@ class BaseToolModel: ObservableObject {
 
     var seed: Int? { Int(seedText.trimmingCharacters(in: .whitespaces)) }
 
+    /// Imagen que se está cargando (si se pide otra mientras tanto, gana la última).
+    private var loadingURL: URL?
+
     func load(_ url: URL) {
+        willChangeInput()
         isLoading = true
+        loadingURL = url
         Task {
             do {
-                input = try await ToolImage.load(url)
+                let loaded = try await ToolImage.load(url)
+                guard loadingURL == url else { return }
+                input = loaded
                 loadError = nil
                 didLoadInput()
             } catch {
+                guard loadingURL == url else { return }
                 loadError = "«\(url.lastPathComponent)»: \(error.localizedDescription)"
             }
+            loadingURL = nil
             isLoading = false
         }
     }
 
-    /// Para que cada herramienta reinicie su estado al cambiar de imagen.
+    /// Justo antes de cambiar de imagen (para guardar el trabajo a medias de la actual).
+    func willChangeInput() {}
+
+    /// Para que cada herramienta ajuste su estado al cambiar de imagen.
     func didLoadInput() {}
 
     func reset() {
-        runner.clear()
         input = nil
         loadError = nil
     }
 
     /// Carga la imagen seleccionada en el Estudio si no es ya la de entrada.
     func sync(with url: URL?) {
-        guard let url, input?.url != url, !isLoading else { return }
+        guard let url, input?.url != url, loadingURL != url else { return }
         load(url)
     }
 }
@@ -282,8 +275,24 @@ class MaskToolModel: BaseToolModel {
     /// Vértices del polígono que se está dibujando (normalizados 0–1). Se cierra al pulsar el primero.
     @Published var pendingPolygon: [CGPoint] = []
 
+    /// Lo pintado en cada imagen durante la sesión: al volver a una imagen, su máscara sigue ahí.
+    private struct SavedMask {
+        var strokes: [MaskStroke]
+        var inverted: Bool
+    }
+    private var savedMasks: [URL: SavedMask] = [:]
+
+    override func willChangeInput() {
+        guard let url = input?.url else { return }
+        savedMasks[url] = strokes.isEmpty && !inverted ? nil : SavedMask(strokes: strokes, inverted: inverted)
+    }
+
     override func didLoadInput() {
         clearMask()
+        if let url = input?.url, let saved = savedMasks[url] {
+            strokes = saved.strokes
+            inverted = saved.inverted
+        }
     }
 
     func add(_ stroke: MaskStroke) {
@@ -510,7 +519,7 @@ final class DeblurModel: BaseToolModel {
     func generate(state: AppState) {
         guard let input else { return }
         let seed = seed, safety = safety, format = format
-        runner.run(state: state, endpoint: .deblur, modelName: "Deblur", prompt: "Quitar desenfoque", source: input.url) {
+        runner.run(state: state, endpoint: .deblur, modelName: "Enfocar", prompt: "Quitar desenfoque", source: input.url) {
             let encoded = try await input.encoded()
             return DeblurRequest(image: encoded.base64, seed: seed, safetyTolerance: safety, outputFormat: format)
         }

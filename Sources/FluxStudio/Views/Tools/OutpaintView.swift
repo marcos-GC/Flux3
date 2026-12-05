@@ -80,7 +80,7 @@ private struct SizeField: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
-        .background(Capsule().fill(Color.white.opacity(0.7)))
+        .background(Capsule().fill(Theme.control))
         .overlay(Capsule().strokeBorder(Theme.border))
         .onAppear { text = String(value) }
         .onChange(of: value) { if !focused { text = String(value) } }
@@ -116,7 +116,7 @@ struct OutpaintCanvas: View {
             ZStack(alignment: .topLeading) {
                 // Lienzo
                 RoundedRectangle(cornerRadius: 4)
-                    .fill(Color.white.opacity(0.6))
+                    .fill(Theme.control)
                     .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.region, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])))
                     .frame(width: cw, height: ch)
                     .offset(x: origin.x, y: origin.y)

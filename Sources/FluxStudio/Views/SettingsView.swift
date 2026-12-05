@@ -27,7 +27,7 @@ struct SettingsView: View {
                     SectionLabel("API key de Black Forest Labs")
                     HStack(spacing: 6) {
                         Image(systemName: settings.hasAPIKey ? "checkmark.seal.fill" : "exclamationmark.circle")
-                            .foregroundStyle(settings.hasAPIKey ? Color.green : Theme.danger)
+                            .foregroundStyle(settings.hasAPIKey ? Theme.success : Theme.danger)
                         Text(settings.hasAPIKey ? "Hay una clave guardada en el Llavero." : "Todavía no hay ninguna clave guardada.")
                             .font(.system(size: 13))
                     }
@@ -82,7 +82,7 @@ struct SettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 6) {
                         Image(systemName: settings.hasAnthropicKey ? "checkmark.seal.fill" : "circle.dashed")
-                            .foregroundStyle(settings.hasAnthropicKey ? Color.green : Theme.textSecondary)
+                            .foregroundStyle(settings.hasAnthropicKey ? Theme.success : Theme.textSecondary)
                         Text(settings.hasAnthropicKey ? "Hay una clave de Anthropic guardada en el Llavero." : "Sin clave de Anthropic.")
                             .font(.system(size: 13))
                     }
@@ -121,6 +121,19 @@ struct SettingsView: View {
                 }
 
                 card {
+                    SectionLabel("Apariencia")
+                    Picker("Apariencia", selection: $settings.appearance) {
+                        ForEach(AppAppearance.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(maxWidth: 340)
+                    Text("«Sistema» sigue el modo claro u oscuro de macOS.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+
+                card {
                     SectionLabel("Región de la API")
                     Picker("Región", selection: $settings.region) {
                         ForEach(APIRegion.allCases) { Text($0.displayName).tag($0) }
@@ -151,7 +164,7 @@ struct SettingsView: View {
                         ForEach(OutputFormat.allCases) { Text($0.label).tag($0) }
                     }
                     .frame(maxWidth: 340)
-                    Text("Se usa en las herramientas que lo admiten (Ampliar, Borrar, Deblur, Probador). FLUX 3.1 Image lo usa si es JPEG o PNG (con WebP, JPEG); FLUX 3 Image elige el formato él solo.")
+                    Text("Se usa en las herramientas que lo admiten (Ampliar, Borrar, Enfocar, Probador). FLUX 3.1 Image lo usa si es JPEG o PNG (con WebP, JPEG); FLUX 3 Image elige el formato él solo.")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.textSecondary)
                 }

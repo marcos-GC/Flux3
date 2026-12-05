@@ -4,6 +4,16 @@ import SwiftUI
 /// Barra de prompt flotante, centrada abajo.
 struct PromptBarView: View {
     @EnvironmentObject private var state: AppState
+
+    var body: some View {
+        PromptBarContent(draft: state.draft)
+    }
+}
+
+private struct PromptBarContent: View {
+    @EnvironmentObject private var state: AppState
+    /// Se observa aquí (y solo aquí) para que teclear no redibuje el resto de la app.
+    @ObservedObject var draft: PromptDraft
     @EnvironmentObject private var settings: SettingsStore
     @FocusState private var focused: Bool
     @State private var showSettings = false
@@ -13,7 +23,22 @@ struct PromptBarView: View {
             if !state.references.isEmpty {
                 ReferenceTray()
             }
-            TextField("Describe la imagen que quieres generar…", text: $state.prompt, axis: .vertical)
+            if state.focusedImageForGenerate != nil {
+                // Con una imagen seleccionada: qué hacer con ella al generar (se recuerda; no se pregunta).
+                HStack(spacing: 8) {
+                    Image(systemName: "photo")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.textSecondary)
+                    Text("Con la imagen seleccionada:")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.textSecondary)
+                    SegmentedPills(options: FocusedImageUse.allCases, selection: $state.focusedUse,
+                                   label: { $0.title }, help: { $0.help })
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 6)
+            }
+            TextField(placeholder, text: $draft.text, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.textPrimary)
@@ -76,7 +101,7 @@ struct PromptBarView: View {
 
                 PromptLibraryMenu(library: state.library)
 
-                PromptEnhanceButton(text: $state.prompt) {
+                PromptEnhanceButton(text: $draft.text) {
                     PromptEnhancer.Context(
                         kind: .image,
                         referenceCount: state.references.count,
@@ -99,7 +124,7 @@ struct PromptBarView: View {
                 Button { state.requestGenerate() } label: {
                     Image(systemName: "arrow.up")
                         .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.onAction)
                         .frame(width: 36, height: 36)
                         .background(Circle().fill(Theme.action.opacity(state.canGenerate ? 1 : 0.3)))
                 }
@@ -107,20 +132,22 @@ struct PromptBarView: View {
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(!state.canGenerate)
                 .help("Generar (⌘↩)")
+                .accessibilityLabel("Generar")
             }
         }
         .padding(14)
-        .frame(maxWidth: 820)
+        .frame(maxWidth: Theme.barWidth)
         .surfaceStyle(cornerRadius: Theme.cornerPromptBar)
         .padding(.horizontal, 28)
         .onAppear { focused = true }
-        .confirmationDialog("¿Qué hago con la imagen seleccionada?", isPresented: $state.askFocusedUse) {
-            Button("Editar esta imagen") { state.generateImage(using: .edit) }
-            Button("Usarla como referencia") { state.generateImage(using: .reference) }
-            Button("Crear una imagen nueva") { state.generateImage(using: .ignore) }
-            Button("Cancelar", role: .cancel) {}
-        } message: {
-            Text("Editar: el prompt describe el cambio que quieres en ella. Referencia: se suma a las referencias para inspirar una imagen nueva. Nueva: se ignora y solo cuenta el prompt.")
+    }
+
+    private var placeholder: String {
+        guard state.focusedImageForGenerate != nil else { return "Describe la imagen que quieres generar…" }
+        switch state.focusedUse {
+        case .ignore: return "Describe la imagen que quieres generar…"
+        case .edit: return "Describe el cambio que quieres en la imagen seleccionada…"
+        case .reference: return "Describe la imagen nueva (la seleccionada se usa como referencia)…"
         }
     }
 }

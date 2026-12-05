@@ -16,7 +16,7 @@ enum AppMode: String, CaseIterable, Identifiable {
         case .outpaint: return "Ampliar"
         case .erase: return "Borrar"
         case .tryOn: return "Probador"
-        case .deblur: return "Deblur"
+        case .deblur: return "Enfocar"
         case .video: return "Vídeo"
         case .history: return "Historial"
         case .library: return "Prompts"
@@ -27,12 +27,12 @@ enum AppMode: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .generate: return "sparkles"
-        case .preciseEdit: return "selection.pin.in.out"
+        case .preciseEdit: return "pencil.and.outline"
         case .fill: return "paintbrush"
         case .outpaint: return "arrow.up.left.and.arrow.down.right"
         case .erase: return "eraser"
         case .tryOn: return "tshirt"
-        case .deblur: return "camera.aperture"
+        case .deblur: return "camera.viewfinder"
         case .video: return "film"
         case .history: return "clock.arrow.circlepath"
         case .library: return "books.vertical"
@@ -48,6 +48,7 @@ enum ToolNames {
         "Editar con precisión": "Editar",
         "Outpainting": "Ampliar",
         "Probador virtual": "Probador",
+        "Deblur": "Enfocar",
     ]
 
     static func display(_ model: String) -> String {

@@ -17,7 +17,7 @@ struct VideoBar: View {
 
     private var focusedIsVideo: Bool { VideoModel.isVideo(state.focusedURL) }
     private var focusedIsImage: Bool { state.focusedURL != nil && !focusedIsVideo }
-    private var focusedRecord: StoredResult? { history.items.first { $0.fileURL == state.focusedURL } }
+    private var focusedRecord: StoredResult? { history.item(for: state.focusedURL) }
 
     var body: some View {
         ToolBarContainer {
@@ -59,7 +59,7 @@ struct VideoBar: View {
                     toggleChip("hare", "Borrador rápido", isOn: $model.draft)
                         .help("Vista previa rápida y barata en HD. Si te gusta, «Renderizar a calidad final».")
                 case .upscale:
-                    ChipPicker(icon: "arrow.up.left.and.arrow.down.right", title: "Factor", options: [1.5, 2.0, 2.5, 3.0],
+                    ChipPicker(icon: "4k.tv", title: "Factor", options: [1.5, 2.0, 2.5, 3.0],
                                selection: $model.upscaleFactor, label: { "×\($0.formatted(.number.precision(.fractionLength(0...1))))" })
                     ChipPicker(icon: "sparkle", title: "Creatividad", options: [0, 1],
                                selection: $model.creativity, label: { $0 == 0 ? "Fiel al original" : "Añadir detalle" })
@@ -133,7 +133,7 @@ struct VideoBar: View {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .foregroundStyle(model.mode == mode ? Color.white : Theme.textPrimary)
+                    .foregroundStyle(model.mode == mode ? Theme.onAction : Theme.textPrimary)
                     .background(Capsule().fill(model.mode == mode ? Theme.action : .clear))
                     .contentShape(Capsule())
                 }
@@ -141,7 +141,7 @@ struct VideoBar: View {
             }
         }
         .padding(3)
-        .background(Capsule().fill(Color.white.opacity(0.6)))
+        .background(Capsule().fill(Theme.control))
         .overlay(Capsule().strokeBorder(Theme.border))
     }
 
@@ -159,7 +159,7 @@ struct VideoBar: View {
             ChipPicker(icon: "viewfinder", title: "Resolución final", options: Flux3Video.resolutions,
                        selection: $model.finalResolution, label: { Flux3Video.resolutionLabel($0) })
             Button { model.renderFinal(state: state, item: item) } label: {
-                Chip(icon: "sparkles", text: "Renderizar a calidad final", isActive: true)
+                Chip(icon: "checkmark.seal", text: "Renderizar a calidad final", isActive: true)
             }
             .buttonStyle(.plain)
             .disabled(runner.isRunning)
@@ -286,7 +286,7 @@ struct VideoBar: View {
                     let x = CGFloat(min(frame.seconds, total) / max(total, 1)) * (geo.size.width - 14)
                     Text("\(index + 1)")
                         .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.onRegion)
                         .frame(width: 14, height: 14)
                         .background(Circle().fill(Theme.region))
                         .offset(x: x)
@@ -296,7 +296,7 @@ struct VideoBar: View {
         }
         .frame(height: 18)
         .overlay(alignment: .trailing) {
-            Text("\(Int(total)) s").font(.system(size: 9)).foregroundStyle(Theme.textSecondary).offset(y: 12)
+            Text("\(Int(total)) s").font(.system(size: 10)).foregroundStyle(Theme.textSecondary).offset(y: 12)
         }
     }
 }
