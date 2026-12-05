@@ -101,7 +101,8 @@ enum ThumbnailDiskCache {
 
     static func write(_ image: CGImage, to file: URL) {
         // Con transparencia (recortes del collage) no se guarda: el JPEG la perdería.
-        guard [.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo) else { return }
+        let opaque: [CGImageAlphaInfo] = [.none, .noneSkipFirst, .noneSkipLast]
+        guard opaque.contains(image.alphaInfo) else { return }
         guard let destination = CGImageDestinationCreateWithURL(
             file as CFURL, UTType.jpeg.identifier as CFString, 1, nil
         ) else { return }
