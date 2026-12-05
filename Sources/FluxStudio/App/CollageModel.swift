@@ -179,12 +179,14 @@ final class CollageModel: ObservableObject {
 
     init(settings: SettingsStore) {
         self.settings = settings
-        self.safety = SafetyTolerance.clamp(settings.defaultSafety, for: .flux3Image)
+        self.safety = SafetyTolerance.clamp(settings.defaultSafety, for: settings.imageModel.endpoint)
         // Autoguardado: un poco después del último cambio.
         autosave = objectWillChange
             .debounce(for: .seconds(1.2), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.saveIfNeeded() }
         reloadRecentProjects()
+        model = settings.imageModel
+        resolution = settings.imageModel.convertResolution(resolution, forEdit: true)
     }
 
     var selected: CollageLayer? { layers.first { $0.id == selectedID } }
@@ -203,7 +205,7 @@ final class CollageModel: ObservableObject {
             }
         }
         base = newBase
-        resolution = Self.suggestedResolution(for: newBase.size)
+        resolution = Self.suggestedResolution(for: newBase.size, model: model)
     }
 
     /// Añade imágenes como capas. Si aún no hay base, la primera pasa a ser la base.
@@ -244,14 +246,23 @@ final class CollageModel: ObservableObject {
         projectCreated = Date()
     }
 
-    static func suggestedResolution(for size: CGSize) -> String {
-        let mp = size.width * size.height / 1_000_000
-        switch mp {
-        case ..<1.3: return "1k"
-        case ..<3: return "1.5k"
-        case ..<7: return "2k"
-        default: return "4k"
+    static func suggestedResolution(for size: CGSize, model: ImageModel = .flux3) -> String {
+        model.suggestedEditResolution(width: size.width, height: size.height)
+    }
+
+    /// Modelo de imagen elegido (lo fija AppState).
+    @Published private(set) var model: ImageModel = .default
+
+    /// Reajusta las opciones al cambiar de modelo.
+    func adapt(to newModel: ImageModel) {
+        guard newModel != model else { return }
+        model = newModel
+        if let base {
+            resolution = Self.suggestedResolution(for: base.size, model: newModel)
+        } else {
+            resolution = newModel.convertResolution(resolution, forEdit: true)
         }
+        safety = SafetyTolerance.clamp(safety, for: newModel.endpoint)
     }
 
     // MARK: Capas
@@ -554,16 +565,19 @@ final class CollageModel: ObservableObject {
             for layer in layers where layer.isVisible && !originals.contains(layer.sourceURL) {
                 originals.append(layer.sourceURL)
             }
-            originals = Array(originals.prefix(Flux3Image.maxReferenceImages - 1))
+            originals = Array(originals.prefix(ImageModel.maxReferenceImages - 1))
         }
         let refs = originals
         let prompt = CollagePrompt.build(extra: extraPrompt, referenceCount: refs.count)
         let note = extraPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let summary = note.isEmpty ? "Collage realista (\(layers.filter(\.isVisible).count) objetos)" : "Collage realista: \(note)"
-        let res = resolution, st = safety
+        let model = model
+        let options = FluxImageOptions(aspectRatio: model.editAspectRatio, resolution: resolution,
+                                       safetyTolerance: safety, grounding: .off,
+                                       outputFormat: settings.imageOutputFormat)
         for _ in 0..<max(1, min(4, count)) {
             runner.run(
-                state: state, endpoint: .flux3Image, modelName: "Collage", prompt: summary,
+                state: state, endpoint: model.endpoint, modelName: "Collage", prompt: summary,
                 referenceCount: refs.count, source: collageURL,
                 onDone: { url in
                     // Aviso «Listo · Ver» aunque sigas en el collage.
@@ -577,8 +591,7 @@ final class CollageModel: ObservableObject {
                     }
                     return list
                 }.value
-                return Flux3ImageRequest(prompt: prompt, images: images, aspectRatio: "auto",
-                                         resolution: res, safetyTolerance: st, grounding: false)
+                return model.request(prompt: prompt, images: images, options: options)
             }
         }
     }
@@ -837,7 +850,7 @@ extension CollageModel {
         selectedID = nil
         brushMode = nil
         extraPrompt = file.extraPrompt
-        resolution = file.resolution
+        resolution = model.convertResolution(file.resolution, forEdit: true)
         sendOriginals = file.sendOriginals
         undoStack = []
         redoStack = []

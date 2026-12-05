@@ -21,11 +21,20 @@ struct FillBar: View {
             HStack(alignment: .top, spacing: 12) {
                 referenceSlot
                 VStack(alignment: .leading, spacing: 6) {
-                    TextField("Qué quieres en la zona pintada (mejor en inglés, p. ej. «a green velvet armchair»)",
-                              text: $model.prompt, axis: .vertical)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 14))
-                        .lineLimit(1...4)
+                    HStack(alignment: .top, spacing: 8) {
+                        TextField("Qué quieres en la zona pintada (mejor en inglés, p. ej. «a green velvet armchair»)",
+                                  text: $model.prompt, axis: .vertical)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 14))
+                            .lineLimit(1...4)
+                        PromptEnhanceButton(text: $model.prompt) {
+                            PromptEnhancer.Context(
+                                kind: .edit,
+                                editField: model.model.supportsMask ? .mask : .regionEdit,
+                                regionHasReference: model.reference != nil
+                            )
+                        }
+                    }
                     if showPrompt {
                         Text(model.sentPrompt ?? "Pinta primero la zona que quieres cambiar.")
                             .font(.system(size: 11, design: .monospaced))
@@ -41,7 +50,9 @@ struct FillBar: View {
                     Chip(icon: "text.alignleft", text: "Ver prompt", isActive: showPrompt)
                 }
                 .buttonStyle(.plain)
-                .help("El texto exacto que se envía a FLUX 3 Image")
+                .help(model.model.supportsMask
+                      ? "El texto exacto que se envía a \(model.model.displayName); la zona pintada va aparte, como máscara"
+                      : "El texto exacto que se envía a \(model.model.displayName)")
                 Text(hint)
                     .font(.system(size: 12))
                     .foregroundStyle(model.isEraser && model.maskIsEmpty ? Theme.danger : Theme.textSecondary)
@@ -62,31 +73,56 @@ struct FillBar: View {
         if model.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "Describe qué quieres en la zona pintada."
         }
+        if model.model.supportsMask {
+            return "La zona pintada va como máscara: lo de fuera queda idéntico, píxel a píxel."
+        }
         return model.pasteOnlyMask ? "Solo cambiará lo pintado; el resto queda igual." : "Se guardará la imagen entera que devuelva FLUX."
     }
 
     @ViewBuilder
     private var fillSettings: some View {
         HStack {
-            SectionLabel("Resolución")
+            SectionLabel("Modelo")
             Spacer()
-            Picker("", selection: $model.resolution) {
-                ForEach(Flux3Image.resolutions, id: \.self) { Text(Flux3Image.resolutionLabel($0)).tag($0) }
+            Picker("", selection: Binding(get: { state.settings.imageModel }, set: { state.settings.imageModel = $0 })) {
+                ForEach(ImageModel.allCases) { Text($0.displayName).tag($0) }
             }
             .labelsHidden()
             .frame(width: 160)
         }
-        Toggle("Pegar solo en la zona pintada", isOn: $model.pasteOnlyMask)
-            .font(.system(size: 12))
-            .help("Del resultado de FLUX solo se copia lo pintado sobre tu foto: el resto queda idéntico")
-        if model.pasteOnlyMask {
+        HStack {
+            SectionLabel("Resolución")
+            Spacer()
+            Picker("", selection: $model.resolution) {
+                ForEach(model.model.editResolutions, id: \.self) { Text(ImageModel.resolutionLabel($0)).tag($0) }
+            }
+            .labelsHidden()
+            .frame(width: 160)
+        }
+        QualityModeControl(model: model.model, quality: $model.quality)
+        if model.model.supportsMask {
+            // FLUX 3.1 recibe la máscara: blanco cambia, negro queda idéntico y el borde gris mezcla.
             sliderRow("Ampliar zona", value: $model.grow, range: 0...30,
-                      help: "Agranda la zona pintada al pegar para que no quede un hueco en el borde")
-            sliderRow("Suavizar borde", value: $model.feather, range: 0...60,
-                      help: "Anchura de la transición entre el resultado y tu foto. Si se nota la costura, súbelo")
-            Text("Medidas para una foto de unos 2000 px; se ajustan al tamaño real.")
+                      help: "Agranda la zona pintada para dejar sitio a sombras y reflejos")
+            sliderRow("Suavizar borde", value: $model.feather, range: 0...30,
+                      help: "Franja gris del borde de la máscara. Mejor estrecha: una franja ancha deja «fantasmas»")
+            Text("Medidas para una foto de unos 2000 px; se ajustan al tamaño real. Si lo nuevo o su sombra necesita salirse de la zona, píntala más holgada o usa Editar.")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            Toggle("Pegar solo en la zona pintada", isOn: $model.pasteOnlyMask)
+                .font(.system(size: 12))
+                .help("Del resultado de FLUX solo se copia lo pintado sobre tu foto: el resto queda idéntico")
+            if model.pasteOnlyMask {
+                sliderRow("Ampliar zona", value: $model.grow, range: 0...30,
+                          help: "Agranda la zona pintada al pegar para que no quede un hueco en el borde")
+                sliderRow("Suavizar borde", value: $model.feather, range: 0...60,
+                          help: "Anchura de la transición entre el resultado y tu foto. Si se nota la costura, súbelo")
+                Text("Medidas para una foto de unos 2000 px; se ajustan al tamaño real.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.textSecondary)
+            }
         }
     }
 

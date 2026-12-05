@@ -22,13 +22,15 @@ public struct BFLStatus: RawRepresentable, Hashable, Codable, Sendable, CustomSt
     public static let requestModerated = BFLStatus(rawValue: "Request Moderated")
     public static let contentModerated = BFLStatus(rawValue: "Content Moderated")
     public static let taskNotFound = BFLStatus(rawValue: "Task not found")
+    /// Estado final de fallo que la API documenta junto a los demás.
+    public static let noCardGenerated = BFLStatus(rawValue: "No Card Generated")
 
     public enum Kind: Sendable { case running, success, failure }
 
     public var kind: Kind {
         switch self {
         case .ready: return .success
-        case .error, .requestModerated, .contentModerated, .taskNotFound: return .failure
+        case .error, .requestModerated, .contentModerated, .taskNotFound, .noCardGenerated: return .failure
         default: return .running // Pending, Reasoning, Generating y cualquier estado nuevo
         }
     }
@@ -43,6 +45,7 @@ public struct BFLStatus: RawRepresentable, Hashable, Codable, Sendable, CustomSt
         case .requestModerated: return "Entrada moderada"
         case .contentModerated: return "Resultado moderado"
         case .taskNotFound: return "Tarea no encontrada"
+        case .noCardGenerated: return "Sin resultado"
         default: return rawValue
         }
     }

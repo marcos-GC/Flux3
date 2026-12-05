@@ -99,6 +99,43 @@ final class BFLClientTests: XCTestCase {
         XCTAssertEqual(log.all.count, 2)
     }
 
+    func testFailedTaskReturnedAs503StopsWithReasons() async {
+        let log = RequestLog()
+        MockURLProtocol.handler = { request in
+            log.append(request)
+            return (503, Data(#"{"id":"x","status":"Request Moderated","details":{"Moderation Reasons":["Derivative Works Filter"]}}"#.utf8))
+        }
+        let client = BFLClient(apiKey: "KEY", region: .eu, session: session)
+        do {
+            _ = try await client.poll(URL(string: "https://api.eu.bfl.ai/v1/get_result?id=x")!, interval: 0.01, timeout: 10) { _ in }
+            XCTFail("debería fallar")
+        } catch let error as BFLError {
+            XCTAssertEqual(error, .taskFailed(status: .requestModerated, detail: "Derivative Works Filter"))
+            XCTAssertTrue(error.errorDescription!.contains("Derivative Works Filter"))
+            XCTAssertEqual(log.all.count, 1)
+        } catch {
+            XCTFail("error inesperado: \(error)")
+        }
+    }
+
+    func testNoCardGeneratedIsAFailure() async {
+        MockURLProtocol.handler = { _ in (200, Data(#"{"status":"No Card Generated"}"#.utf8)) }
+        let client = BFLClient(apiKey: "KEY", region: .eu, session: session)
+        do {
+            _ = try await client.poll(URL(string: "https://api.eu.bfl.ai/v1/get_result?id=x")!, interval: 0.01, timeout: 10) { _ in }
+            XCTFail("debería fallar")
+        } catch let error as BFLError {
+            XCTAssertEqual(error, .taskFailed(status: .noCardGenerated, detail: nil))
+        } catch {
+            XCTFail("error inesperado: \(error)")
+        }
+    }
+
+    func testSettledCostIsDecoded() throws {
+        let poll = try JSONDecoder().decode(PollResponse.self, from: Data(#"{"status":"Ready","cost":"7.5","result":{"sample":"https://cdn.example/x.jpg"}}"#.utf8))
+        XCTAssertEqual(poll.cost, 7.5)
+    }
+
     func testSubmitSendsJSONToRegionAndMapsErrors() async throws {
         let log = RequestLog()
         MockURLProtocol.handler = { request in

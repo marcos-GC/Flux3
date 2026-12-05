@@ -27,6 +27,11 @@ final class SettingsStore: ObservableObject {
     @Published var defaultImageCount: Int {
         didSet { defaults.set(defaultImageCount, forKey: Keys.count) }
     }
+    /// Modelo de imagen (FLUX 3 o FLUX 3.1). Al cambiarlo se reajustan las opciones de todas las
+    /// herramientas, el mejorador de prompts y el asistente.
+    @Published var imageModel: ImageModel {
+        didSet { defaults.set(imageModel.rawValue, forKey: Keys.imageModel) }
+    }
     @Published private(set) var hasAPIKey: Bool
     @Published private(set) var hasAnthropicKey: Bool
 
@@ -36,6 +41,7 @@ final class SettingsStore: ObservableObject {
         static let format = "defaultFormat"
         static let safety = "defaultSafety"
         static let count = "defaultImageCount"
+        static let imageModel = "imageModel"
     }
 
     static var standardOutputFolder: URL {
@@ -55,6 +61,7 @@ final class SettingsStore: ObservableObject {
         defaultSafety = defaults.object(forKey: Keys.safety) as? Int ?? SafetyTolerance.defaultValue
         let count = defaults.integer(forKey: Keys.count)
         defaultImageCount = (1...4).contains(count) ? count : 1
+        imageModel = ImageModel(rawValue: defaults.string(forKey: Keys.imageModel) ?? "") ?? .default
         // Al abrir la app solo se comprueba que exista la clave, sin leerla:
         // así macOS no pide la contraseña del Llavero al arrancar.
         hasAPIKey = KeychainService.hasAPIKey()
@@ -103,6 +110,9 @@ final class SettingsStore: ObservableObject {
     }
 
     /// Cliente listo para usar, o error si falta la clave.
+    /// Formato de salida de FLUX 3.1 Image (solo admite JPEG o PNG): PNG si es el formato por defecto.
+    var imageOutputFormat: ToolOutputFormat { defaultFormat == .png ? .png : .jpeg }
+
     func makeClient() throws -> BFLClient {
         if cachedAPIKey == nil {
             cachedAPIKey = KeychainService.loadAPIKey()

@@ -45,12 +45,13 @@ struct VideoBar: View {
             HStack(spacing: 8) {
                 switch model.mode {
                 case .t2v, .i2v, .v2v:
-                    ChipPicker(icon: "clock", title: "Duración", options: [0] + Array(Flux3Video.durations),
+                    ChipPicker(icon: "clock", title: "Duración", options: [0] + Array(Flux3Video.durations(for: model.mode == .v2v ? .v2v : .t2v)),
                                selection: Binding(get: { model.duration ?? 0 }, set: { model.duration = $0 == 0 ? nil : $0 }),
                                label: { $0 == 0 ? "Auto" : "\($0) s" })
                     ChipPicker(icon: "viewfinder", title: "Resolución", options: Flux3Video.resolutions,
                                selection: $model.resolution, label: { Flux3Video.resolutionLabel($0) })
                         .disabled(model.draft)
+                        .help(priceHint)
                     ChipPicker(icon: "aspectratio", title: "Proporción", options: Flux3Video.aspectRatios,
                                selection: $model.aspectRatio, label: { $0 == "auto" ? "Auto" : $0 })
                     toggleChip(model.generateAudio ? "speaker.wave.2" : "speaker.slash",
@@ -94,6 +95,13 @@ struct VideoBar: View {
                 }
             }
         }
+    }
+
+    /// Precio orientativo por segundo según la resolución, el borrador y el modo.
+    private var priceHint: String {
+        let apiMode: Flux3VideoRequest.Mode = model.mode == .v2v ? .v2v : .t2v
+        let price = Flux3Video.pricePerSecond(resolution: model.resolution, draft: model.draft, mode: apiMode)
+        return String(format: "Precio aproximado: %.2f $ por segundo de vídeo. 2K y 4K cuestan más y tardan más.", price)
     }
 
     private var canGenerate: Bool {

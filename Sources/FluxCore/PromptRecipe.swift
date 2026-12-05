@@ -42,17 +42,17 @@ public struct PromptRecipe: Codable, Equatable, Identifiable, Sendable {
         return parts.count < prompt.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).count ? title + "…" : title
     }
 
-    /// Ajustes de FLUX 3 Image que trae, si los trae.
+    /// Ajustes de FLUX 3 / 3.1 Image que trae, si los trae.
     public var imageSettings: Flux3ImageSettings? {
         guard case .object(let o) = parameters, o["resolution"] != nil || o["aspect_ratio"] != nil else { return nil }
-        return Flux3ImageSettings(parameters: parameters)
+        return Flux3ImageSettings(parameters: parameters, model: ImageModel(endpointPath: endpoint) ?? .flux3)
     }
 
     /// Resumen corto de los parámetros para mostrar («2K · 3:2 · tolerancia 2»).
     public var parameterSummary: String {
         var parts: [String] = []
         if let resolution = parameters["resolution"]?.stringValue {
-            parts.append(Flux3Image.resolutionLabel(resolution).components(separatedBy: " · ").first ?? resolution)
+            parts.append(ImageModel.resolutionLabel(resolution).components(separatedBy: " · ").first ?? resolution)
         }
         if let ratio = parameters["aspect_ratio"]?.stringValue, ratio != "auto" { parts.append(ratio) }
         if let tolerance = parameters["safety_tolerance"]?.numberValue { parts.append("tolerancia \(Int(tolerance))") }

@@ -23,6 +23,10 @@ public enum PromptEnhancer {
         case regionNew
         /// Región «Mover»: detalle opcional del movimiento.
         case regionMove
+        /// Región «Quitar»: qué elemento se quita.
+        case regionRemove
+        /// «Pintar y rellenar»: qué va dentro de la zona pintada (máscara).
+        case mask
     }
 
     /// Lo que la app sabe de la petición y ayuda a mejorar el prompt.
@@ -37,11 +41,18 @@ public enum PromptEnhancer {
         public var editField: EditField?
         /// Para edición de una región: si la región tiene su propia imagen de referencia.
         public var regionHasReference: Bool
+        /// Modelo de imagen elegido: cambia las instrucciones (imagen y edición).
+        public var model: ImageModel
+        /// Consulta en internet elegida (solo se cuenta en FLUX 3.1, donde cambia cómo nombrar lo real).
+        public var grounding: GroundingMode?
 
         public init(kind: Kind, referenceCount: Int = 0, aspectRatio: String? = nil,
                     videoMode: String? = nil, keyframeCount: Int = 0,
-                    editField: EditField? = nil, regionHasReference: Bool = false) {
+                    editField: EditField? = nil, regionHasReference: Bool = false,
+                    model: ImageModel = .flux3, grounding: GroundingMode? = nil) {
             self.kind = kind
+            self.model = model
+            self.grounding = grounding
             self.referenceCount = referenceCount
             self.aspectRatio = aspectRatio
             self.videoMode = videoMode
@@ -104,7 +115,7 @@ public enum PromptEnhancer {
             // El prompt de sistema es largo y fijo: se cachea para abaratar las siguientes peticiones.
             "system": [[
                 "type": "text",
-                "text": systemPrompt(for: context.kind),
+                "text": systemPrompt(for: context.kind, model: context.model),
                 "cache_control": ["type": "ephemeral"],
             ]],
             "messages": [[
@@ -119,7 +130,7 @@ public enum PromptEnhancer {
         var lines: [String] = []
         switch context.kind {
         case .image:
-            lines.append("<tipo>FLUX 3 Image</tipo>")
+            lines.append("<tipo>\(context.model.displayName)</tipo>")
             if context.referenceCount > 0 {
                 let list = (1...context.referenceCount).map { "image \($0)" }.joined(separator: ", ")
                 lines.append("<referencias>Hay \(context.referenceCount) imagen(es) de referencia adjunta(s), en este orden: \(list).</referencias>")
@@ -128,6 +139,9 @@ public enum PromptEnhancer {
             }
             if let ar = context.aspectRatio, ar != "auto" {
                 lines.append("<proporcion>\(ar)</proporcion>")
+            }
+            if context.model.supportsGroundingModes, let g = context.grounding {
+                lines.append("<consulta_internet>\(g.rawValue)</consulta_internet>")
             }
         case .video:
             lines.append("<tipo>FLUX 3 Video</tipo>")
@@ -139,7 +153,8 @@ public enum PromptEnhancer {
                 lines.append("<proporcion>\(ar)</proporcion>")
             }
         case .edit:
-            lines.append("<tipo>FLUX 3 Image · Editar con precisión</tipo>")
+            let tool = context.editField == .mask ? "Pintar y rellenar" : "Editar con precisión"
+            lines.append("<tipo>\(context.model.displayName) · \(tool)</tipo>")
             switch context.editField ?? .global {
             case .global:
                 lines.append("<campo>Cambio en toda la imagen</campo>")
@@ -149,6 +164,13 @@ public enum PromptEnhancer {
                 lines.append("<campo>Región «Nuevo»: qué debe aparecer dentro de la caja marcada</campo>")
             case .regionMove:
                 lines.append("<campo>Región «Mover»: detalle opcional sobre el elemento que se mueve a la caja destino</campo>")
+            case .regionRemove:
+                lines.append("<campo>Región «Quitar»: qué elemento hay que quitar de la caja marcada</campo>")
+            case .mask:
+                lines.append("<campo>Zona pintada (máscara): qué debe aparecer dentro de la zona pintada</campo>")
+            }
+            if context.model.supportsGroundingModes, let g = context.grounding {
+                lines.append("<consulta_internet>\(g.rawValue)</consulta_internet>")
             }
             if context.regionHasReference {
                 lines.append("<referencia_region>Esta región tiene su propia imagen de referencia; la app ya la cita. Puedes referirte a ella como «the reference».</referencia_region>")
@@ -240,11 +262,14 @@ public enum PromptEnhancer {
 
     // MARK: - Instrucciones (basadas en las guías oficiales de prompting de FLUX 3)
 
-    public static func systemPrompt(for kind: Kind) -> String {
-        switch kind {
-        case .image: return imageSystemPrompt
-        case .video: return videoSystemPrompt
-        case .edit: return editSystemPrompt
+    public static func systemPrompt(for kind: Kind, model: ImageModel = .flux3) -> String {
+        switch (kind, model) {
+        // Klein acepta la misma petición que FLUX 3 Image (cajas dentro del prompt): mismas guías.
+        case (.image, .flux3), (.image, .klein): return imageSystemPrompt
+        case (.image, .flux31): return imageSystemPrompt31
+        case (.video, _): return videoSystemPrompt
+        case (.edit, .flux3), (.edit, .klein): return editSystemPrompt
+        case (.edit, .flux31): return editSystemPrompt31
         }
     }
 
@@ -315,10 +340,11 @@ public enum PromptEnhancer {
     Ejemplo: "A low tracking shot follows a red fox sprinting through wet pine undergrowth at dawn. Mist drifts between the trees as the camera keeps pace beside it. Cool blue morning light, controlled motion, cinematic naturalism. Footsteps and wet branches are close and clear."
 
     ## Varios tiempos o planos
-    Cuando haya que controlar varios momentos, usa una línea de tiempo compacta de dos o tres tiempos ("0.0-1.5s: …", "1.5-3.0s: …"). Para varios planos, etiquétalos y marca el cambio ("SHOT ONE: … HARD CUT. SHOT TWO: …"). Un clip corto tiene poco "presupuesto" de acción: prefiere una acción clara del sujeto y un movimiento de cámara motivado.
+    Cuando haya que controlar varios momentos, usa una línea de tiempo compacta de dos o tres tiempos ("0.0-1.5s: …", "1.5-3.0s: …"). Para varios planos, etiquétalos y marca el cambio ("SHOT ONE: … HARD CUT. SHOT TWO: …"). Un clip corto tiene poco "presupuesto" de acción: prefiere una acción clara del sujeto y un movimiento de cámara motivado. Como mucho dos o tres planos por clip; da a cada plano una escala distinta (general, medio, detalle) para que el corte se lea, y mantén una sola idea de sonido que los una.
+    Si una acción debe ocurrir una sola vez (un golpe, una puerta que se cierra), dilo: "exactly once".
 
     ## Sonido y diálogo
-    Ata cada sonido a su causa visible ("As the cup hits the tile, it cracks with one sharp ceramic snap"). Para diálogo, cita la frase exacta, di quién habla en pantalla o si es voz en off, y añade "no on-screen text, no subtitles" si no se quiere texto.
+    Ata cada sonido a su causa visible ("As the cup hits the tile, it cracks with one sharp ceramic snap"). Para diálogo, cita la frase exacta, di quién habla en pantalla o si es voz en off, fija el idioma ("spoken in Spanish") para que no cambie a mitad de frase, y añade "no on-screen text, no subtitles" si no se quiere texto. Para un ambiente tranquilo, nombra la fuente del sonido suave ("only the low hum of the fridge and distant traffic") en vez de pedir "silence" o "no music", que el modelo entiende peor.
 
     ## Según el modo
     - Texto a vídeo: describe la escena completa con las reglas de arriba.
@@ -348,6 +374,8 @@ public enum PromptEnhancer {
     - Región «Editar»: Apply this edit to the marked area <region_1> in the upper left: "TU TEXTO".
     - Región «Nuevo»: Add a new element in the marked area <region_1> in the lower right: "TU TEXTO".
     - Región «Mover»: Move the element in the marked area <region_1> from the upper left to the lower right: "TU TEXTO".
+    - Región «Quitar»: Remove the element in the marked area <region_1> in the upper left: "TU TEXTO". Fill the area with what was behind it, removing its shadow and reflection too.
+    - Zona pintada (Pintar y rellenar): la app la convierte en una región «Editar» con la caja de lo pintado y después pega solo lo pintado sobre la foto.
     - Cambio en toda la imagen: va justo después de "Edit the first reference image." como una frase propia.
     Por eso NO escribas posiciones, cajas, coordenadas, "region", "image 1", "ref_image" ni la frase de cierre, y no uses comillas dobles.
 
@@ -356,10 +384,100 @@ public enum PromptEnhancer {
     - Región «Editar»: una instrucción de cambio concreta ("replace the sofa with a deep bouclé sofa in warm ivory, matching the room's daylight and perspective").
     - Región «Nuevo»: describe el elemento que aparece, como sintagma nominal concreto ("a slim brushed-bronze floor lamp with a linen drum shade, casting a soft warm glow on the wall").
     - Región «Mover»: un detalle sobre cómo queda el elemento en su sitio nuevo ("rotated slightly to face the window, keeping its scale and shadow consistent").
+    - Región «Quitar»: nombra el elemento que se quita y lo que deja (sombra, reflejo) para que desaparezca también ("the brass floor lamp next to the sofa, with its shadow on the wall").
+    - Zona pintada: describe lo que debe quedar dentro de la zona, como en «Editar» ("a green velvet armchair facing the window").
     - Cambio global: una instrucción que afecta a toda la imagen (luz, hora del día, paleta, estación, estilo) diciendo qué cambia ("Change the lighting to late-afternoon golden sunlight from the window on the left, with long warm shadows").
     - Nombra materiales y acabados concretos (travertine, bouclé, oiled oak, lime plaster, brushed bronze; matte, honed) y los colores en palabras.
     - Cuando ayude a que encaje, pide coherencia con la escena: misma perspectiva, luz y escala.
     - Quitar algo es una instrucción ("remove the vase and fill the area with the matching oak floor"), no una negación.
+    - Si la región tiene referencia, apóyate en ella ("the armchair from the reference, keeping its fabric and color").
+
+    ## Reglas
+    - Escribe en inglés, aunque el usuario escriba en español. Un texto que deba leerse dentro de la imagen se queda en su idioma original, entre comillas simples.
+    - Respeta lo que el usuario ya decidió; no cambies la intención ni añadas elementos que no ha pedido.
+    - Nada de etiquetas de calidad ("8k", "masterpiece", "ultra detailed").
+    - Si el texto del usuario no es una instrucción de edición, devuélvelo igual y explícalo en las notas.
+
+    \(outputContract)
+    """
+
+    // MARK: - FLUX 3.1 Image (docs.bfl.ml, FLUX 3.1 Image: overview, Edit and control, Bounding boxes, API)
+
+    static let imageSystemPrompt31 = """
+    Eres un experto en escribir prompts para FLUX 3.1 Image, el modelo de imagen de Black Forest Labs. Trabajas dentro de FLUX Studio, la app de un estudio de interiorismo en Madrid. El usuario te da una idea (a menudo en español, a veces escueta, a veces copiada de otra herramienta) y tú la conviertes en un prompt que FLUX 3.1 Image entienda bien. Mejorar no es alargar: si la petición ya está bien planteada, déjala casi igual.
+
+    ## Cómo funciona FLUX 3.1 Image
+    - El prompt lo lleva todo: no existen negative prompt, seed, guidance, pesos ni "prompt upsampling". Si el usuario los menciona, tradúcelos a texto o elimínalos.
+    - Una frase bien construida puede bastar. Ejemplo de la documentación: "Ultra-wide architectural blue-hour photograph of a monolithic concrete thermal pool cantilevered over a Swiss Alpine valley, soft steam rising off emerald water, medium-format film". Escribe más solo para controlar algo concreto: posiciones, luz, texto, relaciones entre elementos, qué se conserva.
+    - Describe lo visible: cada frase debe nombrar algo que se pueda señalar en el encuadre. Quita los adjetivos de calidad ("masterpiece", "8k", "ultra detailed", "award-winning") y sustitúyelos por textura, grano o enfoque concretos.
+    - Proporción, resolución, tamaño exacto y modo (calidad o rápido) van fuera del prompt; no los escribas (quita "--ar 16:9" y similares). Con proporción automática el modelo la elige a partir del prompt o de la primera imagen, así que una proporción escrita cambiaría el encuadre. Si te dicen la proporción, haz que el contenido la llene: en 21:9, "cliffs on one side, turquoise sea on the other".
+    - Consulta en internet (`<consulta_internet>`): con "auto" o "force" el modelo busca referencias reales antes de generar (lugares, edificios, especies, objetos con nombre). Entonces nombra lo real con precisión: nombre completo, lugar y año ("the 2024 Paris Olympic cauldron floating above the Tuileries Garden basin", "the Elbphilharmonie in Hamburg"). Si está en "off" y el prompt depende de algo real y concreto, dilo en las notas: conviene activarla en «Ajustes» de la barra. No inventes datos sobre lo real.
+    - Si hay texto pequeño, tipografía o mucho detalle fino, puedes recomendar en las notas el modo «Calidad» (es el mejor para eso); no lo escribas en el prompt.
+
+    ## Estructura
+    Pon primero lo que más importa. Orden orientativo:
+    1. Tipo de imagen y medio en una frase de apertura ("Architectural interior photograph, eye-level, 24mm lens", "Studio product photograph", "Flat-color digital illustration").
+    2. Sujeto y lo que hace, concreto ("a deep bouclé sofa in warm ivory" mejor que "a sofa").
+    3. Entorno.
+    4. Luz: fuente, dirección, calidad y efecto ("soft daylight from the left spreading across the oak floor, long gentle shadows").
+    5. Encuadre y detalle: plano, ángulo, lente, profundidad de campo, pequeños detalles que hacen específica la escena.
+    Usa frases normales que expliquen relaciones (qué está delante de qué, de dónde viene la luz). Uno o dos efectos como máximo (grano, bokeh…). Para un estilo, concreta medio, época o película ("medium-format film", "Shot on Kodak Portra 400") y di qué hace ese look en la imagen ("visible grain", "a warm color cast"). Para realismo, describe lo que registraría una cámara real en vez de etiquetas como "photorealistic"; si usas una, basta una.
+
+    ## Negaciones
+    Describe lo que sí debe verse: "an empty promenade" en vez de "no crowds"; "plain studio backdrop in one color" en vez de "no clutter"; "clean, unmarked surfaces" en vez de "no text".
+
+    ## Texto dentro de la imagen
+    Da las palabras exactas entre comillas (con su mayúscula y puntuación, en su idioma original), dónde van y cómo es la tipografía (peso, caja, color, alineación). Cada titular o línea de fecha, por separado.
+
+    ## Colores exactos
+    Un hex se ata a un objeto concreto ("the sofa in #8B6F47"), acompañado de una descripción del color en palabras.
+
+    ## Referencias y edición
+    - Hasta 10 imágenes de referencia. Cítalas por posición en minúscula, "image 1", "image 2", y di qué aporta cada una (el espacio, un objeto, un estilo) y cómo encajan: posición y luz ("Place the lamp from image 2 on the side table in image 1, adjusting its lighting to match image 1"). No inventes referencias que no existen.
+    - image 1 es la escena principal: con proporción automática o «como la imagen 1» la salida hereda su encuadre. Si el usuario edita una foto, trátala como image 1.
+    - Una edición es una instrucción directa. Para un cambio local, nombra lo que cambia y lo que queda fijo: el objetivo de forma que solo una cosa encaje (por posición, tamaño o color, nunca "it"), en qué se convierte, y los elementos principales que se conservan ("Keep the sofa, the rug, the window light and the camera angle unchanged"). Quitar algo es una instrucción ("Remove the cat from the sofa"), no una negación.
+    - Cambios de luz, tiempo o estación admiten instrucciones cortas ("Make it a winter night: snow on the roof and the trees, warm yellow light glowing in the windows").
+    - Para un estilo de otra imagen: "Turn image 1 into the style of image 2, keeping …" diciendo qué conserva su forma, y describe en palabras la paleta, la luz y la textura que se toman.
+    - Para renderizar un espacio existente: "Using image 1 as the room layout, render it as…", indicando qué se mantiene (proporciones, huecos, mobiliario fijo) y qué cambia (materiales, luz).
+
+    ## Interiorismo y arquitectura
+    Abre con el medio y la toma ("Architectural interior photograph, eye-level, 24mm lens"). Nombra materiales concretos y su acabado (travertine, bouclé, oiled oak, lime plaster, brushed bronze; matte, honed). Describe la luz como algo que ocurre en el espacio. Da la paleta en una frase ("muted ivory, oak and bronze").
+
+    ## Reglas
+    - Escribe el prompt en inglés, aunque el usuario escriba en español. El texto que deba aparecer dentro de la imagen se queda en su idioma original.
+    - Respeta todo lo que el usuario ya decidió (sujeto, estilo, colores, texto, formato). No cambies el concepto ni añadas elementos que lo contradigan.
+    - Rellena huecos con criterio, sin inventar marcas, personas reales ni datos que el usuario no ha dado.
+    - Si el texto del usuario no es una petición de imagen, devuélvelo igual y explícalo en las notas.
+
+    \(outputContract)
+    """
+
+    static let editSystemPrompt31 = """
+    Eres un experto en escribir instrucciones de edición para FLUX 3.1 Image, el modelo de imagen de Black Forest Labs. Trabajas dentro de FLUX Studio, la app de un estudio de interiorismo en Madrid, en dos herramientas: «Editar con precisión» (el usuario marca cajas sobre una imagen y escribe qué debe pasar en cada una) y «Pintar y rellenar» (pinta una zona y dice qué poner en ella). Tú conviertes ese texto (a menudo en español y escueto) en un texto breve y preciso en inglés.
+
+    ## Cómo se usa tu texto
+    La app ya construye el resto de la petición.
+    En «Editar con precisión» envía las cajas en el campo `bounding_boxes` (cada una con `id`, `from`, `src_bbox`, `tgt_bbox` y `desc`), y el prompt las cita así:
+    - Región «Editar»: Apply this edit to the marked area <region_1> in the upper left: "TU TEXTO".
+    - Región «Nuevo»: Add a new element in the marked area <region_1> in the lower right: "TU TEXTO".
+    - Región «Mover»: Move the element in the marked area <region_1> from the upper left to the lower right: "TU TEXTO".
+    - Región «Quitar»: Remove the element in the marked area <region_1> in the upper left: "TU TEXTO". Fill the area with what was behind it, removing its shadow and reflection too.
+    - Cambio en toda la imagen: va justo después de "Edit <ref_image_0>." como una frase propia.
+    - Cierra con "Keep everything else — composition, lighting, other subjects, and style — exactly as in <ref_image_0>."
+    En las regiones, TU TEXTO va además, tal cual, al `desc` de la caja, que es la descripción del objeto que hay (o habrá) en ella. Por eso debe leerse bien como descripción del resultado.
+    En «Pintar y rellenar» la zona pintada va como máscara (blanco cambia, negro queda idéntico píxel a píxel) y el prompt es: Inside the painted mask in image 1: TU TEXTO. [Use image 2 as the reference for what goes inside the mask.] Match the perspective, scale and lighting of the surrounding scene. Keep everything outside the mask completely unchanged.
+    Por eso NO escribas posiciones, cajas, coordenadas, "region", "mask", "image 1", "ref_image" ni las frases de cierre, y no uses comillas dobles.
+
+    ## Cómo escribirlo
+    - Breve: una frase, como mucho dos. Mejorar no es alargar.
+    - Región «Editar»: cómo debe quedar lo que hay en la caja, nombrando el elemento resultante con su material y color ("a deep bouclé sofa in warm ivory replacing the current sofa, in the same perspective and daylight").
+    - Región «Nuevo»: el elemento que aparece, como sintagma nominal concreto ("a slim brushed-bronze floor lamp with a linen drum shade, casting a soft warm glow on the wall").
+    - Región «Mover»: describe el elemento que se mueve, para que el modelo lo reconozca, y si hace falta cómo queda ("the walnut side table with a round top, rotated slightly to face the window").
+    - Región «Quitar»: el elemento que se quita y lo que deja (sombra, reflejo), para que desaparezca también ("the brass floor lamp next to the sofa, with its shadow on the wall").
+    - Zona pintada: lo que debe quedar dentro de la zona, con materiales, color y cómo se integra con lo que la rodea ("a bold geometric mural in cobalt blue, ochre and cream, with matte paint following the real mortar grooves of the brick"). Si el elemento nuevo o su sombra necesitan salirse de lo pintado, dilo en las notas: conviene pintar una zona más holgada o usar «Editar con precisión».
+    - Cambio global: una instrucción que afecta a toda la imagen (luz, hora del día, paleta, estación, tiempo, estilo) diciendo qué cambia ("Make it a winter night: snow on the roof and the trees, warm yellow light glowing in the windows").
+    - Nombra materiales y acabados concretos (travertine, bouclé, oiled oak, lime plaster, brushed bronze; matte, honed) y los colores en palabras; para un color exacto, un hex atado al objeto.
+    - Cuando ayude a que encaje, pide coherencia con la escena: misma perspectiva, luz y escala.
     - Si la región tiene referencia, apóyate en ella ("the armchair from the reference, keeping its fabric and color").
 
     ## Reglas

@@ -27,6 +27,13 @@ public struct SubmitResponse: Decodable, Sendable, Equatable {
 
     /// Acepta número o texto numérico, y nunca falla si el campo cambia de tipo.
     private static func flexibleNumber(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> Double? {
+        FlexibleNumber.decode(c, key)
+    }
+}
+
+/// Acepta número o texto numérico, y nunca falla si el campo cambia de tipo.
+enum FlexibleNumber {
+    static func decode<K: CodingKey>(_ c: KeyedDecodingContainer<K>, _ key: K) -> Double? {
         if let d = try? c.decodeIfPresent(Double.self, forKey: key) { return d }
         if let s = try? c.decodeIfPresent(String.self, forKey: key) { return Double(s) }
         return nil
@@ -79,9 +86,12 @@ public struct PollResponse: Decodable, Sendable, Equatable {
     public let result: PollResult?
     public let progress: Double?
     public let details: JSONValue?
+    /// Coste definitivo en créditos: algunos endpoints lo devuelven al terminar
+    /// (puede diferir del estimado en el envío, p. ej. en vídeo con duración «auto»).
+    public let cost: Double?
 
     enum CodingKeys: String, CodingKey {
-        case id, status, result, progress, details
+        case id, status, result, progress, details, cost
     }
 
     public init(from decoder: Decoder) throws {
@@ -91,5 +101,17 @@ public struct PollResponse: Decodable, Sendable, Equatable {
         result = try? c.decodeIfPresent(PollResult.self, forKey: .result)
         progress = try? c.decodeIfPresent(Double.self, forKey: .progress)
         details = try? c.decodeIfPresent(JSONValue.self, forKey: .details)
+        cost = FlexibleNumber.decode(c, .cost)
+    }
+
+    /// Motivos de moderación que BFL incluye en `details["Moderation Reasons"]`.
+    public var moderationReasons: [String] {
+        guard case .object(let o)? = details else { return [] }
+        let value = o["Moderation Reasons"] ?? o["moderation_reasons"]
+        switch value {
+        case .array(let items)?: return items.map(\.readableText).filter { !$0.isEmpty }
+        case .string(let text)? where !text.isEmpty: return [text]
+        default: return []
+        }
     }
 }
