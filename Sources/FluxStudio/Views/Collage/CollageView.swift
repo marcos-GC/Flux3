@@ -32,8 +32,13 @@ struct CollageWorkspace: View {
                 VStack(spacing: 8) {
                     Spacer()
                     CollageToolbar(model: model, viewer: viewer, compareImage: $compareImage)
-                    CollageBar(model: model)
-                        .padding(.bottom, 20)
+                    if model.split != nil {
+                        CollageSplitBar(model: model, mask: model.splitMask)
+                            .padding(.bottom, 20)
+                    } else {
+                        CollageBar(model: model)
+                            .padding(.bottom, 20)
+                    }
                 }
             }
         }
@@ -42,6 +47,13 @@ struct CollageWorkspace: View {
         .onChange(of: model.base?.url) {
             viewer.reset()
             compareImage = nil
+        }
+        .onChange(of: model.split != nil) {
+            // Separar en capas trabaja sobre la base: fuera la comparación y el recorte.
+            if model.split != nil {
+                compareImage = nil
+                viewer.cancelCrop()
+            }
         }
     }
 
@@ -69,8 +81,19 @@ struct CollageWorkspace: View {
               !(NSApp.keyWindow?.firstResponder is NSText) else { return false }
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
         let key = event.charactersIgnoringModifiers?.lowercased()
+        if model.split != nil {
+            // Separando en capas: ⌘Z es del pincel y Esc sale (o descarta el polígono a medias).
+            if flags == .command, key == "z" { model.splitMask.undo(); return true }
+            if flags == [.command, .shift], key == "z" { model.splitMask.redo(); return true }
+            if event.keyCode == 53 {
+                if model.splitMask.pendingPolygon.isEmpty { model.cancelSplit() } else { model.splitMask.cancelPolygon() }
+                return true
+            }
+            return false
+        }
         if flags == .command, key == "z" { model.undo(); return true }
         if flags == [.command, .shift], key == "z" { model.redo(); return true }
+        if flags.isEmpty, key == "s", model.canSplit { model.beginSplit(); return true }
         guard let id = model.selectedID else { return false }
         if flags == .command, key == "d" { model.duplicate(id); return true }
         if flags.isEmpty {
@@ -157,7 +180,8 @@ private struct CollageCanvas: View {
     var body: some View {
         GeometryReader { geo in
             let layout = CollageLayout(container: geo.size, canvas: model.canvasSize, zoom: viewer.zoom, pan: viewer.pan)
-            let busy = compareImage != nil || viewer.isCropping
+            let splitting = model.split != nil
+            let busy = compareImage != nil || viewer.isCropping || splitting
             ZStack(alignment: .topLeading) {
                 Theme.background
 
@@ -191,6 +215,13 @@ private struct CollageCanvas: View {
                             .frame(width: layout.frame.width, height: layout.frame.height)
                             .offset(x: layout.frame.minX, y: layout.frame.minY)
                     }
+                    // Al separar se trabaja sobre la base: las capas quedan atenuadas.
+                    .opacity(splitting ? 0.25 : 1)
+                    .allowsHitTesting(false)
+                }
+
+                if splitting, compareImage == nil {
+                    CollageSplitOverlay(model: model, mask: model.splitMask, frame: layout.frame)
                 }
 
                 if !busy, let layer = model.selected, layer.isVisible {
@@ -465,6 +496,7 @@ private struct CollageLayersPanel: View {
                             .padding(.vertical, 6)
                     }
                     baseRow
+                    cleanBaseRow
                 }
             }
             .frame(maxHeight: 260)
@@ -526,6 +558,32 @@ private struct CollageLayersPanel: View {
         }
         .padding(5)
         .background(RoundedRectangle(cornerRadius: 7).fill(Theme.placeholder.opacity(0.5)))
+    }
+
+    /// Estado de la base tras «Separar en capas»: limpiándose, o pendiente de limpiar si falló.
+    @ViewBuilder
+    private var cleanBaseRow: some View {
+        if model.cleaningBase {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.mini)
+                Text("Limpiando la base (Borrar)…")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 5)
+            .help("Se está pidiendo a BFL la base sin los objetos separados. Mientras tanto puedes seguir moviendo las capas.")
+        } else if model.canRetryClean {
+            Button { model.retryCleanBase(state: state) } label: {
+                Label("Limpiar la base", systemImage: "eraser")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.danger)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 5)
+            .help("La base todavía contiene los objetos separados (la petición a Borrar falló o se canceló). Vuelve a pedirla sin ellos.")
+        }
     }
 
     private func thumb(_ image: NSImage) -> some View {
@@ -658,6 +716,20 @@ private struct CollageToolbar: View {
             .help("Proyecto: \(model.projectName.isEmpty ? "collage sin guardar" : "«\(model.projectName)»"). Se guarda solo en «Collages/Proyectos», dentro de la carpeta de salida. Desde aquí puedes renombrarlo, abrir otro o empezar uno nuevo.")
             divider
             ToolIconButton(icon: "photo.badge.plus", help: "Añadir objetos") { model.add(chooseImages()) }
+            ToolIconButton(icon: "square.on.square.dashed",
+                           help: model.cleaningBase
+                               ? "Separar en capas: espera a que termine de limpiarse la base"
+                               : "Separar en capas (S): elige objetos de la foto base y pasan a ser capas que puedes mover; la base queda limpia, sin hueco",
+                           isActive: model.split != nil) {
+                if model.split != nil {
+                    model.cancelSplit()
+                } else {
+                    compareImage = nil
+                    viewer.cancelCrop()
+                    model.beginSplit()
+                }
+            }
+            .disabled(!model.canSplit && model.split == nil)
             divider
             ToolIconButton(icon: "arrow.uturn.backward", help: "Deshacer (⌘Z)") { model.undo() }
                 .disabled(!model.canUndo)
@@ -669,6 +741,7 @@ private struct CollageToolbar: View {
                            isActive: compareImage != nil) {
                 toggleCompare()
             }
+            .disabled(model.split != nil)
             ToolIconButton(icon: "crop",
                            help: "Recortar: el collage recortado se guarda como imagen nueva en la tira",
                            isActive: viewer.isCropping) {
@@ -680,6 +753,7 @@ private struct CollageToolbar: View {
                     viewer.startCrop()
                 }
             }
+            .disabled(model.split != nil)
             if viewer.isCropping {
                 CropActionButtons(viewer: viewer, imageAspect: canvasAspect) { applyCrop() }
             }
@@ -697,6 +771,7 @@ private struct CollageToolbar: View {
                 Círculo de arriba: girar (⇧ = de 15 en 15°).
                 Flechas: mover un poco · ⌘D duplicar · ⌫ borrar · ⌘Z deshacer.
                 Goma (E) y Recuperar (R) pintan sobre la capa seleccionada; [ y ] cambian el tamaño; V o Esc vuelven a mover.
+                Separar en capas (S): clic en los objetos de la base, o píntalos a mano, y «Separar» (⌘↩).
                 Zoom: ⌘ + rueda o pellizco; con zoom, dos dedos desplazan el lienzo.
                 """)
         }
@@ -830,6 +905,254 @@ private struct CollageBar: View {
                       : "Junta el collage y \(model.model.displayName) lo convierte en una foto realista (⌘↩)")
             }
         }
+    }
+}
+
+// MARK: - Separar en capas
+
+/// Sobre la base, mientras se separa: los objetos detectados resaltados (clic = elegir) y el
+/// pincel o el polígono para marcar a mano lo que no se detecta.
+private struct CollageSplitOverlay: View {
+    @ObservedObject var model: CollageModel
+    @ObservedObject var mask: MaskToolModel
+    /// Dónde está la base en pantalla (coordenadas del lienzo «collage»).
+    let frame: CGRect
+    @State private var current: MaskStroke?
+    @State private var hover: CGPoint?
+    @State private var hoverID: UUID?
+
+    static let closeRadius: CGFloat = 9
+
+    var body: some View {
+        let session = model.split
+        let paints = session?.paints == true
+        ZStack(alignment: .topLeading) {
+            ForEach(session?.candidates ?? []) { candidate in
+                Image(nsImage: candidate.overlay)
+                    .resizable()
+                    .interpolation(.medium)
+                    .frame(width: frame.width, height: frame.height)
+                    .opacity(candidate.isSelected ? 0.62 : (hoverID == candidate.id ? 0.38 : 0.16))
+                    .offset(x: frame.minX, y: frame.minY)
+                    .allowsHitTesting(false)
+            }
+
+            if paints {
+                Canvas { ctx, size in
+                    MaskPaint.draw(in: &ctx, size: size, strokes: mask.strokes + (current.map { [$0] } ?? []),
+                                   inverted: mask.inverted)
+                }
+                .frame(width: frame.width, height: frame.height)
+                .opacity(0.55)
+                .offset(x: frame.minX, y: frame.minY)
+                .allowsHitTesting(false)
+
+                if mask.shape == .polygon {
+                    PolygonOverlay(points: mask.pendingPolygon.map(denormalized), hover: hover,
+                                   closeRadius: Self.closeRadius)
+                        .allowsHitTesting(false)
+                } else if let hover {
+                    let r = mask.brushRadius * frame.width
+                    Circle()
+                        .strokeBorder(Color.white, lineWidth: 1.5)
+                        .background(Circle().strokeBorder(Color.black.opacity(0.4), lineWidth: 3))
+                        .frame(width: r * 2, height: r * 2)
+                        .offset(x: hover.x - r, y: hover.y - r)
+                        .allowsHitTesting(false)
+                }
+            }
+
+            if session?.isDetecting == true {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Buscando objetos…").font(.system(size: 12, weight: .medium))
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Capsule().fill(.regularMaterial))
+                .offset(x: frame.midX - 75, y: frame.midY - 16)
+                .allowsHitTesting(false)
+            }
+
+            Color.clear
+                .frame(width: frame.width, height: frame.height)
+                .contentShape(Rectangle())
+                .offset(x: frame.minX, y: frame.minY)
+                .gesture(activeGesture(paints: paints))
+                .onContinuousHover(coordinateSpace: .named("collage")) { phase in
+                    switch phase {
+                    case .active(let p):
+                        hover = p
+                        hoverID = paints ? nil : candidate(at: p)
+                    case .ended:
+                        hover = nil
+                        hoverID = nil
+                    }
+                }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func normalized(_ p: CGPoint) -> CGPoint {
+        CGPoint(x: min(max((p.x - frame.minX) / max(frame.width, 1), 0), 1),
+                y: min(max((p.y - frame.minY) / max(frame.height, 1), 0), 1))
+    }
+
+    private func denormalized(_ p: CGPoint) -> CGPoint {
+        CGPoint(x: frame.minX + p.x * frame.width, y: frame.minY + p.y * frame.height)
+    }
+
+    private func candidate(at location: CGPoint) -> UUID? {
+        let p = normalized(location)
+        return model.splitCandidate(u: Double(p.x), v: Double(p.y))
+    }
+
+    private func activeGesture(paints: Bool) -> AnyGesture<DragGesture.Value> {
+        if !paints { return pickGesture() }
+        return mask.shape == .polygon ? polygonGesture() : paintGesture()
+    }
+
+    /// Elegir: un clic sobre un objeto resaltado lo marca o lo desmarca.
+    private func pickGesture() -> AnyGesture<DragGesture.Value> {
+        let gesture = DragGesture(minimumDistance: 0, coordinateSpace: .named("collage"))
+            .onEnded { value in
+                let moved: CGFloat = abs(value.translation.width) + abs(value.translation.height)
+                guard moved < 6, let id = candidate(at: value.location) else { return }
+                model.toggleSplitCandidate(id)
+            }
+        return AnyGesture(gesture)
+    }
+
+    /// Polígono: cada clic añade un vértice; un clic sobre el primero lo cierra.
+    private func polygonGesture() -> AnyGesture<DragGesture.Value> {
+        let gesture = DragGesture(minimumDistance: 0, coordinateSpace: .named("collage"))
+            .onEnded { value in
+                hover = value.location
+                if mask.canClosePolygon, let first = mask.pendingPolygon.first {
+                    let p = denormalized(first)
+                    let dx: CGFloat = p.x - value.location.x
+                    let dy: CGFloat = p.y - value.location.y
+                    if (dx * dx + dy * dy).squareRoot() <= Self.closeRadius {
+                        mask.closePolygon()
+                        return
+                    }
+                }
+                mask.addPolygonPoint(normalized(value.location))
+            }
+        return AnyGesture(gesture)
+    }
+
+    private func paintGesture() -> AnyGesture<DragGesture.Value> {
+        let gesture = DragGesture(minimumDistance: 0, coordinateSpace: .named("collage"))
+            .onChanged { value in
+                hover = value.location
+                let point = normalized(value.location)
+                if current == nil {
+                    // Sin nada marcado no hay nada que desmarcar: se pinta directamente.
+                    if mask.isEraser && mask.maskIsEmpty { mask.isEraser = false }
+                    current = MaskStroke(points: [point], radius: mask.brushRadius, erases: mask.isEraser)
+                } else {
+                    current?.points.append(point)
+                }
+            }
+            .onEnded { _ in
+                if let stroke = current { mask.add(stroke) }
+                current = nil
+            }
+        return AnyGesture(gesture)
+    }
+}
+
+/// Barra inferior mientras se separa en capas: elegir o pintar, y confirmar.
+private struct CollageSplitBar: View {
+    @EnvironmentObject private var state: AppState
+    @ObservedObject var model: CollageModel
+    @ObservedObject var mask: MaskToolModel
+
+    var body: some View {
+        let session = model.split ?? SplitSession()
+        let ready = session.selectedCount + (model.hasPaintedObject ? 1 : 0)
+        ToolBarContainer {
+            HStack(spacing: 8) {
+                if session.paints {
+                    MaskBrushControls(model: mask, paintHelp: "el objeto que quieres separar")
+                } else {
+                    Image(systemName: "hand.point.up.left")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.textSecondary)
+                    Text(pickHint(session))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 28)
+
+            HStack(spacing: 8) {
+                Picker("", selection: Binding(
+                    get: { model.split?.paints ?? false },
+                    set: { model.split?.paints = $0 }
+                )) {
+                    Label("Elegir", systemImage: "hand.point.up.left").tag(false)
+                    Label("Pintar", systemImage: "paintbrush").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 190)
+                .help("Elegir: clic en los objetos que la app ha detectado · Pintar: marca a mano, con pincel o polígono, un objeto que no se detecta (p. ej. un mueble dentro de una estancia)")
+
+                if session.paints {
+                    Button { model.addPaintedObject() } label: {
+                        Chip(icon: "plus", text: "Añadir como objeto")
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!model.hasPaintedObject)
+                    .help("Lo pintado pasa a contar como un objeto más y el pincel queda libre para marcar otro. Si no lo pulsas, lo pintado se añade al separar.")
+                }
+
+                Text(ready == 0 ? "Ningún objeto elegido" : (ready == 1 ? "1 objeto elegido" : "\(ready) objetos elegidos"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.textSecondary)
+
+                Spacer(minLength: 8)
+
+                Text("Limpiar la base: 1 petición a Borrar (≈ 0,03 $)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.textSecondary)
+                    .help("Separar los objetos es gratis (se hace en el Mac). Rellenar el hueco que dejan en la base usa «Borrar» de BFL: una sola petición para todos los objetos, unos 0,03 $ por megapíxel.")
+
+                Button("Cancelar") { model.cancelSplit() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.danger)
+                    .help("Salir sin separar nada (Esc)")
+
+                Button { model.confirmSplit(state: state) } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "square.on.square.dashed").font(.system(size: 13, weight: .semibold))
+                        Text(ready > 1 ? "Separar \(ready) objetos" : "Separar").font(.system(size: 13, weight: .semibold))
+                    }
+                    .foregroundStyle(Theme.onAction)
+                    .padding(.horizontal, 16)
+                    .frame(height: 36)
+                    .background(Capsule().fill(Theme.action.opacity(ready > 0 ? 1 : 0.3)))
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(ready == 0)
+                .help("Cada objeto elegido pasa a ser una capa en su mismo sitio y la base se limpia (⌘↩). Se deshace con ⌘Z.")
+            }
+        }
+    }
+
+    private func pickHint(_ session: SplitSession) -> String {
+        if session.isDetecting { return "Buscando objetos en la foto base…" }
+        if session.detectedCount == 0 {
+            return "No se ha detectado ningún objeto. Pasa a «Pintar» y márcalo a mano con el pincel o el polígono."
+        }
+        let found = session.detectedCount == 1 ? "1 objeto detectado" : "\(session.detectedCount) objetos detectados"
+        return "\(found) (en violeta). Haz clic en los que quieras separar; si falta alguno, márcalo con «Pintar»."
     }
 }
 

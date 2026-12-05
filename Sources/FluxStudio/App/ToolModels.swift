@@ -42,6 +42,9 @@ final class ToolImage {
 /// Ejecuta una petición de herramienta y guarda sus resultados.
 @MainActor
 final class ToolRunner: ObservableObject {
+    /// Por qué no ha terminado una petición (para quien necesita reaccionar, como el Collage).
+    enum Failure { case missingKey, cancelled, failed }
+
     /// Peticiones en marcha. Se pueden lanzar varias seguidas sin esperar.
     @Published private(set) var runningCount = 0
     var isRunning: Bool { runningCount > 0 }
@@ -63,6 +66,7 @@ final class ToolRunner: ObservableObject {
         sentPrompt: String? = nil, prefix: String? = nil,
         transform: AppState.JobTransform? = nil,
         onDone: (@MainActor (URL) -> Void)? = nil,
+        onFail: (@MainActor (Failure) -> Void)? = nil,
         prepare: @escaping @MainActor () async throws -> Body
     ) {
         let client: BFLClient
@@ -70,6 +74,7 @@ final class ToolRunner: ObservableObject {
             client = try state.settings.makeClient()
         } catch {
             state.alert = AppAlert(title: "Falta la API key", message: error.localizedDescription, opensSettings: true)
+            onFail?(.missingKey)
             return
         }
         runningCount += 1
@@ -95,11 +100,15 @@ final class ToolRunner: ObservableObject {
                 }
                 onDone?(output.stored.fileURL)
             } catch is CancellationError {
+                onFail?(.cancelled)
             } catch is ReportedJobError {
                 // Ya está en la tira como hueco de error con «Reintentar».
+                onFail?(.failed)
             } catch let error as URLError where error.code == .cancelled {
+                onFail?(.cancelled)
             } catch {
                 state.alert = AppAlert(title: "No se ha podido completar", message: error.localizedDescription)
+                onFail?(.failed)
             }
         }
     }

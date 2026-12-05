@@ -223,10 +223,17 @@ public struct CollageProjectFile: Codable, Equatable, Sendable {
         public var autoMaskFile: String?
         public var maskEdge: Double?
         public var maskFeather: Double?
+        /// Nombre propio de la capa («Objeto 1»…). Sin él se usa el nombre del archivo de origen.
+        public var title: String?
+        /// La capa se sacó de la propia base con «Separar en capas» (opcional: versiones anteriores no lo tienen).
+        public var fromBase: Bool?
 
         public init(id: UUID, source: String, imageFile: String, maskFile: String?, corners: [[Double]],
                     opacity: Double, visible: Bool, cutOut: Bool,
-                    autoMaskFile: String? = nil, maskEdge: Double? = nil, maskFeather: Double? = nil) {
+                    autoMaskFile: String? = nil, maskEdge: Double? = nil, maskFeather: Double? = nil,
+                    title: String? = nil, fromBase: Bool? = nil) {
+            self.title = title
+            self.fromBase = fromBase
             self.autoMaskFile = autoMaskFile
             self.maskEdge = maskEdge
             self.maskFeather = maskFeather
@@ -271,6 +278,12 @@ public struct CollageProjectFile: Codable, Equatable, Sendable {
     }
 
     public static let fileName = "proyecto.json"
+    /// Nombre de la base en los collages guardados con versiones anteriores (siempre el mismo).
+    public static let legacyBaseFile = "base.png"
+
+    /// Nombre de archivo de la base: cambia con la imagen, para que al sustituir la base dentro
+    /// de un proyecto se escriba el archivo nuevo (y se borre el anterior).
+    public static func baseFileName(token: String) -> String { "base-\(token).png" }
     public static let folderExtension = "fluxcollage"
 
     public func encoded() throws -> Data {
