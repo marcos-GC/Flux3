@@ -23,10 +23,10 @@ Descarga la última versión, la copia a **Aplicaciones** y la abre, sin el avis
 
 ## Primeros pasos
 
-1. Abre **Ajustes** (rueda dentada, abajo a la izquierda).
+1. Abre **Ajustes** (rueda dentada, abajo a la izquierda, o **⌘,**). Mientras no haya clave, el Estudio te lo recuerda con un botón **Abrir Ajustes**.
 2. Pega tu API key de Black Forest Labs (https://dashboard.bfl.ai → API Keys) y pulsa **Guardar en el Llavero**.
 3. Pulsa **Probar conexión**: debe mostrar tu saldo de créditos.
-4. Elige la **región** (EU por defecto) y, si quieres, la carpeta de salida y los valores por defecto.
+4. Elige la **región** (EU por defecto) y, si quieres, la carpeta de salida, los valores por defecto y la **apariencia** (Claro, Oscuro o Sistema).
 5. La primera vez que generes algo, macOS pedirá permiso para que FLUX Studio lea la clave del Llavero. Escribe **la contraseña de tu Mac** (no la API key) y pulsa **Permitir siempre**. Tras instalar una versión nueva, macOS lo pregunta una vez más: es normal.
 
 ## Cómo se usa: el Estudio
@@ -34,31 +34,35 @@ Descarga la última versión, la copia a **Aplicaciones** y la abre, sin el avis
 ```
 ┌────────┬──────────────────────────────────────────┬────────┐
 │ Nuevo  │                                          │ + Abrir│
+│ CREAR  │                                          │ filtro │
 │ Generar│                                          │        │
-│ Editar │          IMAGEN SELECCIONADA             │  ▒▒▒   │ ← en curso
-│ Borrar │          (en grande, proporción real)    │  img   │ ← seleccionada
-│ Ampliar│                                          │  img   │
-│ Deblur │              prompt · modelo             │  img   │
-│ Probad.│                                          │   …    │
-│ Vídeo  │  ┌────────────────────────────────────┐  │  TIRA  │
-│        │  │ caja del prompt y sus opciones     │  │  DE    │
+│ Collage│          IMAGEN SELECCIONADA             │  ▒▒▒   │ ← en curso (✕ cancela)
+│ Vídeo  │          (en grande, proporción real)    │  img   │ ← seleccionada
+│ RETOCAR│                                          │  img   │
+│ Editar │              prompt · modelo             │  img   │
+│ Rellen.│                                          │   …    │
+│ Borrar…│  ┌────────────────────────────────────┐  │  TIRA  │
+│ BIBLIOT│  │ caja del prompt y sus opciones     │  │  DE    │
 │ Histor.│  └────────────────────────────────────┘  │RESULT. │
 │ Ajustes│        (fija en la parte inferior)       │        │
 └────────┴──────────────────────────────────────────┴────────┘
 ```
 
-- **Izquierda:** **Nuevo** (⌘N) empieza de cero: quita la imagen seleccionada, el prompt y las referencias (si hay algo escrito, pregunta antes). Debajo, las herramientas: todas trabajan sobre la **imagen seleccionada** y al cambiar de una a otra se conserva lo escrito. Con un vídeo seleccionado, las herramientas de imagen se desactivan y **Vídeo** se abre en el modo que encaja (imagen → Imagen a vídeo; vídeo → Continuar).
-- **Centro:** la imagen seleccionada, con su prompt debajo. Encima de la caja de cada herramienta hay una **barra de iconos**, igual en todas las pantallas (al pasar el ratón se ve qué hace cada uno): **Original**, **Antes / Después** (compara con la imagen de la que sale), **Reutilizar**, **Como referencia**, **A vídeo**, **Enviar al asistente**, **Finder** y **Más**; con un vídeo, **Continuar**, **Editar** y **Escalar**. El **zoom** y **Recortar** están en horizontal arriba a la derecha.
-- **Derecha:** la tira con **todo lo que has generado**, también en días y sesiones anteriores, con lo más nuevo arriba y separado por días (Hoy, Ayer, fecha). No se vacía al pulsar **Nuevo**. Un clic abre la imagen en grande. Lo que se está generando aparece como un hueco animado con su estado.
+- **Izquierda:** **Nuevo** (⌘N) empieza de cero: quita la imagen seleccionada, el prompt y las referencias (si hay algo escrito, pregunta antes). Debajo, las herramientas en dos grupos: **Crear** (Generar, Collage, Vídeo) y **Retocar** (Editar, Rellenar, Borrar, Ampliar, Enfocar, Probador), con **⌘1…⌘9** en ese orden. Todas trabajan sobre la **imagen seleccionada** y al cambiar de una a otra se conserva lo escrito. Con un vídeo seleccionado, las herramientas de imagen se desactivan y **Vídeo** se abre en el modo que encaja (imagen → Imagen a vídeo; vídeo → Continuar).
+- **Centro:** la imagen seleccionada, con su prompt debajo. Encima de la caja de cada herramienta hay una **barra de acciones**, igual y del mismo ancho en todas las pantallas (las principales llevan su nombre; al pasar el ratón se ve qué hace cada una, y si la ventana es estrecha quedan solo los iconos): **Original**, **Antes / Después** (compara con la imagen de la que sale), **Reutilizar**, **Como referencia**, **A vídeo**, **Enviar al asistente**, **Finder** y **Más**; con un vídeo, **Continuar**, **Editar** y **Escalar**. El **zoom** y **Recortar** están en horizontal arriba a la derecha.
+- **Derecha:** la tira con **todo lo que has generado**, también en días y sesiones anteriores, con lo más nuevo arriba y separado por días (Hoy, Ayer, fecha). No se vacía al pulsar **Nuevo**. Un clic abre la imagen en grande; **↑ / ↓** pasan a la anterior o la siguiente y **⌘⌫** manda la seleccionada a la Papelera de macOS (se puede recuperar). Arriba, un filtro: **Todo**, **Favoritas** (las marcadas con la estrella) o **Esta sesión**. Lo que se está generando aparece como un hueco animado con su estado y una **✕** para cancelar solo ese trabajo; si falla, el hueco se queda con el motivo y los botones **Reintentar** y **Descartar**.
+- **Avisos que no interrumpen:** los errores salen arriba a la izquierda como tarjetas que se cierran con ✕ (con **Reintentar** o **Abrir Ajustes** cuando toca), sin bloquear la ventana. Si la app está en segundo plano cuando termina un trabajo, salta el icono del Dock y llega una notificación de macOS.
 - **Encadenar:** si sigues en la imagen de la que sale un resultado, el resultado queda seleccionado, así que puedes generar → editar → borrar algo → ampliar sin salir de la pantalla.
 - **Trabajar sin esperar:** mientras algo se genera puedes pulsar **Nuevo** (⌘N), abrir otra imagen, cambiar de herramienta o lanzar otra petición (también en Editar, Borrar, Ampliar…). Lo que estaba en marcha sigue por detrás y aparece en la tira al terminar.
 - **Volver al original:** después de editar, el botón **Original** (⌘↑) vuelve a la imagen de antes de editar, sin buscarla. Está en la barra de Editar y bajo la imagen en las demás herramientas. Las ediciones siguen en la tira.
 - **Copiar y pegar:** ⌘C copia la imagen seleccionada (el archivo y la imagen). ⌘V pega una imagen copiada aquí, en el Finder o en otra app (también capturas) y pregunta si quieres **editarla** o **usarla como referencia**. Las que no tienen archivo se guardan en «Pegadas», dentro de la carpeta de salida. Si estás escribiendo y has copiado texto, ⌘V pega el texto como siempre.
-- **Antes / Después en todas las pantallas:** debajo de la imagen (Generar, Borrar, Rellenar, Ampliar, Deblur, Probador), en la barra de Editar y en la barra de Collage (foto base frente al collage). Si la imagen no sale de otra, el botón aparece desactivado.
+- **Antes / Después en todas las pantallas:** debajo de la imagen (Generar, Borrar, Rellenar, Ampliar, Enfocar, Probador), en la barra de Editar y en la barra de Collage (foto base frente al collage). Si la imagen no sale de otra, el botón aparece desactivado.
 - **Zoom y recorte en todas las pantallas:** arriba a la derecha, en horizontal (también en Borrar, Rellenar y Ampliar, sobre el lienzo de pintar o ampliar), y en las barras de Editar y Collage, están **− / + / Ajustar** y **Recortar**. En Borrar y Rellenar el zoom ayuda a pintar la máscara con precisión; en Ampliar se recorta la imagen de partida, no el lienzo ampliado. Zoom con ⌘ + rueda o pellizco; con zoom, dos dedos (o arrastrar, en Generar) desplazan la imagen. Al recortar, mueve el recuadro o sus esquinas, elige proporción si quieres (Libre, 1:1, 4:5, 16:9…) y pulsa **✓** (↩) o **✕** (Esc). El recorte se guarda como imagen nueva en la tira, con **Antes / Después** frente a la original, que no cambia. En Collage se recorta el collage aplanado.
 - **Comparar dos fotos:** ⌘-clic en una miniatura de la tira (o clic derecho → «Comparar con la imagen en grande») la compara con la que tienes en grande, con la cortinilla. «Intercambiar» cambia los lados y **Esc** termina. En Editar, **Antes / Después** compara cada edición con la imagen de la que sale.
 - **Selección estable:** si mientras tanto has pasado a otra imagen, el resultado no te la cambia: aparece en la tira con la etiqueta **Nuevo** y un aviso arriba, **«Listo · Ver»**.
-- **Generar con una imagen seleccionada:** al pulsar generar, la app pregunta qué hacer con ella: **Editar esta imagen** (el prompt describe el cambio), **Usarla como referencia** o **Crear una imagen nueva** (no se usa).
+- **Generar con una imagen seleccionada:** la caja del prompt muestra un selector, **«Con la imagen seleccionada:»**, con tres opciones: no usarla (imagen nueva), **editarla** (el prompt describe el cambio) o usarla como **referencia**. Se recuerda lo elegido y ya no se pregunta en cada generación.
+- **El prompt se queda:** después de generar, el texto sigue en la caja (seleccionado, así que escribir lo sustituye) para iterar sin reescribirlo. **Reutilizar** avisa con un **Deshacer** si sustituye algo que tenías escrito.
+- **Menús y atajos:** menú **Herramientas** (⌘1…⌘9, Historial ⌘Y, Prompts ⇧⌘P) y menú **Imagen** (Abrir ⌘O, anterior/siguiente, Original ⌘↑, Como referencia ⇧⌘R, Favorita ⇧⌘F, Finder y Papelera ⌘⌫).
 
 ### Arrastrar imágenes desde el Finder
 
@@ -72,15 +76,15 @@ Al arrastrar una imagen sobre la pantalla aparecen dos zonas:
 | Herramienta | Para qué | Qué haces |
 |---|---|---|
 | **Generar** | Imágenes nuevas con FLUX 3 Image | Prompt, referencias (hasta 10), proporción, resolución, 1–4 imágenes, tolerancia y «Consultar referencias en internet» en «Ajustes». ⌘↩ genera. |
-| **Editar** | Cambios precisos (réplica de *Precise Editing* de BFL) | Escribe un cambio para toda la imagen o arrastra sobre ella para dibujar **regiones**, cada una con su instrucción, su imagen de referencia y su tipo (Editar, Nuevo, Mover, Proteger). **Duplicar caja** (⌘D) en la tarjeta de la región añade otra caja con la misma instrucción y la misma referencia, para poner lo mismo en varios sitios (p. ej. el mismo aplique en varias paredes) sin repetir la región; cada copia se mueve y se redimensiona por separado y se quita con su ✕. La imagen de referencia de una región también se puede **arrastrar** a su tarjeta (desde la tira, el Historial o el Finder) o **pegar con ⌘V** con la tarjeta abierta; las referencias extra se pueden arrastrar a «Añadir referencia». En **Resolución** está también **Como la original** (`match_input`): la edición sale del mismo tamaño que la foto, hasta 4 MP. «Ver prompt» enseña el texto exacto que se envía y deja editarlo. La barra de encima solo lleva iconos (al pasar el ratón se ve qué hace cada uno). Zoom con ⌘ + rueda o pellizco; desplazamiento con espacio + arrastrar. |
+| **Editar** | Cambios precisos (réplica de *Precise Editing* de BFL) | Escribe un cambio para toda la imagen o arrastra sobre ella para dibujar **regiones**, cada una con su instrucción, su imagen de referencia y su tipo (Editar, Nuevo, Mover, Proteger). **Duplicar caja** (⌘D) en la tarjeta de la región añade otra caja con la misma instrucción y la misma referencia, para poner lo mismo en varios sitios (p. ej. el mismo aplique en varias paredes) sin repetir la región; cada copia se mueve y se redimensiona por separado y se quita con su ✕. **⌘Z / ⇧⌘Z** deshacen y rehacen los cambios en las regiones (añadir, mover, quitar, «Quitar todas»), y las regiones de cada imagen se conservan si pasas a otra y vuelves. La imagen de referencia de una región también se puede **arrastrar** a su tarjeta (desde la tira, el Historial o el Finder) o **pegar con ⌘V** con la tarjeta abierta; las referencias extra se pueden arrastrar a «Añadir referencia». En **Resolución** está también **Como la original** (`match_input`): la edición sale del mismo tamaño que la foto, hasta 4 MP. «Ver prompt» enseña el texto exacto que se envía y deja editarlo. La barra de encima solo lleva iconos (al pasar el ratón se ve qué hace cada uno). Zoom con ⌘ + rueda o pellizco; desplazamiento con espacio + arrastrar. |
 | **Rellenar** | *Pintar y rellenar*: inpainting con máscara | Pinta con el **pincel** la zona que quieres cambiar, o márcala con el **polígono** (clic en cada esquina, clic en el primer punto para cerrar) para formas exactas como el tablero de una mesa. Describe qué poner (mejor en inglés) y, si quieres, añade una imagen de **referencia**. Solo cambia lo marcado. |
 | **Borrar** | Quitar objetos | Con **Marcar**, pinta en violeta lo que sobra y pulsa ↑. **Desmarcar** solo quita pintura violeta si te has pasado (no borra nada de la imagen). También: deshacer ⌘Z, invertir y limpiar. «Ampliar máscara» suaviza el borde. |
 | **Ampliar** | Outpainting: extender la imagen | Elige la proporción del lienzo o los píxeles, arrastra la imagen dentro del lienzo y, si quieres, describe la zona nueva. |
-| **Deblur** | Quitar desenfoque | Pulsa generar. |
+| **Enfocar** | Quitar desenfoque (el *deblur* de BFL) | Pulsa generar. |
 | **Probador** | Vestir a una persona con una prenda | La persona es la imagen seleccionada; añade la prenda y descríbela en inglés. |
 | **Vídeo** | FLUX 3 Video | Texto a vídeo, Imagen a vídeo (1–10 fotogramas clave, con segundos opcionales), Continuar, Editar y Escalar vídeo. **Borrador rápido** para probar barato y luego «Renderizar a calidad final» (antes de una hora). |
 
-**Tolerancia de seguridad:** controla lo estricta que es la moderación de BFL (0 = muy estricto). No cambia el estilo. Va de 0 a 4 en FLUX 3 Image y Vídeo, y de 0 a 5 en Borrar, Ampliar, Deblur y Probador.
+**Tolerancia de seguridad:** controla lo estricta que es la moderación de BFL (0 = muy estricto). No cambia el estilo. Va de 0 a 4 en FLUX 3 Image y Vídeo, y de 0 a 5 en Borrar, Ampliar, Enfocar y Probador.
 
 ### Pintar y rellenar (inpainting con máscara)
 
@@ -137,7 +141,7 @@ Un chat en un panel lateral para los prompts difíciles: quitarle a una imagen e
 
 Cada resultado se descarga nada más terminar (los enlaces de BFL caducan) en `~/Pictures/FLUX Studio/AAAA-MM-DD/` (en el Finder: **Imágenes → FLUX Studio**). Junto a cada imagen o vídeo hay un `.json` con el prompt, el prompt expandido por el modelo, los parámetros, el identificador de la tarea, el coste y la fecha. La carpeta se puede cambiar en **Ajustes**.
 
-El **Historial** (barra lateral) muestra todo lo guardado, con búsqueda por prompt y filtro por modo. Desde ahí puedes abrir cualquier resultado en el Estudio, reutilizar sus parámetros o moverlo a la Papelera.
+El **Historial** (barra lateral) muestra todo lo guardado, con búsqueda por prompt y filtro por modo. Desde ahí puedes abrir cualquier resultado en el Estudio (**doble clic**), reutilizar sus parámetros o moverlo a la Papelera.
 
 ## Cambiar o borrar las API keys
 
