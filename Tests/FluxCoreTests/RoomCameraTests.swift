@@ -85,8 +85,21 @@ final class RoomCameraTests: XCTestCase {
     }
 
     func testFloorMaskKeepsFloorAndSkipsWall() throws {
-        let points = floorPoints(height: 1.4, pitch: 10)
-        let camera = try XCTUnwrap(RoomCamera.fit(points: points, focalX: 0.63, focalY: 1.38, imageWidth: 1616, imageHeight: 736))
+        let sparse = floorPoints(height: 1.4, pitch: 10)
+        let camera = try XCTUnwrap(RoomCamera.fit(points: sparse, focalX: 0.63, focalY: 1.38, imageWidth: 1616, imageHeight: 736))
+        // Como las nubes reales (un punto por píxel): el suelo visto en cada píxel de la mitad baja,
+        // más una pared de frente arriba.
+        var points: [SIMD3<Float>] = []
+        for x in stride(from: 0, to: 1616, by: 4) {
+            for y in stride(from: 0, to: 736, by: 4) {
+                if let g = camera.ground(at: CGPoint(x: x, y: y)), g.z < 30 {
+                    points.append(SIMD3(Float(g.x), Float(g.y), Float(g.z)))
+                } else {
+                    let ray = SIMD3(Float((Double(x) - 808) / camera.fx), Float((Double(y) - 368) / camera.fy), 1)
+                    points.append(ray * 6)
+                }
+            }
+        }
         let mask = camera.floorMask(points: points, columns: 200)
         XCTAssertGreaterThan(mask.coverage, 0.05)
         // Abajo en el centro hay suelo; arriba (la pared del fondo) no.

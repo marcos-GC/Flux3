@@ -265,6 +265,7 @@ public struct RoomFloorMask: Equatable, Sendable {
 
     /// ¿Es suelo el punto (x, y) en píxeles de una foto de `imageWidth` × `imageHeight`?
     public func isFloor(x: Double, y: Double, imageWidth: Double, imageHeight: Double) -> Bool {
+        guard x >= 0, y >= 0 else { return false }
         let col = Int(x / max(imageWidth, 1) * Double(width)), row = Int(y / max(imageHeight, 1) * Double(height))
         guard col >= 0, col < width, row >= 0, row < height else { return false }
         return values[row * width + col] > 0
@@ -389,6 +390,8 @@ public struct MoGeResponse: Decodable, Equatable, Sendable {
 public enum RoomReading {
     /// Precio de fal para MoGe-3: 0,015 $ por megapíxel (comprobado el 6-12-2026).
     public static let dollarsPerMegapixel = 0.015
+    /// Lado máximo que acepta MoGe-3 (más grande lo rechaza con «image_too_large»).
+    public static let maxSide: CGFloat = 2048
     public static func cost(width: Int, height: Int) -> Double {
         Double(max(1, width)) * Double(max(1, height)) / 1_000_000 * dollarsPerMegapixel
     }

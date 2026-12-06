@@ -686,7 +686,7 @@ final class CollageModel: ObservableObject {
     var readRoomCost: Double? {
         guard let base else { return nil }
         let side = CGFloat(max(base.cgImage.width, base.cgImage.height))
-        let scale = min(1, 2560 / max(side, 1))
+        let scale = min(1, RoomReading.maxSide / max(side, 1))
         return RoomReading.cost(width: Int(CGFloat(base.cgImage.width) * scale), height: Int(CGFloat(base.cgImage.height) * scale))
     }
 
@@ -717,8 +717,10 @@ final class CollageModel: ObservableObject {
         Task {
             defer { readingRoom = false }
             do {
+                // MoGe-3 rechaza fotos de más de 2048 px por lado (comprobado el 6-12-2026). La cámara
+                // se calcula igual con la foto reducida: sus focales vienen normalizadas.
                 let uri = try await Task.detached(priority: .userInitiated) {
-                    try Self.falImageURI(Self.flattenedOnWhite(image))
+                    try Self.falImageURI(Self.scaledDown(Self.flattenedOnWhite(image), maxSide: RoomReading.maxSide))
                 }.value
                 let response = try await client.run(.moge3, body: MoGeRequest(imageURL: uri), as: MoGeResponse.self)
                 // La petición ya está hecha (y cobrada), se use o no.
@@ -829,6 +831,20 @@ final class CollageModel: ObservableObject {
                 CGPoint(x: anchor.x + ($0.x - anchor.x) * factor, y: anchor.y + ($0.y - anchor.y) * factor)
             })
         }
+    }
+
+    /// La imagen reducida para que su lado largo no pase de `maxSide` (igual si ya cabe).
+    nonisolated static func scaledDown(_ image: CGImage, maxSide: CGFloat) -> CGImage {
+        let side = CGFloat(max(image.width, image.height))
+        guard side > maxSide, maxSide > 0 else { return image }
+        let scale = maxSide / side
+        let w = max(1, Int((CGFloat(image.width) * scale).rounded())), h = max(1, Int((CGFloat(image.height) * scale).rounded()))
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return image }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return ctx.makeImage() ?? image
     }
 
     /// La máscara del suelo como imagen: blanco opaco donde hay suelo, transparente donde no.
