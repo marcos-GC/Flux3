@@ -520,6 +520,8 @@ final class CollageModel: ObservableObject {
     }
 
     /// Cambia el nombre de una capa (doble clic en el panel). Vacío = no cambia.
+    fileprivate static let sam3EmptyTitle = "SAM 3 no ha encontrado nada"
+
     func renameLayer(_ id: UUID, to name: String) {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, let layer = layers.first(where: { $0.id == id }), layer.name != clean else { return }
@@ -1222,6 +1224,8 @@ extension CollageModel {
         let width = image.width, height = image.height
         let sessionID = session.id
         splitStatus = "Preparando imagen"
+        // El aviso de una búsqueda anterior sin resultado ya no vale para esta.
+        if state.alert?.title == Self.sam3EmptyTitle { state.alert = nil }
         splitTask = Task {
             do {
                 let uri = try await Task.detached(priority: .userInitiated) { try Self.falImageURI(image) }.value
@@ -1251,7 +1255,7 @@ extension CollageModel {
                     split?.candidates.append(contentsOf: found)
                     if found.isEmpty {
                         state.alert = AppAlert(
-                            title: "SAM 3 no ha encontrado nada",
+                            title: Self.sam3EmptyTitle,
                             message: "No hay ningún objeto que encaje con «\(text.trimmingCharacters(in: .whitespacesAndNewlines))». Prueba con un nombre corto y concreto, mejor en inglés («lamp», «wooden table»), o márcalo a mano con «Pintar»."
                         )
                     }

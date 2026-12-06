@@ -71,4 +71,11 @@ final class CollageNamingTests: XCTestCase {
                                                      sentSize: CGSize(width: 1376, height: 736)))
         XCTAssertEqual(small.cost, 0.20, accuracy: 1e-9)
     }
+
+    func testUniqueContinuesExistingNumber() {
+        XCTAssertEqual(CollageNaming.unique("Imagen 2", existing: ["Imagen", "Imagen 2"]), "Imagen 3")
+        XCTAssertEqual(CollageNaming.unique("Imagen 2", existing: ["Imagen 2", "Imagen 3"]), "Imagen 4")
+        XCTAssertEqual(CollageNaming.unique("Silla 1", existing: ["Silla 1"]), "Silla 1 2")
+        XCTAssertEqual(CollageNaming.unique("2", existing: ["2"]), "2 2")
+    }
 }
