@@ -42,6 +42,10 @@ public enum ViewRotation {
         }
     }
 
+    /// Alturas de cámara que acepta el modelo, en grados.
+    public static let minVertical = -30.0
+    public static let maxVertical = 90.0
+
     /// Precio de fal: 0,035 $ por megapíxel de la imagen devuelta (comprobado el 6-12-2026).
     public static let dollarsPerMegapixel = 0.035
 
@@ -72,9 +76,14 @@ public struct MultipleAnglesRequest: Encodable, Equatable, Sendable {
     }
 
     public init(imageURL: String, side: ViewRotation.Side, height: ViewRotation.Height) {
+        self.init(imageURL: imageURL, side: side, verticalDegrees: height.degrees)
+    }
+
+    /// Con la altura exacta de la cámara en grados (fal acepta de −30 a 90).
+    public init(imageURL: String, side: ViewRotation.Side, verticalDegrees: Double) {
         self.imageURLs = [imageURL]
         self.horizontalAngle = side.degrees
-        self.verticalAngle = height.degrees
+        self.verticalAngle = min(ViewRotation.maxVertical, max(ViewRotation.minVertical, verticalDegrees.rounded()))
         self.zoom = 5
         self.numImages = 1
         self.outputFormat = "png"
