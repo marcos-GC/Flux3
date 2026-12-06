@@ -5,6 +5,8 @@ public enum FalEndpoint: String, CaseIterable, Codable, Sendable {
     case sam3Image
     case seedreamLayerizePro
     case seedreamLayerize55
+    case qwenMultipleAngles
+    case moge3
 
     /// Identificador del modelo: `https://queue.fal.run/<path>`.
     public var path: String {
@@ -12,6 +14,8 @@ public enum FalEndpoint: String, CaseIterable, Codable, Sendable {
         case .sam3Image: return "fal-ai/sam-3/image"
         case .seedreamLayerizePro: return "bytedance/seedream/v5/pro/layerize"
         case .seedreamLayerize55: return "bytedance/seedream/v5.5/layerize"
+        case .qwenMultipleAngles: return "fal-ai/qwen-image-edit-2511-multiple-angles"
+        case .moge3: return "microsoft/moge-3"
         }
     }
 
@@ -20,6 +24,8 @@ public enum FalEndpoint: String, CaseIterable, Codable, Sendable {
         case .sam3Image: return "SAM 3"
         case .seedreamLayerizePro: return "Seedream 5 Pro Layerize"
         case .seedreamLayerize55: return "Seedream 5.5 Layerize"
+        case .qwenMultipleAngles: return "Qwen Multiple Angles"
+        case .moge3: return "MoGe-3"
         }
     }
 

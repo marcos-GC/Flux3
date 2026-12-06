@@ -245,6 +245,13 @@ final class CollageModel: ObservableObject {
     /// «Mantener el fondo»: solo cambian los objetos y su margen; fuera se pega el collage original.
     @Published var keepBackground = true
     @Published private(set) var cuttingOut: Set<UUID> = []
+    /// Capas que están esperando su vista girada de fal.ai.
+    @Published private(set) var rotatingView: Set<UUID> = []
+    /// Cámara y suelo de la foto base, leídos con fal.ai (solo valen para el lienzo en el que se leyeron).
+    @Published private var readCamera: RoomCamera?
+    @Published private(set) var readingRoom = false
+    /// Rejilla del suelo y horizonte dibujados sobre el lienzo.
+    @Published var showRoomGrid = true
     @Published private(set) var canUndo = false
     @Published private(set) var canRedo = false
 
@@ -595,6 +602,201 @@ final class CollageModel: ObservableObject {
             $0.setOriginal(cg)
             $0.quad = CollageQuad(rect: rect)
         }
+    }
+
+    // MARK: Girar vista (fal.ai)
+
+    /// Lo que costará girar la vista de esa capa, en dólares.
+    func rotateViewCost(_ id: UUID) -> Double? {
+        guard let layer = layers.first(where: { $0.id == id }) else { return nil }
+        return ViewRotation.cost(width: layer.original.width, height: layer.original.height)
+    }
+
+    /// Pide a fal.ai la misma pieza vista desde otro ángulo y la pone en la capa, en el mismo sitio
+    /// y a la misma escala. Si la capa estaba recortada, se vuelve a quitar el fondo. Se deshace
+    /// con ⌘Z; «Recuperar todo lo borrado» no vuelve a la foto anterior.
+    func rotateView(_ id: UUID, side: ViewRotation.Side, height: ViewRotation.Height, state: AppState) {
+        guard let layer = layers.first(where: { $0.id == id }), !rotatingView.contains(id) else { return }
+        // La clave se lee del Llavero fuera del hilo principal (la primera vez macOS pregunta).
+        guard settings.keyLoaded(.fal) else {
+            settings.loadKey(.fal) { [weak self] in self?.rotateView(id, side: side, height: height, state: state) }
+            return
+        }
+        let client: FalClient
+        do {
+            client = try settings.makeFalClient()
+        } catch {
+            state.alert = AppAlert(title: "Falta la API key de fal.ai", message: error.localizedDescription, opensSettings: true)
+            return
+        }
+        let source = layer.original
+        let wasCutOut = layer.isCutOut
+        let name = layer.name
+        rotatingView.insert(id)
+        Task {
+            defer { rotatingView.remove(id) }
+            do {
+                let uri = try await Task.detached(priority: .userInitiated) {
+                    try Self.falImageURI(Self.flattenedOnWhite(source))
+                }.value
+                let response = try await client.run(
+                    .qwenMultipleAngles, body: MultipleAnglesRequest(imageURL: uri, side: side, height: height),
+                    as: MultipleAnglesResponse.self
+                )
+                // La petición ya está hecha (y cobrada), se use o no.
+                state.addFalSpend(ViewRotation.cost(width: source.width, height: source.height))
+                guard let first = response.images.first, let url = URL(string: first.url) else { throw FalError.noResult }
+                let data = try await client.download(url)
+                guard let turned = Self.decodeImage(data) else { throw FalError.noResult }
+                guard let current = layers.first(where: { $0.id == id }) else { return }
+                // Misma escala en pantalla y mismo centro.
+                let scale = current.quad.approximateSize.width / CGFloat(max(current.original.width, 1))
+                let rect = Self.uprightRect(for: turned, width: CGFloat(turned.width) * scale, center: current.quad.center)
+                edit(id) {
+                    $0.setOriginal(turned)
+                    $0.quad = CollageQuad(rect: rect)
+                }
+                if wasCutOut { removeBackground(id, state: state) }
+            } catch is CancellationError {
+            } catch {
+                var needsKey = false
+                if let falError = error as? FalError, case .http(let status, _) = falError {
+                    needsKey = status == 401 || status == 403
+                }
+                state.alert = AppAlert(title: "No se ha podido girar la vista de «\(name)»",
+                                       message: error.localizedDescription, opensSettings: needsKey)
+            }
+        }
+    }
+
+    // MARK: Cámara de la habitación (fal.ai)
+
+    /// La cámara leída, si sigue valiendo para el lienzo actual (al cambiar o ampliar la foto base deja de valer).
+    var roomCamera: RoomCamera? {
+        guard let camera = readCamera, let base,
+              Int(camera.imageWidth) == base.cgImage.width, Int(camera.imageHeight) == base.cgImage.height else { return nil }
+        return camera
+    }
+
+    /// Lo que costará leer la cámara de la foto base, en dólares.
+    var readRoomCost: Double? {
+        guard let base else { return nil }
+        let side = CGFloat(max(base.cgImage.width, base.cgImage.height))
+        let scale = min(1, 2560 / max(side, 1))
+        return RoomReading.cost(width: Int(CGFloat(base.cgImage.width) * scale), height: Int(CGFloat(base.cgImage.height) * scale))
+    }
+
+    func forgetRoomCamera() { readCamera = nil }
+
+    /// Pide a fal.ai (MoGe-3) la geometría de la foto base y busca en ella el suelo: de ahí salen
+    /// la altura y la inclinación de la cámara, el horizonte y la escala en metros.
+    func readRoomCamera(state: AppState) {
+        guard let base, !readingRoom else { return }
+        guard settings.keyLoaded(.fal) else {
+            settings.loadKey(.fal) { [weak self] in self?.readRoomCamera(state: state) }
+            return
+        }
+        let client: FalClient
+        do {
+            client = try settings.makeFalClient()
+        } catch {
+            state.alert = AppAlert(title: "Falta la API key de fal.ai", message: error.localizedDescription, opensSettings: true)
+            return
+        }
+        let image = base.cgImage
+        let fileName = base.fileName
+        let cost = readRoomCost ?? 0
+        readingRoom = true
+        Task {
+            defer { readingRoom = false }
+            do {
+                let uri = try await Task.detached(priority: .userInitiated) {
+                    try Self.falImageURI(Self.flattenedOnWhite(image))
+                }.value
+                let response = try await client.run(.moge3, body: MoGeRequest(imageURL: uri), as: MoGeResponse.self)
+                // La petición ya está hecha (y cobrada), se use o no.
+                state.addFalSpend(cost)
+                guard let cloud = response.pointCloud, let url = URL(string: cloud.url),
+                      let focalX = response.focalX, let focalY = response.focalY else { throw FalError.noResult }
+                let data = try await client.download(url)
+                let width = Double(image.width), height = Double(image.height)
+                let camera = try await Task.detached(priority: .userInitiated) { () -> RoomCamera? in
+                    let points = try PLYPointCloud.positions(from: data)
+                    return RoomCamera.fit(points: points, focalX: focalX, focalY: focalY, imageWidth: width, imageHeight: height)
+                }.value
+                // Si mientras tanto se ha cambiado la foto base, el resultado ya no vale.
+                guard self.base?.fileName == fileName || (self.base?.cgImage.width == image.width && self.base?.cgImage.height == image.height) else { return }
+                guard let camera else {
+                    state.alert = AppAlert(
+                        title: "No se ha encontrado el suelo",
+                        message: "La foto no deja ver un suelo claro en su parte baja, así que no se puede saber dónde apoyan los muebles. Funciona mejor con fotos donde se vea una zona de suelo despejada."
+                    )
+                    return
+                }
+                readCamera = camera
+                showRoomGrid = true
+            } catch is CancellationError {
+            } catch {
+                var needsKey = false
+                if let falError = error as? FalError, case .http(let status, _) = falError {
+                    needsKey = status == 401 || status == 403
+                }
+                state.alert = AppAlert(title: "No se ha podido leer la cámara de la habitación",
+                                       message: error.localizedDescription, opensSettings: needsKey)
+            }
+        }
+    }
+
+    /// Dónde apoya la capa en el suelo: el centro de su borde inferior, en píxeles del lienzo.
+    func floorContact(_ layer: CollageLayer) -> CGPoint {
+        let box = layer.quad.boundingBox
+        return CGPoint(x: box.midX, y: box.maxY)
+    }
+
+    /// Grados «desde arriba» con los que se ve algo apoyado donde está la capa, y su distancia en metros.
+    func roomPlacement(_ id: UUID) -> (elevation: Double, distance: Double)? {
+        guard let camera = roomCamera, let layer = layers.first(where: { $0.id == id }) else { return nil }
+        let contact = floorContact(layer)
+        guard let elevation = camera.viewElevation(at: contact), let distance = camera.distance(at: contact) else { return nil }
+        return (elevation, distance)
+    }
+
+    /// Ancho real (en centímetros) que tiene ahora la capa según dónde apoya; nil sin cámara o fuera del suelo.
+    func realWidth(_ id: UUID) -> Double? {
+        guard let camera = roomCamera, let layer = layers.first(where: { $0.id == id }),
+              let scale = camera.pixelsPerMeter(at: floorContact(layer)), scale > 0 else { return nil }
+        return Double(layer.quad.boundingBox.width) / scale * 100
+    }
+
+    /// Cambia el tamaño de la capa para que mida `centimeters` de ancho donde apoya, sin mover su apoyo.
+    func setRealWidth(_ id: UUID, centimeters: Double) {
+        guard centimeters > 0, let current = realWidth(id), current > 0,
+              let layer = layers.first(where: { $0.id == id }) else { return }
+        let factor = CGFloat(centimeters / current)
+        guard factor.isFinite, factor > 0.01, factor < 100 else { return }
+        let anchor = floorContact(layer)
+        edit(id) {
+            $0.quad = CollageQuad(corners: $0.quad.corners.map {
+                CGPoint(x: anchor.x + ($0.x - anchor.x) * factor, y: anchor.y + ($0.y - anchor.y) * factor)
+            })
+        }
+    }
+
+    /// La imagen sobre blanco, sin transparencia (el modelo de giro espera una foto de producto).
+    nonisolated static func flattenedOnWhite(_ image: CGImage) -> CGImage {
+        switch image.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast: return image
+        default: break
+        }
+        let w = image.width, h = image.height
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return image }
+        let rect = CGRect(x: 0, y: 0, width: w, height: h)
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(rect)
+        ctx.draw(image, in: rect)
+        return ctx.makeImage() ?? image
     }
 
     /// Ajusta la caja de la capa a lo que se ve (con un pequeño margen), sin moverla.
