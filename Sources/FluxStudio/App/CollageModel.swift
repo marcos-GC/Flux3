@@ -245,6 +245,8 @@ final class CollageModel: ObservableObject {
     /// «Mantener el fondo»: solo cambian los objetos y su margen; fuera se pega el collage original.
     @Published var keepBackground = true
     @Published private(set) var cuttingOut: Set<UUID> = []
+    /// Capas que están esperando su vista girada de fal.ai.
+    @Published private(set) var rotatingView: Set<UUID> = []
     @Published private(set) var canUndo = false
     @Published private(set) var canRedo = false
 
@@ -595,6 +597,88 @@ final class CollageModel: ObservableObject {
             $0.setOriginal(cg)
             $0.quad = CollageQuad(rect: rect)
         }
+    }
+
+    // MARK: Girar vista (fal.ai)
+
+    /// Lo que costará girar la vista de esa capa, en dólares.
+    func rotateViewCost(_ id: UUID) -> Double? {
+        guard let layer = layers.first(where: { $0.id == id }) else { return nil }
+        return ViewRotation.cost(width: layer.original.width, height: layer.original.height)
+    }
+
+    /// Pide a fal.ai la misma pieza vista desde otro ángulo y la pone en la capa, en el mismo sitio
+    /// y a la misma escala. Si la capa estaba recortada, se vuelve a quitar el fondo. Se deshace
+    /// con ⌘Z; «Recuperar todo lo borrado» no vuelve a la foto anterior.
+    func rotateView(_ id: UUID, side: ViewRotation.Side, height: ViewRotation.Height, state: AppState) {
+        guard let layer = layers.first(where: { $0.id == id }), !rotatingView.contains(id) else { return }
+        // La clave se lee del Llavero fuera del hilo principal (la primera vez macOS pregunta).
+        guard settings.keyLoaded(.fal) else {
+            settings.loadKey(.fal) { [weak self] in self?.rotateView(id, side: side, height: height, state: state) }
+            return
+        }
+        let client: FalClient
+        do {
+            client = try settings.makeFalClient()
+        } catch {
+            state.alert = AppAlert(title: "Falta la API key de fal.ai", message: error.localizedDescription, opensSettings: true)
+            return
+        }
+        let source = layer.original
+        let wasCutOut = layer.isCutOut
+        let name = layer.name
+        rotatingView.insert(id)
+        Task {
+            defer { rotatingView.remove(id) }
+            do {
+                let uri = try await Task.detached(priority: .userInitiated) {
+                    try Self.falImageURI(Self.flattenedOnWhite(source))
+                }.value
+                let response = try await client.run(
+                    .qwenMultipleAngles, body: MultipleAnglesRequest(imageURL: uri, side: side, height: height),
+                    as: MultipleAnglesResponse.self
+                )
+                // La petición ya está hecha (y cobrada), se use o no.
+                state.addFalSpend(ViewRotation.cost(width: source.width, height: source.height))
+                guard let first = response.images.first, let url = URL(string: first.url) else { throw FalError.noResult }
+                let data = try await client.download(url)
+                guard let turned = Self.decodeImage(data) else { throw FalError.noResult }
+                guard let current = layers.first(where: { $0.id == id }) else { return }
+                // Misma escala en pantalla y mismo centro.
+                let scale = current.quad.approximateSize.width / CGFloat(max(current.original.width, 1))
+                let rect = Self.uprightRect(for: turned, width: CGFloat(turned.width) * scale, center: current.quad.center)
+                edit(id) {
+                    $0.setOriginal(turned)
+                    $0.quad = CollageQuad(rect: rect)
+                }
+                if wasCutOut { removeBackground(id, state: state) }
+            } catch is CancellationError {
+            } catch {
+                var needsKey = false
+                if let falError = error as? FalError, case .http(let status, _) = falError {
+                    needsKey = status == 401 || status == 403
+                }
+                state.alert = AppAlert(title: "No se ha podido girar la vista de «\(name)»",
+                                       message: error.localizedDescription, opensSettings: needsKey)
+            }
+        }
+    }
+
+    /// La imagen sobre blanco, sin transparencia (el modelo de giro espera una foto de producto).
+    nonisolated static func flattenedOnWhite(_ image: CGImage) -> CGImage {
+        switch image.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast: return image
+        default: break
+        }
+        let w = image.width, h = image.height
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return image }
+        let rect = CGRect(x: 0, y: 0, width: w, height: h)
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(rect)
+        ctx.draw(image, in: rect)
+        return ctx.makeImage() ?? image
     }
 
     /// Ajusta la caja de la capa a lo que se ve (con un pequeño margen), sin moverla.

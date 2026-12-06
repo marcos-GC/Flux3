@@ -309,7 +309,7 @@ private struct CollageCanvas: View {
                         .stroke(Theme.region.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
                         .allowsHitTesting(false)
                     } else {
-                        CollageSelection(quad: layout.viewQuad(layer.quad), busy: model.cuttingOut.contains(layer.id))
+                        CollageSelection(quad: layout.viewQuad(layer.quad), busy: model.cuttingOut.contains(layer.id) || model.rotatingView.contains(layer.id))
                     }
                 }
 
@@ -675,7 +675,7 @@ private struct CollageLayersPanel: View {
                     .truncationMode(.middle)
             }
             Spacer(minLength: 4)
-            if model.cuttingOut.contains(layer.id) {
+            if model.cuttingOut.contains(layer.id) || model.rotatingView.contains(layer.id) {
                 ProgressView().controlSize(.mini)
             }
             Button { model.edit(layer.id) { $0.isVisible.toggle() } } label: {
@@ -855,6 +855,9 @@ private struct CollageLayersPanel: View {
             brushControls(layer)
 
             CutoutControls(model: model, layer: layer)
+                .id(layer.id)
+
+            RotateViewControls(model: model, layer: layer)
                 .id(layer.id)
 
             HStack(spacing: 6) {
@@ -2156,5 +2159,70 @@ private struct CutoutControls: View {
                 .frame(width: 24, alignment: .trailing)
         }
         .help(hint)
+    }
+}
+
+
+/// «Girar vista»: pide a fal.ai la pieza de la capa vista desde otro ángulo (para que un mueble
+/// descargado coincida con la perspectiva de la habitación).
+private struct RotateViewControls: View {
+    @EnvironmentObject private var state: AppState
+    @ObservedObject var model: CollageModel
+    let layer: CollageLayer
+    @State private var open = false
+    @State private var side: ViewRotation.Side = .frontRight
+    @State private var height: ViewRotation.Height = .eyeLevel
+
+    private var busy: Bool { model.rotatingView.contains(layer.id) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { open.toggle() } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "rotate.3d").font(.system(size: 11))
+                    Text("Girar vista").font(.system(size: 11, weight: .medium))
+                    Spacer()
+                    Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 9))
+                }
+                .foregroundStyle(Theme.textPrimary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Vuelve a dibujar la pieza vista desde otro ángulo (fal.ai), para que coincida con la perspectiva de la habitación.")
+
+            if open {
+                Picker("Vista", selection: $side) {
+                    ForEach(ViewRotation.Side.allCases) { Text($0.title).tag($0) }
+                }
+                .labelsHidden()
+                .controlSize(.small)
+                .help("Desde dónde se ve la pieza, respecto a su frente.")
+                Picker("Altura", selection: $height) {
+                    ForEach(ViewRotation.Height.allCases) { Text($0.title).tag($0) }
+                }
+                .labelsHidden()
+                .controlSize(.small)
+                .help("Altura de la cámara. En una foto de habitación tomada de pie, los muebles se ven «Algo desde arriba».")
+                HStack(spacing: 6) {
+                    if busy {
+                        ProgressView().controlSize(.mini)
+                        Text("Girando…").font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                    } else if let cost = model.rotateViewCost(layer.id) {
+                        Text("≈ " + cost.formatted(.number.precision(.fractionLength(2))) + " $ (fal.ai)")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    Spacer()
+                    Button("Girar") { model.rotateView(layer.id, side: side, height: height, state: state) }
+                        .controlSize(.small)
+                        .disabled(busy)
+                        .help("Sustituye la foto de la capa por la vista elegida. Se deshace con ⌘Z.")
+                }
+                Text("Inventa las caras que no se ven en la foto: revisa los detalles. Si la capa estaba recortada, se vuelve a quitar el fondo.")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }
