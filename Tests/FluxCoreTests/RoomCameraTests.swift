@@ -83,4 +83,15 @@ final class RoomCameraTests: XCTestCase {
         XCTAssertEqual(response.pointCloud?.url, "https://example.com/p.ply")
         XCTAssertEqual(RoomReading.cost(width: 1000, height: 1000), 0.015, accuracy: 0.0001)
     }
+
+    func testFloorMaskKeepsFloorAndSkipsWall() throws {
+        let points = floorPoints(height: 1.4, pitch: 10)
+        let camera = try XCTUnwrap(RoomCamera.fit(points: points, focalX: 0.63, focalY: 1.38, imageWidth: 1616, imageHeight: 736))
+        let mask = camera.floorMask(points: points, columns: 200)
+        XCTAssertGreaterThan(mask.coverage, 0.05)
+        // Abajo en el centro hay suelo; arriba (la pared del fondo) no.
+        XCTAssertTrue(mask.isFloor(x: 808, y: 680, imageWidth: 1616, imageHeight: 736))
+        XCTAssertFalse(mask.isFloor(x: 808, y: 60, imageWidth: 1616, imageHeight: 736))
+        XCTAssertFalse(mask.isFloor(x: -5, y: 680, imageWidth: 1616, imageHeight: 736))
+    }
 }

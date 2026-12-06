@@ -249,6 +249,10 @@ final class CollageModel: ObservableObject {
     @Published private(set) var rotatingView: Set<UUID> = []
     /// Cámara y suelo de la foto base, leídos con fal.ai (solo valen para el lienzo en el que se leyeron).
     @Published private var readCamera: RoomCamera?
+    /// Zonas de la foto base que son suelo, como máscara para la rejilla (blanco opaco = suelo).
+    @Published private(set) var roomFloorMask: CGImage?
+    /// Contorno de lo que se ve en cada capa (u, v de 0 a 1), por capa y versión de su imagen.
+    @Published private var contentBoundsCache: [String: CGRect] = [:]
     @Published private(set) var readingRoom = false
     /// Rejilla del suelo y horizonte dibujados sobre el lienzo.
     @Published var showRoomGrid = true
@@ -686,7 +690,10 @@ final class CollageModel: ObservableObject {
         return RoomReading.cost(width: Int(CGFloat(base.cgImage.width) * scale), height: Int(CGFloat(base.cgImage.height) * scale))
     }
 
-    func forgetRoomCamera() { readCamera = nil }
+    func forgetRoomCamera() {
+        readCamera = nil
+        roomFloorMask = nil
+    }
 
     /// Pide a fal.ai (MoGe-3) la geometría de la foto base y busca en ella el suelo: de ahí salen
     /// la altura y la inclinación de la cámara, el horizonte y la escala en metros.
@@ -720,10 +727,13 @@ final class CollageModel: ObservableObject {
                       let focalX = response.focalX, let focalY = response.focalY else { throw FalError.noResult }
                 let data = try await client.download(url)
                 let width = Double(image.width), height = Double(image.height)
-                let camera = try await Task.detached(priority: .userInitiated) { () -> RoomCamera? in
-                    let points = try PLYPointCloud.positions(from: data)
-                    return RoomCamera.fit(points: points, focalX: focalX, focalY: focalY, imageWidth: width, imageHeight: height)
+                let found = try await Task.detached(priority: .userInitiated) { () -> (RoomCamera, CGImage?)? in
+                    let points = try PLYPointCloud.positions(from: data, maxPoints: 1_500_000)
+                    guard let camera = RoomCamera.fit(points: points, focalX: focalX, focalY: focalY,
+                                                      imageWidth: width, imageHeight: height) else { return nil }
+                    return (camera, Self.floorMaskImage(camera.floorMask(points: points)))
                 }.value
+                let camera = found?.0
                 // Si mientras tanto se ha cambiado la foto base, el resultado ya no vale.
                 guard self.base?.fileName == fileName || (self.base?.cgImage.width == image.width && self.base?.cgImage.height == image.height) else { return }
                 guard let camera else {
@@ -734,6 +744,7 @@ final class CollageModel: ObservableObject {
                     return
                 }
                 readCamera = camera
+                roomFloorMask = found?.1
                 showRoomGrid = true
             } catch is CancellationError {
             } catch {
@@ -747,10 +758,48 @@ final class CollageModel: ObservableObject {
         }
     }
 
-    /// Dónde apoya la capa en el suelo: el centro de su borde inferior, en píxeles del lienzo.
+    /// Dónde apoya la capa en el suelo: el centro del borde inferior de lo que se ve de ella
+    /// (sin el margen transparente o el fondo blanco de la foto), en píxeles del lienzo.
     func floorContact(_ layer: CollageLayer) -> CGPoint {
-        let box = layer.quad.boundingBox
-        return CGPoint(x: box.midX, y: box.maxY)
+        let bounds = contentBounds(layer)
+        return layer.quad.homography.apply(u: bounds.midX, v: bounds.maxY)
+    }
+
+    /// Ancho en el lienzo del borde inferior de lo que se ve de la capa.
+    private func contentWidth(_ layer: CollageLayer) -> CGFloat {
+        let bounds = contentBounds(layer)
+        let h = layer.quad.homography
+        let left = h.apply(u: bounds.minX, v: bounds.maxY), right = h.apply(u: bounds.maxX, v: bounds.maxY)
+        return hypot(right.x - left.x, right.y - left.y)
+    }
+
+    private func contentKey(_ layer: CollageLayer) -> String {
+        "\(layer.id.uuidString)-\(layer.originalToken)-\(layer.maskToken)"
+    }
+
+    /// Lo que se ve de la capa (u, v de 0 a 1). Mientras no se ha calculado, la imagen entera.
+    func contentBounds(_ layer: CollageLayer) -> CGRect {
+        contentBoundsCache[contentKey(layer)] ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+    }
+
+    /// Calcula (fuera del hilo principal) el contorno de lo que se ve en la capa: lo opaco si tiene
+    /// transparencia, o el objeto que detecta macOS si es una foto con fondo (p. ej. blanco).
+    func measureContent(_ id: UUID) {
+        guard let layer = layers.first(where: { $0.id == id }) else { return }
+        let key = contentKey(layer)
+        guard contentBoundsCache[key] == nil else { return }
+        let shown = layer.cgImage
+        Task {
+            let bounds = await Task.detached(priority: .userInitiated) { () -> CGRect? in
+                let w = CGFloat(shown.width), h = CGFloat(shown.height)
+                guard w > 0, h > 0 else { return nil }
+                let pixels = Self.alphaBounds(shown)
+                    ?? Self.subjectMask(shown).flatMap { Self.visibleBounds($0) }
+                guard let pixels, pixels.width >= 2, pixels.height >= 2 else { return nil }
+                return CGRect(x: pixels.minX / w, y: pixels.minY / h, width: pixels.width / w, height: pixels.height / h)
+            }.value
+            contentBoundsCache[key] = bounds ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+        }
     }
 
     /// Grados «desde arriba» con los que se ve algo apoyado donde está la capa, y su distancia en metros.
@@ -761,11 +810,11 @@ final class CollageModel: ObservableObject {
         return (elevation, distance)
     }
 
-    /// Ancho real (en centímetros) que tiene ahora la capa según dónde apoya; nil sin cámara o fuera del suelo.
+    /// Ancho real (en centímetros) de lo que se ve de la capa según dónde apoya; nil sin cámara o fuera del suelo.
     func realWidth(_ id: UUID) -> Double? {
         guard let camera = roomCamera, let layer = layers.first(where: { $0.id == id }),
               let scale = camera.pixelsPerMeter(at: floorContact(layer)), scale > 0 else { return nil }
-        return Double(layer.quad.boundingBox.width) / scale * 100
+        return Double(contentWidth(layer)) / scale * 100
     }
 
     /// Cambia el tamaño de la capa para que mida `centimeters` de ancho donde apoya, sin mover su apoyo.
@@ -779,6 +828,20 @@ final class CollageModel: ObservableObject {
             $0.quad = CollageQuad(corners: $0.quad.corners.map {
                 CGPoint(x: anchor.x + ($0.x - anchor.x) * factor, y: anchor.y + ($0.y - anchor.y) * factor)
             })
+        }
+    }
+
+    /// La máscara del suelo como imagen: blanco opaco donde hay suelo, transparente donde no.
+    nonisolated static func floorMaskImage(_ mask: RoomFloorMask) -> CGImage? {
+        var rgba = [UInt8](repeating: 0, count: mask.width * mask.height * 4)
+        for (i, value) in mask.values.enumerated() {
+            rgba[i * 4] = value; rgba[i * 4 + 1] = value; rgba[i * 4 + 2] = value; rgba[i * 4 + 3] = value
+        }
+        return rgba.withUnsafeMutableBytes { buffer -> CGImage? in
+            guard let ctx = CGContext(data: buffer.baseAddress, width: mask.width, height: mask.height, bitsPerComponent: 8,
+                                      bytesPerRow: mask.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            return ctx.makeImage()
         }
     }
 

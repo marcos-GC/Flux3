@@ -265,6 +265,11 @@ private struct CollageCanvas: View {
                         .offset(x: layout.frame.minX, y: layout.frame.minY)
                 }
 
+                // Rejilla del suelo: sobre la foto base y por debajo de las capas.
+                if compareImage == nil, model.showRoomGrid, let camera = model.roomCamera {
+                    RoomGridOverlay(camera: camera, floorMask: model.roomFloorMask, layout: layout)
+                }
+
                 // Capas (lo que sale del lienzo no cuenta: se recorta igual que al aplanar).
                 if compareImage == nil {
                     ZStack(alignment: .topLeading) {
@@ -295,10 +300,6 @@ private struct CollageCanvas: View {
 
                 if compareImage == nil, let session = model.expand {
                     CollageExpandOverlay(model: model, insets: session.insets, layout: layout)
-                }
-
-                if compareImage == nil, model.showRoomGrid, let camera = model.roomCamera {
-                    RoomGridOverlay(camera: camera, layout: layout)
                 }
 
                 if !busy, let layer = model.selected, layer.isVisible {
@@ -2204,6 +2205,7 @@ private struct RotateViewControls: View {
             .help("Vuelve a dibujar la pieza vista desde otro ángulo (fal.ai), para que coincida con la perspectiva de la habitación.")
             .onChange(of: open) {
                 // Con la cámara leída, se propone la altura que corresponde a donde está la capa.
+                if open { model.measureContent(layer.id) }
                 if open, let placement = model.roomPlacement(layer.id) {
                     height = ViewRotation.Height.nearest(toElevation: placement.elevation)
                 }
@@ -2261,29 +2263,47 @@ private struct RotateViewControls: View {
 }
 
 
-/// Rejilla del suelo (cuadros de medio metro) y línea del horizonte de la cámara leída.
+/// Rejilla del suelo (cuadros de medio metro) y línea del horizonte de la cámara leída. La
+/// rejilla solo se ve donde la foto es suelo (no cruza paredes ni muebles).
 private struct RoomGridOverlay: View {
     let camera: RoomCamera
+    let floorMask: CGImage?
     let layout: CollageLayout
 
     var body: some View {
-        ZStack {
-            Path { path in
-                for line in camera.floorGrid() {
-                    path.addLines(line.map(layout.toView))
+        ZStack(alignment: .topLeading) {
+            grid
+                .mask(alignment: .topLeading) {
+                    if let floorMask {
+                        Image(decorative: floorMask, scale: 1)
+                            .resizable()
+                            .interpolation(.medium)
+                            .frame(width: layout.frame.width, height: layout.frame.height)
+                            .offset(x: layout.frame.minX, y: layout.frame.minY)
+                    } else {
+                        Rectangle()
+                            .frame(width: layout.frame.width, height: layout.frame.height)
+                            .offset(x: layout.frame.minX, y: layout.frame.minY)
+                    }
                 }
-            }
-            .stroke(Color.cyan.opacity(0.55), lineWidth: 0.8)
             if let left = camera.horizonY(atX: 0), let right = camera.horizonY(atX: camera.imageWidth) {
                 Path { path in
                     path.move(to: layout.toView(CGPoint(x: 0, y: left)))
                     path.addLine(to: layout.toView(CGPoint(x: camera.imageWidth, y: right)))
                 }
-                .stroke(Color.red.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [6, 4]))
+                .stroke(Color.red.opacity(0.75), style: StrokeStyle(lineWidth: 1.2, dash: [6, 4]))
             }
         }
-        .clipShape(Rectangle().path(in: layout.frame))
         .allowsHitTesting(false)
+    }
+
+    private var grid: some View {
+        Path { path in
+            for line in camera.floorGrid() {
+                path.addLines(line.map(layout.toView))
+            }
+        }
+        .stroke(Color.cyan.opacity(0.7), lineWidth: 0.9)
     }
 }
 
@@ -2361,12 +2381,16 @@ private struct RealSizeControls: View {
                     .foregroundStyle(Theme.textSecondary)
             }
             .help("Lo que mide de ancho la pieza donde está apoyada, según la cámara leída. Escribe su ancho real (p. ej. 220) y pulsa Intro para ponerla a escala.")
-            .onAppear { text = String(Int(width.rounded())) }
+            .onAppear {
+                model.measureContent(layer.id)
+                text = String(Int(width.rounded()))
+            }
             .onChange(of: Int(width.rounded())) { if !focused { text = String(Int(width.rounded())) } }
         } else {
             Text("Baja la pieza hasta el suelo para ver su tamaño real.")
                 .font(.system(size: 10))
                 .foregroundStyle(Theme.textSecondary)
+                .onAppear { model.measureContent(layer.id) }
         }
     }
 

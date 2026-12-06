@@ -112,6 +112,34 @@ public struct RoomCamera: Codable, Equatable, Sendable {
         return lines
     }
 
+    // MARK: Dónde se ve el suelo
+
+    /// Qué partes de la foto son suelo de verdad (no pared ni muebles): una rejilla de
+    /// `columns` × filas proporcionales, 255 = suelo. Se calcula con la misma nube de puntos.
+    public func floorMask(points: [SIMD3<Float>], columns: Int = 400) -> RoomFloorMask {
+        let width = max(8, columns)
+        let height = max(4, Int((Double(width) * imageHeight / max(imageWidth, 1)).rounded()))
+        var hits = [UInt16](repeating: 0, count: width * height)
+        var seen = [UInt16](repeating: 0, count: width * height)
+        let sx = Double(width) / imageWidth, sy = Double(height) / imageHeight
+        for p in points {
+            let point = Vec3(Double(p.x), Double(p.y), Double(p.z))
+            guard point.z > 0.05, let pixel = project(point) else { continue }
+            let col = Int(Double(pixel.x) * sx), row = Int(Double(pixel.y) * sy)
+            guard col >= 0, col < width, row >= 0, row < height else { continue }
+            let index = row * width + col
+            if seen[index] < .max { seen[index] += 1 }
+            // Tolerancia que crece con la distancia (la profundidad lejana es menos precisa).
+            if abs(n.dot(point) + offset) < max(0.03, point.z * 0.012), hits[index] < .max { hits[index] += 1 }
+        }
+        var values = [UInt8](repeating: 0, count: width * height)
+        for i in 0..<values.count where seen[i] > 0 && hits[i] * 2 >= seen[i] { values[i] = 255 }
+        // Cierra huecos sueltos (dilatar y luego erosionar una celda).
+        values = RoomFloorMask.morph(values, width: width, height: height, grow: true)
+        values = RoomFloorMask.morph(values, width: width, height: height, grow: false)
+        return RoomFloorMask(width: width, height: height, values: values)
+    }
+
     // MARK: Ajuste del suelo
 
     /// Busca el suelo en una nube de puntos (en coordenadas de cámara, metros) y devuelve la
@@ -215,6 +243,50 @@ struct SplitMix64 {
         z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
         z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
         return z ^ (z >> 31)
+    }
+}
+
+/// Zonas de la foto que son suelo (255) y las que no (0), a baja resolución.
+public struct RoomFloorMask: Equatable, Sendable {
+    public let width: Int
+    public let height: Int
+    public let values: [UInt8]
+
+    public init(width: Int, height: Int, values: [UInt8]) {
+        self.width = width
+        self.height = height
+        self.values = values
+    }
+
+    /// Fracción de la foto que es suelo.
+    public var coverage: Double {
+        values.isEmpty ? 0 : Double(values.filter { $0 > 0 }.count) / Double(values.count)
+    }
+
+    /// ¿Es suelo el punto (x, y) en píxeles de una foto de `imageWidth` × `imageHeight`?
+    public func isFloor(x: Double, y: Double, imageWidth: Double, imageHeight: Double) -> Bool {
+        let col = Int(x / max(imageWidth, 1) * Double(width)), row = Int(y / max(imageHeight, 1) * Double(height))
+        guard col >= 0, col < width, row >= 0, row < height else { return false }
+        return values[row * width + col] > 0
+    }
+
+    static func morph(_ values: [UInt8], width: Int, height: Int, grow: Bool) -> [UInt8] {
+        var out = values
+        for row in 0..<height {
+            for col in 0..<width {
+                var any = false, all = true
+                for dy in -1...1 {
+                    for dx in -1...1 {
+                        let r = row + dy, c = col + dx
+                        let on = r >= 0 && r < height && c >= 0 && c < width ? values[r * width + c] > 0 : !grow
+                        any = any || on
+                        all = all && on
+                    }
+                }
+                out[row * width + col] = (grow ? any : all) ? 255 : 0
+            }
+        }
+        return out
     }
 }
 
