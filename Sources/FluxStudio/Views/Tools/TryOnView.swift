@@ -52,7 +52,7 @@ struct TryOnBar: View {
                     .foregroundStyle(Theme.textSecondary)
                 Spacer()
                 ToolSettingsChip(model: model)
-                ToolGenerateControls(runner: runner, enabled: model.input != nil && model.garment != nil) {
+                ToolGenerateControls(runner: runner, enabled: model.input != nil && model.garment != nil, costTool: "Probador") {
                     model.generate(state: state)
                 }
             }

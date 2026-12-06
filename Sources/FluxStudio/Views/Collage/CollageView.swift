@@ -21,13 +21,16 @@ struct CollageWorkspace: View {
             } else {
                 CollageCanvas(model: model, viewer: viewer, compareImage: compareImage)
                     .zoomEvents(viewer)
-                HStack {
-                    Spacer()
-                    CollageLayersPanel(model: model)
-                        .frame(width: 240)
-                        .padding(.top, 24)
-                        .padding(.trailing, 16)
-                        .padding(.bottom, 250)
+                // El panel va anclado arriba: no cambia de sitio al aparecer o quitarse controles,
+                // y su lista aprovecha el alto de la ventana.
+                GeometryReader { geo in
+                    HStack(alignment: .top) {
+                        Spacer()
+                        CollageLayersPanel(model: model, maxHeight: max(220, geo.size.height - 24 - 250))
+                            .frame(width: 240)
+                            .padding(.top, 24)
+                            .padding(.trailing, 16)
+                    }
                 }
                 VStack(spacing: 8) {
                     Spacer()
@@ -142,7 +145,15 @@ struct CollageWorkspace: View {
             default: break
             }
         }
-        guard let id = model.selectedID else { return false }
+        guard let id = model.selectedID else {
+            // Goma, Recuperar, Lazo y duplicar trabajan sobre una capa: sin ninguna elegida, se dice.
+            if (flags.isEmpty && ["e", "r", "l"].contains(key ?? "")) || (flags == .command && key == "d") {
+                state.notice = model.layers.isEmpty ? "Añade antes un objeto al collage"
+                                                    : "Selecciona antes una capa (clic en el lienzo o en el panel)"
+                return true
+            }
+            return false
+        }
         if flags == .command, key == "d" { model.duplicate(id); return true }
         if flags.isEmpty {
             switch key {
@@ -571,6 +582,25 @@ private struct CollageSelection: View {
 private struct CollageLayersPanel: View {
     @EnvironmentObject private var state: AppState
     @ObservedObject var model: CollageModel
+    /// Alto disponible para todo el panel.
+    var maxHeight: CGFloat = 520
+    /// Capa cuyo nombre se está editando (doble clic).
+    @State private var renamingID: UUID?
+    @State private var renameText = ""
+    @FocusState private var renameFocused: Bool
+
+    /// Alto de la lista: el de sus filas, hasta lo que queda libre tras los controles de la capa
+    /// seleccionada (a partir de ahí, se desplaza).
+    private var listHeight: CGFloat {
+        let controls: CGFloat = model.selected == nil ? 0 : (model.brushMode == nil ? 190 : 290)
+        let available = max(110, maxHeight - 70 - controls)
+        var rows = model.layers.count + 1 + model.baseHistory.count
+        if model.layers.isEmpty { rows += 1 }
+        if model.cleaningBase || model.canRetryClean { rows += 1 }
+        if model.inpaintRunning > 0 { rows += 1 }
+        if model.expanding { rows += 1 }
+        return min(available, CGFloat(rows) * 44 + 4)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -585,11 +615,12 @@ private struct CollageLayersPanel: View {
                 .accessibilityLabel("Añadir objetos")
             }
 
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 4) {
                     // Arriba = delante.
                     ForEach(Array(model.layers.reversed())) { layer in
-                        row(layer)
+                        row(layer).id(layer.id)
                     }
                     if model.layers.isEmpty {
                         Text("Añade objetos con + , arrastrándolos aquí o con ⌘V.")
@@ -607,7 +638,14 @@ private struct CollageLayersPanel: View {
                     jobRows
                 }
             }
-            .frame(maxHeight: 260)
+            .scrollIndicators(.visible)
+            .frame(height: listHeight)
+            // La capa que se selecciona en el lienzo queda a la vista en la lista.
+            .onChange(of: model.selectedID) {
+                if let id = model.selectedID { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) } }
+                if renamingID != model.selectedID { renamingID = nil }
+            }
+            }
 
             if let layer = model.selected {
                 Divider()
@@ -622,10 +660,20 @@ private struct CollageLayersPanel: View {
         let selected = model.selectedID == layer.id
         return HStack(spacing: 8) {
             thumb(layer.image)
-            Text(layer.name)
-                .font(.system(size: 11, weight: selected ? .semibold : .regular))
-                .lineLimit(1)
-                .truncationMode(.middle)
+            if renamingID == layer.id {
+                TextField("Nombre de la capa", text: $renameText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 11, weight: .semibold))
+                    .focused($renameFocused)
+                    .onSubmit { commitRename(layer.id) }
+                    .onExitCommand { renamingID = nil }
+                    .onChange(of: renameFocused) { if !renameFocused, renamingID == layer.id { commitRename(layer.id) } }
+            } else {
+                Text(layer.name)
+                    .font(.system(size: 11, weight: selected ? .semibold : .regular))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
             Spacer(minLength: 4)
             if model.cuttingOut.contains(layer.id) {
                 ProgressView().controlSize(.mini)
@@ -634,14 +682,50 @@ private struct CollageLayersPanel: View {
                 Image(systemName: layer.isVisible ? "eye" : "eye.slash")
                     .font(.system(size: 11))
                     .foregroundStyle(layer.isVisible ? Theme.textPrimary : Theme.textSecondary)
+                    .frame(width: 22, height: 20)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help(layer.isVisible ? "Ocultar capa" : "Mostrar capa")
+            .accessibilityLabel(layer.isVisible ? "Ocultar «\(layer.name)»" : "Mostrar «\(layer.name)»")
         }
         .padding(5)
         .background(RoundedRectangle(cornerRadius: 7).fill(selected ? Theme.region.opacity(0.14) : Color.clear))
         .contentShape(Rectangle())
+        // El clic selecciona al momento (sin esperar a ver si llega un segundo clic) y el doble
+        // clic, además, abre el nombre para cambiarlo.
         .onTapGesture { model.selectedID = layer.id }
+        .simultaneousGesture(TapGesture(count: 2).onEnded { beginRename(layer) })
+        .help("Clic: seleccionar · Doble clic: cambiar el nombre")
+        .contextMenu {
+            Button("Cambiar el nombre…") { beginRename(layer) }
+            Button("Duplicar") { model.duplicate(layer.id) }
+            Button(layer.isVisible ? "Ocultar" : "Mostrar") { model.edit(layer.id) { $0.isVisible.toggle() } }
+            Divider()
+            Button("Traer al frente") { model.moveToEdge(layer.id, front: true) }
+            Button("Enviar al fondo") { model.moveToEdge(layer.id, front: false) }
+            Divider()
+            Button("Borrar capa", role: .destructive) { model.remove(layer.id) }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Capa «\(layer.name)»\(layer.isVisible ? "" : ", oculta")")
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { model.selectedID = layer.id }
+        .accessibilityAction(named: layer.isVisible ? "Ocultar" : "Mostrar") { model.edit(layer.id) { $0.isVisible.toggle() } }
+        .accessibilityAction(named: "Cambiar el nombre") { beginRename(layer) }
+    }
+
+    private func beginRename(_ layer: CollageLayer) {
+        model.selectedID = layer.id
+        renameText = layer.name
+        renamingID = layer.id
+        renameFocused = true
+    }
+
+    private func commitRename(_ id: UUID) {
+        guard renamingID == id else { return }
+        renamingID = nil
+        model.renameLayer(id, to: renameText)
     }
 
     private var baseRow: some View {
@@ -681,17 +765,20 @@ private struct CollageLayersPanel: View {
                 .truncationMode(.middle)
             Spacer(minLength: 4)
             Button { model.showBaseVersion(version.id) } label: {
-                Image(systemName: "eye.slash")
-                    .font(.system(size: 11))
+                Image(systemName: "arrow.uturn.backward.circle")
+                    .font(.system(size: 12))
                     .foregroundStyle(Theme.textSecondary)
+                    .frame(width: 22, height: 20)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(!model.canSwitchBase)
-            .help("Versión anterior del fondo, oculta. Pulsa para volver a verla: la actual queda oculta en su lugar (⌘Z lo deshace).")
+            .help("Versión anterior del fondo. Pulsa para usarla como fondo: la actual pasa a esta lista (⌘Z lo deshace).")
+            .accessibilityLabel("Usar «\(version.base.name)» como fondo")
         }
         .padding(5)
         .contextMenu {
-            Button("Mostrar esta versión") { model.showBaseVersion(version.id) }
+            Button("Usar esta versión como fondo") { model.showBaseVersion(version.id) }
                 .disabled(!model.canSwitchBase)
             Button("Eliminar esta versión", role: .destructive) { model.removeBaseVersion(version.id) }
         }
@@ -863,6 +950,7 @@ private struct CollageLayersPanel: View {
         }
         .buttonStyle(.plain)
         .help(help)
+        .accessibilityLabel(help)
     }
 }
 
@@ -884,21 +972,38 @@ private struct CollageToolbar: View {
                 if !model.recentProjects.isEmpty {
                     Menu("Abrir") {
                         ForEach(model.recentProjects) { project in
-                            Button("\(project.name) · \(project.modified.formatted(date: .abbreviated, time: .shortened))") {
+                            Button("\(project.url == model.projectURL ? "✓ " : "")\(project.name) · \(project.modified.formatted(date: .abbreviated, time: .shortened))") {
                                 model.open(project, state: state)
                             }
+                            .disabled(project.url == model.projectURL)
                         }
                     }
                 }
+                if let current = model.recentProjects.first(where: { $0.url == model.projectURL }) {
+                    Divider()
+                    Button("Mover este collage a la Papelera…", role: .destructive) { confirmDelete(current) }
+                }
             } label: {
-                Image(systemName: "square.3.layers.3d")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.textPrimary)
-                    .frame(width: 30, height: 28)
+                HStack(spacing: 5) {
+                    Image(systemName: "square.3.layers.3d")
+                        .font(.system(size: 13))
+                    // El nombre del collage, a la vista (se guarda solo).
+                    Text(model.projectName.isEmpty ? "Sin guardar" : model.projectName)
+                        .font(.system(size: 11, weight: .medium))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: 150, alignment: .leading)
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                .foregroundStyle(Theme.textPrimary)
+                .padding(.horizontal, 6)
+                .frame(height: 28)
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
+            .accessibilityLabel("Proyecto: \(model.projectName.isEmpty ? "collage sin guardar" : model.projectName)")
             .help("Proyecto: \(model.projectName.isEmpty ? "collage sin guardar" : "«\(model.projectName)»"). Se guarda solo en «Collages/Proyectos», dentro de la carpeta de salida. Desde aquí puedes renombrarlo, abrir otro o empezar uno nuevo.")
             divider
             ToolIconButton(icon: "photo.badge.plus", help: "Añadir objetos") { model.add(chooseImages()) }
@@ -1036,6 +1141,18 @@ private struct CollageToolbar: View {
         }
     }
 
+    /// El collage va a la Papelera de macOS (se puede recuperar) y se empieza uno nuevo.
+    private func confirmDelete(_ project: CollageProjectSummary) {
+        let alert = NSAlert()
+        alert.messageText = "¿Mover «\(project.name)» a la Papelera?"
+        alert.informativeText = "Se quita de los collages guardados. Las imágenes que hayas generado con él siguen en la tira y en el Historial."
+        alert.addButton(withTitle: "Mover a la Papelera")
+        alert.addButton(withTitle: "Cancelar")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        model.deleteProject(project)
+        model.reset()
+    }
+
     private func renameProject() {
         let alert = NSAlert()
         alert.messageText = "Nombre del collage"
@@ -1098,6 +1215,11 @@ private struct CollageBar: View {
 
                 Spacer(minLength: 8)
 
+                if !runner.isRunning {
+                    CostHint(tool: "Collage", count: model.count,
+                             known: model.model.kleinPrice(resolution: model.resolution).map { $0 * 100 },
+                             usesImageModel: true)
+                }
                 if runner.isRunning {
                     ProgressView().controlSize(.small)
                     Text(runner.runningCount > 1 ? "\(runner.runningCount) en marcha" : runner.status)
@@ -1302,7 +1424,7 @@ private struct CollageSplitBar: View {
             HStack(spacing: 8) {
                 switch session.mode {
                 case .paint:
-                    MaskBrushControls(model: mask, paintHelp: "el objeto que quieres separar")
+                    MaskBrushControls(model: mask, paintHelp: "el objeto que quieres separar (pintar sobre uno ya elegido lo completa)")
                 case .text:
                     textControls(busy: busy)
                 case .pick:
@@ -1316,7 +1438,8 @@ private struct CollageSplitBar: View {
                 }
                 Spacer(minLength: 0)
             }
-            .frame(minHeight: 28)
+            // Alto fijo suficiente para los controles del pincel: la barra no salta al aparecer.
+            .frame(minHeight: 34)
 
             if layerize, settings.hasFalKey {
                 Label("\(model.splitEngine.displayName) regenera las capas y el fondo: pueden no coincidir con tu foto original (texturas, textos, caras). SAM 3 conserva los píxeles originales.",
@@ -1343,15 +1466,18 @@ private struct CollageSplitBar: View {
 
                 if session.mode == .paint {
                     Button { model.addPaintedObject() } label: {
-                        Chip(icon: "plus", text: "Añadir como objeto")
+                        Chip(icon: "plus", text: "Añadir")
                     }
                     .buttonStyle(.plain)
                     .disabled(!model.hasPaintedObject)
-                    .help("Lo pintado pasa a contar como un objeto más y el pincel queda libre para marcar otro. Si no lo pulsas, lo pintado se añade al separar.")
+                    .help("Lo pintado pasa a contar como un objeto y el pincel queda libre para marcar otro. Si toca un objeto ya elegido (en violeta), se funde con él: sirve para completar lo que la detección dejó fuera, como las patas o el armazón de un mueble. Si no lo pulsas, lo pintado se añade al separar.")
                 }
 
                 if !layerize {
-                    Text(ready == 0 ? "Ningún objeto elegido" : (ready == 1 ? "1 objeto elegido" : "\(ready) objetos elegidos"))
+                    // Lo pintado aún sin añadir puede fundirse con un objeto elegido: no se cuenta aparte.
+                    Text(model.hasPaintedObject && session.selectedCount > 0
+                         ? (session.selectedCount == 1 ? "1 objeto elegido + lo pintado" : "\(session.selectedCount) objetos elegidos + lo pintado")
+                         : (ready == 0 ? "Ningún objeto elegido" : (ready == 1 ? "1 objeto elegido" : "\(ready) objetos elegidos")))
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -1364,20 +1490,20 @@ private struct CollageSplitBar: View {
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)
-                    Button("Parar") { model.cancelTextSplit() }
+                    // Con una petición en marcha solo se ofrece pararla (dos botones rojos juntos confunden).
+                    Button("Parar la búsqueda") { model.cancelTextSplit() }
                         .buttonStyle(.plain)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Theme.danger)
-                        .help("Cancela la petición a fal.ai")
+                        .help("Cancela la petición a fal.ai y sigue en «Separar en capas». Si fal.ai ya la había empezado, puede cobrarla.")
                 } else {
                     costText(session: session, layerize: layerize)
+                    Button("Salir") { model.cancelSplit() }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.danger)
+                        .help("Salir sin separar nada (Esc)")
                 }
-
-                Button("Cancelar") { model.cancelSplit() }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Theme.danger)
-                    .help("Salir sin separar nada (Esc)")
 
                 if layerize {
                     actionButton("Separar con Seedream", enabled: model.canRunTextSplit,
@@ -1385,7 +1511,7 @@ private struct CollageSplitBar: View {
                         model.runTextSplit(state: state)
                     }
                 } else {
-                    actionButton(ready > 1 ? "Separar \(ready) objetos" : "Separar", enabled: ready > 0 && !busy,
+                    actionButton(ready > 1 && !model.hasPaintedObject ? "Separar \(ready) objetos" : "Separar", enabled: ready > 0 && !busy,
                                  help: "Cada objeto elegido pasa a ser una capa en su mismo sitio y la base se limpia (⌘↩). Se deshace con ⌘Z.") {
                         model.confirmSplit(state: state)
                     }
@@ -1413,7 +1539,7 @@ private struct CollageSplitBar: View {
         } else {
             TextField(model.splitEngine.regenerates
                       ? "Qué separar (opcional): la mesa y la lámpara…"
-                      : "Qué separar: la mesa y la lámpara…",
+                      : "Nombres cortos, separados por comas: mesa, lámpara, butaca…",
                       text: $model.splitPrompt)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14))
@@ -1441,19 +1567,22 @@ private struct CollageSplitBar: View {
     private func costText(session: SplitSession, layerize: Bool) -> some View {
         let fal = settings.hasFalKey ? model.splitCost : nil
         if layerize, let fal {
-            Text("fal.ai: \(fal.text) (se cobra por capa generada)")
+            Text("fal.ai: \(fal.text), según las capas")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
                 .help("\(model.splitEngine.displayName) cobra por cada capa que genera y no se sabe de antemano cuántas saldrán: el intervalo va de la base con una capa al máximo de 16 capas. No hace falta Borrar: la base limpia la devuelve el modelo.")
         } else if session.mode == .text, let fal {
-            Text("Buscar: \(fal.text) en fal.ai · Limpiar la base: ≈ 0,03 $")
+            Text("Buscar: \(fal.text) (fal.ai) · Limpiar: ≈ 3 créditos")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
                 .help("SAM 3 cuesta unos 0,005 $ por objeto escrito (una petición cada uno). Al separar, rellenar el hueco de la base usa «Borrar» de BFL: una sola petición, unos 0,03 $.")
         } else {
-            Text("Limpiar la base: 1 petición a Borrar (≈ 0,03 $)")
+            Text("Limpiar la base: ≈ 3 créditos")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
                 .help("Separar los objetos es gratis (se hace en el Mac). Rellenar el hueco que dejan en la base usa «Borrar» de BFL: una sola petición para todos los objetos, unos 0,03 $ por megapíxel.")
         }
     }
@@ -1481,7 +1610,7 @@ private struct CollageSplitBar: View {
             return "No se ha detectado ningún objeto. Pasa a «Pintar» y márcalo a mano, o descríbelo en «Texto»."
         }
         let found = session.detectedCount == 1 ? "1 objeto detectado" : "\(session.detectedCount) objetos detectados"
-        return "\(found) (en violeta). Haz clic en los que quieras separar; si falta alguno, márcalo con «Pintar» o descríbelo en «Texto»."
+        return "\(found) (en violeta). Haz clic en los que quieras separar. Si a uno le falta un trozo, elígelo y píntalo encima en «Pintar»; si falta entero, márcalo en «Pintar» o descríbelo en «Texto»."
     }
 }
 
@@ -1608,7 +1737,8 @@ private struct CollageInpaintBar: View {
                 MaskBrushControls(model: mask, paintHelp: "la zona que quieres cambiar")
                 Spacer(minLength: 0)
             }
-            .frame(minHeight: 28)
+            // Alto fijo suficiente para los controles del pincel: la barra no salta al aparecer.
+            .frame(minHeight: 34)
 
             HStack(alignment: .top, spacing: 8) {
                 TextField("Qué poner en la zona pintada de «\(name)»: una planta, quitar la mancha, madera clara…",
@@ -1634,6 +1764,9 @@ private struct CollageInpaintBar: View {
                     .help("Las demás capas no se envían ni se tocan. Con FLUX 3.1 la zona va como máscara; con FLUX 3 y Klein se señala su caja en el prompt. En los dos casos, lo de fuera de la zona pintada queda idéntico.")
 
                 Spacer(minLength: 8)
+
+                CostHint(tool: "Inpaint", known: model.model.kleinPrice(resolution: "1k").map { $0 * 100 },
+                         usesImageModel: true)
 
                 Button("Cancelar") { model.cancelInpaint() }
                     .buttonStyle(.plain)
@@ -1780,7 +1913,8 @@ private struct CollageExpandBar: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
-            .frame(minHeight: 28)
+            // Alto fijo suficiente para los controles del pincel: la barra no salta al aparecer.
+            .frame(minHeight: 34)
 
             TextField("Qué debe aparecer en lo nuevo (opcional): más pared, suelo de madera, cielo…",
                       text: $model.expandPrompt)
@@ -1799,10 +1933,11 @@ private struct CollageExpandBar: View {
                 .disabled(plan == nil)
 
                 if let plan {
-                    Text("Lienzo nuevo: \(plan.canvasWidth) × \(plan.canvasHeight) px · ≈ \(Self.money(plan.cost)) $")
+                    Text("Lienzo nuevo: \(plan.canvasWidth) × \(plan.canvasHeight) px · ≈ \(Int((plan.cost * 100).rounded())) créditos (\(Self.money(plan.cost)) $)")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.textSecondary)
-                        .help("Ampliar de BFL cuesta unos 0,10 $ por megapíxel del lienzo pedido, que no puede pasar de 4 MP: si el lienzo nuevo es mayor, se pide más pequeño y se lleva a su tamaño. El fondo actual se conserva píxel a píxel a su resolución.")
+                        .lineLimit(1)
+                        .help("Ampliar de BFL cuesta unos 10 créditos (0,10 $) por megapíxel del lienzo pedido, con un mínimo de 20 créditos por petición. El lienzo no puede pasar de 4 MP: si el nuevo es mayor, se pide más pequeño y se lleva a su tamaño. El fondo actual se conserva píxel a píxel a su resolución.")
                 } else {
                     Text("Tamaño actual: \(Int(model.canvasSize.width)) × \(Int(model.canvasSize.height)) px")
                         .font(.system(size: 11))

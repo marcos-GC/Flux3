@@ -109,6 +109,10 @@ final class AppState: ObservableObject {
     @Published var imageParams = ImageParams()
     @Published var references: [ReferenceImage] = []
     @Published var sessionCredits: Double = 0
+    /// Gasto aproximado en fal.ai en esta sesión, en dólares (fal no devuelve el coste real).
+    @Published private(set) var sessionFalDollars: Double = 0
+    /// Lo que BFL ha dicho que cobra por cada trabajo en curso (para avisar si se cancela después).
+    private var chargedJobs: [UUID: Double] = [:]
     /// Avisos visibles (no modales). `alert = …` añade uno.
     @Published var banners: [AppAlert] = []
     var alert: AppAlert? {
@@ -309,6 +313,11 @@ final class AppState: ObservableObject {
             return
         }
         guard !references.contains(where: \.isProcessing) else { return }
+        // La clave se lee del Llavero fuera del hilo principal (la primera vez macOS pregunta).
+        guard settings.keyLoaded(.bfl) else {
+            settings.loadKey(.bfl) { [weak self] in self?.generateImage(using: use) }
+            return
+        }
         let client: BFLClient
         do {
             client = try settings.makeClient()
@@ -410,7 +419,10 @@ final class AppState: ObservableObject {
             )
         }
         jobTasks[jobID] = work
-        defer { jobTasks[jobID] = nil }
+        defer {
+            jobTasks[jobID] = nil
+            chargedJobs[jobID] = nil
+        }
         do {
             let output = try await withTaskCancellationHandler {
                 try await work.value
@@ -424,6 +436,12 @@ final class AppState: ObservableObject {
             let cancelled = error is CancellationError || (error as? URLError)?.code == .cancelled
             if cancelled {
                 activeJobs.removeAll { $0.id == jobID }
+                // Cancelar aquí no anula la petición en BFL: si ya la había aceptado, la cobra.
+                if let cost = chargedJobs[jobID], cost > 0 {
+                    notice = "\(ToolNames.display(modelName)) cancelado. BFL ya había aceptado la petición: se han cobrado \(formatCredits(cost)) créditos."
+                } else {
+                    notice = "\(ToolNames.display(modelName)) cancelado antes de enviarse: no se ha cobrado."
+                }
                 throw CancellationError()
             }
             let message = error.localizedDescription
@@ -468,6 +486,7 @@ final class AppState: ObservableObject {
             body: body,
             onSubmitted: { [weak self] sub in
                 await self?.addCredits(sub.cost)
+                await self?.noteCharged(jobID, sub.cost)
                 await self?.setJobStatus(jobID, .running(.pending))
                 await progress(.running(.pending), sub.id, sub.cost)
             },
@@ -582,6 +601,15 @@ final class AppState: ObservableObject {
 
     private func addCredits(_ cost: Double?) {
         sessionCredits += cost ?? 0
+    }
+
+    private func noteCharged(_ jobID: UUID, _ cost: Double?) {
+        chargedJobs[jobID] = cost ?? 0
+    }
+
+    /// Suma al gasto de la sesión una petición a fal.ai (importe aproximado, en dólares).
+    func addFalSpend(_ dollars: Double) {
+        sessionFalDollars += max(0, dollars)
     }
 
     // MARK: - Recortar

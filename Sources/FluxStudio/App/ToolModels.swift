@@ -69,6 +69,15 @@ final class ToolRunner: ObservableObject {
         onFail: (@MainActor (Failure) -> Void)? = nil,
         prepare: @escaping @MainActor () async throws -> Body
     ) {
+        // La clave se lee del Llavero fuera del hilo principal (la primera vez macOS pregunta).
+        guard state.settings.keyLoaded(.bfl) else {
+            state.settings.loadKey(.bfl) { [weak self] in
+                self?.run(state: state, endpoint: endpoint, modelName: modelName, prompt: prompt,
+                          referenceCount: referenceCount, source: source, sentPrompt: sentPrompt, prefix: prefix,
+                          transform: transform, onDone: onDone, onFail: onFail, prepare: prepare)
+            }
+            return
+        }
         let client: BFLClient
         do {
             client = try state.settings.makeClient()
@@ -238,6 +247,17 @@ final class OutpaintModel: BaseToolModel {
     var canGenerate: Bool {
         guard let input else { return false }
         return canvasSize.width > input.size.width || canvasSize.height > input.size.height
+    }
+
+    /// Créditos aproximados de la ampliación en alta calidad (se cobra por megapíxel del lienzo,
+    /// con un mínimo por petición); nil en modo rápido, cuyo precio no está publicado.
+    var estimatedCredits: Double? {
+        guard mode == .high, input != nil else { return nil }
+        // Se envía con el lado largo ≤ 2560 px.
+        let side = max(canvasSize.width, canvasSize.height, 1)
+        let scale = min(1, Double(ImageEncoder.defaultMaxDimension) / Double(side))
+        let megapixels = Double(canvasSize.width * canvasSize.height) * scale * scale / 1_000_000
+        return max(CollageExpand.minimumCost, megapixels * CollageExpand.pricePerMegapixel) * 100
     }
 
     func generate(state: AppState) {

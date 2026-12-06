@@ -112,6 +112,10 @@ private struct PromptBarContent: View {
 
                 Spacer(minLength: 8)
 
+                if !state.isGenerating {
+                    CostHint(count: state.imageParams.count,
+                             known: state.imageModel.kleinPrice(resolution: state.imageParams.resolution).map { $0 * 100 })
+                }
                 if state.isGenerating {
                     ProgressView().controlSize(.small)
                     Button("Cancelar") { state.cancelAllGenerations() }

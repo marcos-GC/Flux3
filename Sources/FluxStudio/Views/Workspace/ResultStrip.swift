@@ -7,6 +7,8 @@ import SwiftUI
 struct ResultStrip: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var history: HistoryStore
+    /// Miniatura que se acaba de pulsar (para no recolocar la tira bajo el cursor).
+    @State private var clickedURL: URL?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -72,8 +74,15 @@ struct ResultStrip: View {
                                         if NSEvent.modifierFlags.contains(.command) {
                                             state.compare(with: item.fileURL)
                                         } else {
+                                            // Ya está a la vista (se acaba de pulsar): la tira no se mueve.
+                                            clickedURL = item.fileURL
                                             state.focusedURL = item.fileURL
                                         }
+                                    }
+                                    // VoiceOver, Control por Voz y Acceso Total por Teclado: abrir la imagen.
+                                    .accessibilityAction { state.focusedURL = item.fileURL }
+                                    .accessibilityAction(named: "Comparar con la imagen en grande") {
+                                        state.compare(with: item.fileURL)
                                     }
                             }
                         }
@@ -93,6 +102,14 @@ struct ResultStrip: View {
                     .padding(.bottom, 16)
                 }
                 .onChange(of: state.focusedURL) {
+                    // Si la selección viene de un clic en la propia tira, no se recoloca (el siguiente
+                    // clic caería en otra miniatura). Sí cuando cambia por otro lado: ↑ ↓, un resultado
+                    // nuevo, «Original»…
+                    if state.focusedURL == clickedURL {
+                        clickedURL = nil
+                        return
+                    }
+                    clickedURL = nil
                     if let id = history.item(for: state.focusedURL)?.id {
                         withAnimation { proxy.scrollTo(id, anchor: .center) }
                     }

@@ -85,6 +85,9 @@ public enum CollageExpand {
     static let targetPixels = 3_880_000.0
     /// Precio de Ampliar por megapíxel del lienzo pedido (BFL, 5-12-2026).
     public static let pricePerMegapixel = 0.10
+    /// Lo mínimo que cobra BFL por una ampliación en alta calidad, pida lo que pida: el 6-12-2026
+    /// cobró 20 créditos tanto por un lienzo de 1,19 MP como por uno de 1,97 MP.
+    public static let minimumCost = 0.20
     /// Lo máximo que puede crecer cada lado: el doble del lado correspondiente de la base.
     public static func maxInset(baseSize: CGSize) -> Double { Double(max(baseSize.width, baseSize.height)) }
 
@@ -115,7 +118,7 @@ public enum CollageExpand {
 
         public var shift: CGVector { CGVector(dx: originX, dy: originY) }
         public var megapixels: Double { Double(requestWidth * requestHeight) / 1_000_000 }
-        public var cost: Double { megapixels * CollageExpand.pricePerMegapixel }
+        public var cost: Double { max(CollageExpand.minimumCost, megapixels * CollageExpand.pricePerMegapixel) }
     }
 
     /// Cuentas de una ampliación. `sentSize` es el tamaño real de la imagen que se envía (la base,

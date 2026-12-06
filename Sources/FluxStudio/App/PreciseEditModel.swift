@@ -735,6 +735,11 @@ final class PreciseEditModel: ObservableObject {
             return
         }
         guard !referencesBusy else { return }
+        // La clave se lee del Llavero fuera del hilo principal (la primera vez macOS pregunta).
+        guard state.settings.keyLoaded(.bfl) else {
+            state.settings.loadKey(.bfl) { [weak self] in self?.generate(using: state) }
+            return
+        }
         let client: BFLClient
         do {
             client = try state.settings.makeClient()

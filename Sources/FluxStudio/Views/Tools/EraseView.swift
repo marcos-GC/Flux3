@@ -35,7 +35,7 @@ struct EraseBar: View {
                 }
                 Spacer()
                 ToolSettingsChip(model: model)
-                ToolGenerateControls(runner: runner, enabled: !model.maskIsEmpty) { model.generate(state: state) }
+                ToolGenerateControls(runner: runner, enabled: !model.maskIsEmpty, costTool: "Borrar") { model.generate(state: state) }
             }
         }
     }
@@ -323,13 +323,14 @@ struct PolygonOverlay: View {
             var path = Path()
             path.addLines(points)
             if let hover { path.addLine(to: hover) }
-            ctx.stroke(path, with: .color(.black.opacity(0.45)), style: StrokeStyle(lineWidth: 3, lineJoin: .round))
-            ctx.stroke(path, with: .color(.white), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+            // Borde oscuro ancho y línea blanca: se ve igual sobre zonas claras que oscuras.
+            ctx.stroke(path, with: .color(.black.opacity(0.8)), style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
+            ctx.stroke(path, with: .color(.white), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
             for (i, p) in points.enumerated() {
                 let r: CGFloat = i == 0 ? closeRadius * 0.7 : 3.5
                 let dot = Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2))
                 ctx.fill(dot, with: .color(i == 0 ? Theme.region : .white))
-                ctx.stroke(dot, with: .color(.black.opacity(0.5)), lineWidth: 1)
+                ctx.stroke(dot, with: .color(.black.opacity(0.85)), lineWidth: 1.5)
             }
             // Si el ratón está sobre el primer punto, se indica que el clic cierra la forma.
             if points.count >= 3, let hover, isNear(hover, first) {

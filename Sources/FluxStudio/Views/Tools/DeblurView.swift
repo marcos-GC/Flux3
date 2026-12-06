@@ -20,7 +20,7 @@ struct DeblurBar: View {
                     .foregroundStyle(Theme.textSecondary)
                 Spacer()
                 ToolSettingsChip(model: model)
-                ToolGenerateControls(runner: runner, enabled: model.input != nil) { model.generate(state: state) }
+                ToolGenerateControls(runner: runner, enabled: model.input != nil, costTool: "Enfocar") { model.generate(state: state) }
             }
         }
     }

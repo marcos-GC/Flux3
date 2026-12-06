@@ -71,7 +71,9 @@ struct SettingsView: View {
                         ForEach(ImageModel.allCases) { Text($0.displayName).tag($0) }
                     }
                     .pickerStyle(.segmented)
-                    .frame(maxWidth: 340)
+                    .labelsHidden()
+                    // Ancho suficiente para «FLUX 3 Image Klein» sin cortarlo.
+                    .frame(maxWidth: 460, alignment: .leading)
                     Text(settings.imageModel.detail + " También se cambia con el chip del modelo en la barra de Generar, Editar o Collage. Al cambiarlo se ajustan solas las opciones de cada herramienta, el botón «Mejorar» y el «Asistente».")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.textSecondary)
@@ -104,7 +106,7 @@ struct SettingsView: View {
                         }
                         .disabled(claudeKeyInput.trimmingCharacters(in: .whitespaces).isEmpty)
                         Button(action: testClaude) {
-                            if claudeTesting { ProgressView().controlSize(.small) } else { Text("Probar") }
+                            if claudeTesting { ProgressView().controlSize(.small) } else { Text("Probar conexión") }
                         }
                         .disabled(!settings.hasAnthropicKey || claudeTesting)
                         Spacer()
@@ -150,7 +152,7 @@ struct SettingsView: View {
                         }
                         .disabled(falKeyInput.trimmingCharacters(in: .whitespaces).isEmpty)
                         Button(action: testFal) {
-                            if falTesting { ProgressView().controlSize(.small) } else { Text("Probar") }
+                            if falTesting { ProgressView().controlSize(.small) } else { Text("Probar conexión") }
                         }
                         .disabled(!settings.hasFalKey || falTesting)
                         Spacer()
@@ -233,9 +235,17 @@ struct SettingsView: View {
 
                 card {
                     SectionLabel("Esta sesión")
-                    Text("Créditos gastados: \(formatCredits(state.sessionCredits))")
+                    Text("Créditos de BFL gastados: \(formatCredits(state.sessionCredits)) (≈ \(formatDollars(state.sessionCredits / 100)))")
                         .font(.system(size: 13))
                         .monospacedDigit()
+                    if state.sessionFalDollars > 0 {
+                        Text("fal.ai (estimado): ≈ \(formatDollars(state.sessionFalDollars))")
+                            .font(.system(size: 13))
+                            .monospacedDigit()
+                    }
+                    Text("1 crédito de BFL = 0,01 $. fal.ai no devuelve el importe de cada petición: se suma el precio publicado.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.textSecondary)
                 }
 
                 card {
@@ -287,6 +297,7 @@ struct SettingsView: View {
         Task {
             defer { testing = false }
             do {
+                await settings.ensureKey(.bfl)
                 let client = try settings.makeClient()
                 if let credits = try await client.credits() {
                     show("Conexión correcta con \(settings.region.displayName). Saldo: \(formatCredits(credits)) créditos.", error: false)
@@ -313,6 +324,7 @@ struct SettingsView: View {
         Task {
             defer { claudeTesting = false }
             do {
+                await settings.ensureKey(.anthropic)
                 try await PromptEnhancer.testKey(try settings.anthropicKey())
                 showClaude("Conexión correcta: Claude Haiku está disponible.", error: false)
             } catch {
@@ -331,6 +343,7 @@ struct SettingsView: View {
         Task {
             defer { falTesting = false }
             do {
+                await settings.ensureKey(.fal)
                 try await settings.makeFalClient().checkKey()
                 showFal("fal.ai acepta la clave. (Esta prueba no gasta nada; no comprueba el saldo de la cuenta.)", error: false)
             } catch {

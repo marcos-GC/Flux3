@@ -266,6 +266,20 @@ public enum LayerSeparation {
         }
     }
 
+    /// Lo que cuesta (aproximadamente, en dólares) una petición ya hecha: con SAM 3, una búsqueda
+    /// por objeto escrito; con Seedream, las capas devueltas más la base.
+    public static func spent(engine: SeparationEngine, objectCount: Int, returnedLayers: Int, basePixels: Int) -> Double {
+        let images = Double(Swift.max(1, returnedLayers) + 1)
+        switch engine {
+        case .sam3:
+            return Double(Swift.max(1, objectCount)) * sam3PerRequest
+        case .seedreamPro:
+            return (basePixels > seedreamProAreaLimit ? seedreamProPerLayer.large : seedreamProPerLayer.small) * images
+        case .seedream55:
+            return seedream55Input + (basePixels > seedream55AreaLimit ? seedream55PerImage.large : seedream55PerImage.small) * images
+        }
+    }
+
     // MARK: Geometría de las capas de Seedream
 
     /// Dónde va una capa de Seedream en el lienzo del collage. La caja viene en píxeles de la base

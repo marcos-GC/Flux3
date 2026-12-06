@@ -124,7 +124,29 @@ struct CollageLayer: Identifiable, Equatable {
         return ctx.makeImage()
     }
 
-    var name: String { title ?? sourceURL.deletingPathExtension().lastPathComponent }
+    var name: String {
+        title ?? CollageNaming.friendlyName(fileName: sourceURL.lastPathComponent) ?? "Imagen"
+    }
+
+    /// ¿Se ve algo de la capa en ese punto de su imagen (u, v de 0 a 1)? Lo transparente —el fondo
+    /// quitado, lo borrado con la goma o el margen vacío de una capa— no cuenta al hacer clic.
+    func isOpaque(u: CGFloat, v: CGFloat) -> Bool {
+        guard u >= 0, u <= 1, v >= 0, v <= 1 else { return false }
+        let w = cgImage.width, h = cgImage.height
+        guard cgImage.alphaInfo != .none, cgImage.alphaInfo != .noneSkipLast, cgImage.alphaInfo != .noneSkipFirst else { return true }
+        let x = min(w - 1, max(0, Int(u * CGFloat(w)))), y = min(h - 1, max(0, Int(v * CGFloat(h))))
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let drawn = pixel.withUnsafeMutableBytes { buffer -> Bool in
+            guard let ctx = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            // Se dibuja solo el píxel pedido (la y del contexto cuenta desde abajo).
+            ctx.interpolationQuality = .none
+            ctx.draw(cgImage, in: CGRect(x: -CGFloat(x), y: -CGFloat(h - 1 - y), width: CGFloat(w), height: CGFloat(h)))
+            return true
+        }
+        return !drawn || pixel[3] > 12
+    }
 
     static func == (l: CollageLayer, r: CollageLayer) -> Bool {
         l.id == r.id && l.quad == r.quad && l.opacity == r.opacity && l.isVisible == r.isVisible
@@ -242,6 +264,8 @@ final class CollageModel: ObservableObject {
     /// Qué está haciendo la petición a fal.ai; nil = ninguna en marcha.
     @Published private(set) var splitStatus: String?
     private var splitTask: Task<Void, Never>?
+    /// Modo de «Separar en capas» que se usó la última vez (se vuelve a abrir en él).
+    private var lastSplitMode: SplitSession.Mode = .pick
     /// Limpieza de la base que ha fallado o se ha cancelado (para reintentarla).
     @Published private(set) var pendingClean: PendingClean?
 
@@ -362,7 +386,10 @@ final class CollageModel: ObservableObject {
             let shift = CGFloat((layers.count + i) % 6) * size.width * 0.03
             let rect = CGRect(x: (size.width - w * fit) / 2 + shift, y: (size.height - h * fit) / 2 + shift,
                               width: w * fit, height: h * fit)
-            let layer = CollageLayer(sourceURL: url, original: cg, quad: CollageQuad(rect: rect))
+            // Nombre propio y distinto del de las demás (el del archivo, si dice algo).
+            let wanted = CollageNaming.friendlyName(fileName: url.lastPathComponent) ?? "Imagen"
+            let layer = CollageLayer(sourceURL: url, original: cg, quad: CollageQuad(rect: rect),
+                                     title: uniqueLayerTitle(wanted))
             layers.append(layer)
             selectedID = layer.id
         }
@@ -376,6 +403,10 @@ final class CollageModel: ObservableObject {
         layers = []
         selectedID = nil
         extraPrompt = ""
+        // Lo escrito para separar, rellenar o ampliar era del collage anterior.
+        splitPrompt = ""
+        inpaintPrompt = ""
+        expandPrompt = ""
         brushMode = nil
         split = nil
         inpaint = nil
@@ -435,7 +466,7 @@ final class CollageModel: ObservableObject {
                                 quad: layer.quad.translated(by: CGVector(dx: canvasSize.width * 0.03, dy: canvasSize.width * 0.03)),
                                 opacity: layer.opacity, isVisible: true, isCutOut: layer.isCutOut,
                                 autoMask: layer.autoMask, maskEdge: layer.maskEdge, maskFeather: layer.maskFeather,
-                                title: layer.title.map { $0 + " copia" }, isFromBase: layer.isFromBase)
+                                title: uniqueLayerTitle(layer.name + " copia"), isFromBase: layer.isFromBase)
         layers.insert(copy, at: index + 1)
         selectedID = copy.id
     }
@@ -447,6 +478,16 @@ final class CollageModel: ObservableObject {
         guard layers.indices.contains(j) else { return }
         pushUndo()
         layers.swapAt(i, j)
+    }
+
+    /// Lleva una capa delante de todas o detrás de todas (justo encima del fondo).
+    func moveToEdge(_ id: UUID, front: Bool) {
+        guard let i = layers.firstIndex(where: { $0.id == id }) else { return }
+        let target = front ? layers.count - 1 : 0
+        guard i != target else { return }
+        pushUndo()
+        let layer = layers.remove(at: i)
+        layers.insert(layer, at: target)
     }
 
     /// Quita giros, estiramientos y perspectiva, manteniendo el centro y el ancho aproximado.
@@ -461,9 +502,40 @@ final class CollageModel: ObservableObject {
         return CGRect(x: c.x - width / 2, y: c.y - width * aspect / 2, width: width, height: width * aspect)
     }
 
-    /// Capa más alta (visible) bajo un punto del lienzo.
+    /// Capa más alta (visible) bajo un punto del lienzo. Primero la que de verdad se ve ahí: una
+    /// capa con mucho margen transparente no tapa el clic a las que tiene debajo. Si en ese punto
+    /// no hay nada pintado, vale la caja.
     func layer(at point: CGPoint) -> CollageLayer? {
-        layers.last { $0.isVisible && $0.quad.contains(point) }
+        let under = layers.filter { $0.isVisible && $0.quad.contains(point) }
+        let painted = under.last { layer in
+            guard let uv = layer.quad.homography.invert(point) else { return false }
+            return layer.isOpaque(u: uv.x, v: uv.y)
+        }
+        return painted ?? under.last
+    }
+
+    /// Un nombre que no repite el de otra capa («Butaca», «Butaca 2»…).
+    func uniqueLayerTitle(_ wanted: String, ignoring id: UUID? = nil) -> String {
+        CollageNaming.unique(wanted, existing: layers.filter { $0.id != id }.map(\.name))
+    }
+
+    /// Cambia el nombre de una capa (doble clic en el panel). Vacío = no cambia.
+    func renameLayer(_ id: UUID, to name: String) {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, let layer = layers.first(where: { $0.id == id }), layer.name != clean else { return }
+        let title = uniqueLayerTitle(String(clean.prefix(60)), ignoring: id)
+        edit(id) { $0.title = title }
+    }
+
+    /// Las capas sacadas de la foto base entran justo encima del fondo, por debajo de todo lo
+    /// demás: son trozos de la foto, así que lo que se haya colocado encima sigue viéndose encima.
+    fileprivate func insertBaseLayers(_ newLayers: [CollageLayer]) {
+        layers.insert(contentsOf: newLayers, at: 0)
+    }
+
+    /// Nombre para una versión del fondo que no repite el de otra («Fondo sin objetos 2»…).
+    fileprivate func uniqueBaseTitle(_ wanted: String) -> String {
+        CollageNaming.unique(wanted, existing: baseHistory.map(\.base.name) + [base?.name].compactMap { $0 })
     }
 
     // MARK: Quitar fondo
@@ -836,7 +908,9 @@ extension CollageModel {
         selectedID = nil
         splitMask.clearMask()
         splitMask.shape = .brush
-        let session = SplitSession()
+        var session = SplitSession()
+        // Se abre en el modo que se usó la última vez (el de texto, solo si sigue habiendo clave).
+        session.mode = lastSplitMode == .text && !settings.hasFalKey ? .pick : lastSplitMode
         split = session
         let image = base.cgImage
         let sessionID = session.id
@@ -854,8 +928,13 @@ extension CollageModel {
 
     func cancelSplit() {
         cancelTextSplit()
+        rememberSplitMode()
         split = nil
         splitMask.clearMask()
+    }
+
+    fileprivate func rememberSplitMode() {
+        if let mode = split?.mode { lastSplitMode = mode }
     }
 
     /// Objeto que hay bajo un punto de la base (normalizado 0–1), si lo hay.
@@ -886,8 +965,25 @@ extension CollageModel {
         guard !splitMask.maskIsEmpty,
               let mask = MaskRenderer.cgImage(strokes: splitMask.strokes, inverted: splitMask.inverted,
                                               width: base.cgImage.width, height: base.cgImage.height),
-              let candidate = Self.makeCandidate(mask: mask, isManual: true, isSelected: true) else { return }
-        split?.candidates.append(candidate)
+              let painted = Self.makeCandidate(mask: mask, isManual: true, isSelected: true) else { return }
+        // Pintar encima de un objeto ya elegido lo completa (el armazón de una butaca de la que solo
+        // se detectó el cuero): se funden en un solo objeto en vez de crear otra capa que lo tape.
+        let touched = (split?.candidates ?? []).filter { other in
+            other.isSelected && other.small.overlap(with: painted.small) >= max(4, min(other.area, painted.area) / 50)
+        }
+        if !touched.isEmpty,
+           let union = CollageSplit.union(touched.map(\.mask) + [mask], width: base.cgImage.width, height: base.cgImage.height),
+           let merged = union.cgImage(),
+           let candidate = Self.makeCandidate(mask: merged, isManual: touched.allSatisfy(\.isManual), isSelected: true,
+                                              label: touched.compactMap(\.label).first) {
+            let ids = Set(touched.map(\.id))
+            if let index = split?.candidates.firstIndex(where: { ids.contains($0.id) }) {
+                split?.candidates.removeAll { ids.contains($0.id) }
+                split?.candidates.insert(candidate, at: min(index, split?.candidates.count ?? 0))
+            }
+        } else {
+            split?.candidates.append(painted)
+        }
         splitMask.clearMask()
     }
 
@@ -932,11 +1028,12 @@ extension CollageModel {
                   let piece = base.cgImage.cropping(to: rect),
                   let raw = candidate.mask.cropping(to: rect) else { continue }
             number += 1
+            let wanted = candidate.label.map(CollageNaming.capitalizedFirst) ?? "Objeto \(number)"
+            let title = CollageNaming.unique(wanted, existing: layers.map(\.name) + newLayers.map(\.name))
             newLayers.append(CollageLayer(
                 sourceURL: base.url, original: piece, mask: Self.adjustMask(raw, edge: 0, feather: 1),
                 quad: CollageQuad(rect: rect), isCutOut: true, autoMask: raw, maskEdge: 0, maskFeather: 1,
-                title: candidate.label.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? "Objeto \(number)",
-                isFromBase: true
+                title: title, isFromBase: true
             ))
             masks.append(candidate.mask)
         }
@@ -945,6 +1042,7 @@ extension CollageModel {
                                    message: "Los objetos elegidos son demasiado pequeños para convertirlos en capas.")
             return
         }
+        rememberSplitMode()
         split = nil
         splitMask.clearMask()
         pushUndo()
@@ -953,9 +1051,9 @@ extension CollageModel {
         // La base original queda como versión oculta del fondo: el ojo la recupera.
         keepInHistory(base, defaultTitle: "Fondo original")
         // Misma imagen con otro nombre: es la versión «a falta de limpiar». Deshacer vuelve a la anterior.
-        let working = CollageBase(url: base.url, cgImage: base.cgImage, title: "Fondo sin objetos")
+        let working = CollageBase(url: base.url, cgImage: base.cgImage, title: uniqueBaseTitle("Fondo sin objetos"))
         self.base = working
-        layers.append(contentsOf: newLayers)
+        insertBaseLayers(newLayers)
         selectedID = newLayers.last?.id
         requestCleanBase(working, masks: masks, state: state)
     }
@@ -1105,6 +1203,11 @@ extension CollageModel {
     /// Seedream Layerize, el modelo devuelve la base reconstruida y las capas, y se aplican tal cual.
     func runTextSplit(state: AppState) {
         guard let base, let session = split, canRunTextSplit else { return }
+        // La clave se lee del Llavero fuera del hilo principal (la primera vez macOS pregunta).
+        guard settings.keyLoaded(.fal) else {
+            settings.loadKey(.fal) { [weak self] in self?.runTextSplit(state: state) }
+            return
+        }
         let client: FalClient
         do {
             client = try settings.makeFalClient()
@@ -1139,6 +1242,9 @@ extension CollageModel {
                             if let candidate { found.append(candidate) }
                         }
                     }
+                    // Las búsquedas ya están hechas (y cobradas), se usen o no.
+                    state.addFalSpend(LayerSeparation.spent(engine: engine, objectCount: prompts.count, returnedLayers: 0,
+                                                            basePixels: width * height))
                     try Task.checkCancellation()
                     guard split?.id == sessionID else { return }
                     splitStatus = nil
@@ -1168,6 +1274,8 @@ extension CollageModel {
                         pieces.append(LayerizePiece(layer: layer, data: try await client.download(url)))
                     }
                     let downloaded = pieces
+                    state.addFalSpend(LayerSeparation.spent(engine: engine, objectCount: prompts.count,
+                                                            returnedLayers: response.objects.count, basePixels: width * height))
                     let built = await Task.detached(priority: .userInitiated) {
                         Self.buildLayerize(baseData: baseData, pieces: downloaded, canvasWidth: width, canvasHeight: height)
                     }.value
@@ -1201,6 +1309,35 @@ extension CollageModel {
     nonisolated private static func decodeImage(_ data: Data) -> CGImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
+
+    /// Rectángulo (en píxeles, origen arriba) de lo que no es transparente; nil si la imagen no
+    /// tiene alfa o está vacía.
+    nonisolated static func alphaBounds(_ image: CGImage) -> CGRect? {
+        switch image.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast: return nil
+        default: break
+        }
+        let w = image.width, h = image.height
+        guard w > 0, h > 0,
+              let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                                  space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue)
+        else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        guard let data = ctx.data else { return nil }
+        let bytes = data.bindMemory(to: UInt8.self, capacity: w * h)
+        var minX = w, minY = h, maxX = -1, maxY = -1
+        for y in 0..<h {
+            let row = y * ctx.bytesPerRow
+            for x in 0..<w where bytes[row + x] > 12 {
+                if x < minX { minX = x }
+                if x > maxX { maxX = x }
+                if y < minY { minY = y }
+                if y > maxY { maxY = y }
+            }
+        }
+        guard maxX >= minX, maxY >= minY else { return nil }
+        return CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
     }
 
     /// Una máscara de SAM 3 como objeto elegible, llevada al tamaño de la base.
@@ -1259,7 +1396,15 @@ extension CollageModel {
             }
             rect = rect.standardized
             guard rect.width >= 1, rect.height >= 1 else { continue }
-            layers.append((image, rect, piece.layer.name))
+            // Las capas suelen venir con mucho margen transparente (a veces, el lienzo entero): la
+            // caja se ajusta a lo que se ve, para que los tiradores queden en el objeto.
+            if let content = alphaBounds(image),
+               let fitted = LayerSeparation.fitted(content: content, imageWidth: image.width, imageHeight: image.height, rect: rect),
+               let cropped = image.cropping(to: fitted.crop) {
+                layers.append((cropped, fitted.rect, piece.layer.name))
+            } else {
+                layers.append((image, rect, piece.layer.name))
+            }
         }
         return LayerizeBuilt(base: base, layers: layers)
     }
@@ -1268,20 +1413,24 @@ extension CollageModel {
     /// Borrar) y cada capa entra en su sitio. Un solo paso de deshacer.
     private func applyLayerize(_ built: LayerizeBuilt, engine: SeparationEngine, state: AppState) {
         guard let base else { return }
+        rememberSplitMode()
         split = nil
         splitMask.clearMask()
         pushUndo()
         if pendingClean?.baseName == base.fileName { pendingClean = nil }
         keepInHistory(base, defaultTitle: "Fondo original")
-        self.base = CollageBase(url: base.url, cgImage: built.base, title: "Fondo de \(engine.displayName)")
-        var number = 0
+        self.base = CollageBase(url: base.url, cgImage: built.base, title: uniqueBaseTitle("Fondo de \(engine.displayName)"))
+        var number = layers.filter(\.isFromBase).count
+        var newLayers: [CollageLayer] = []
         for item in built.layers {
             number += 1
-            let layer = CollageLayer(sourceURL: base.url, original: item.image, quad: CollageQuad(rect: item.rect),
-                                     title: LayerSeparation.layerTitle(name: item.name, number: number), isFromBase: true)
-            layers.append(layer)
-            selectedID = layer.id
+            let wanted = LayerSeparation.layerTitle(name: item.name, number: number)
+            let title = CollageNaming.unique(wanted, existing: layers.map(\.name) + newLayers.map(\.name))
+            newLayers.append(CollageLayer(sourceURL: base.url, original: item.image, quad: CollageQuad(rect: item.rect),
+                                          title: title, isFromBase: true))
         }
+        insertBaseLayers(newLayers)
+        selectedID = newLayers.last?.id
         state.notice = "\(engine.displayName): \(built.layers.count) capas (regeneradas por el modelo)"
     }
 }
@@ -1413,6 +1562,8 @@ extension CollageModel {
         }
         inpaint = nil
         inpaintMask.clearMask()
+        // El texto era para esta zona: la siguiente empieza en blanco.
+        inpaintPrompt = ""
         inpaintRunning += 1
         runner.run(
             state: state, endpoint: model.endpoint, modelName: "Inpaint", prompt: "\(title): \(instruction)",
@@ -1757,7 +1908,7 @@ extension CollageModel {
 
     /// Guarda el collage en su carpeta si ha cambiado algo desde la última vez.
     func saveIfNeeded(force: Bool = false) {
-        guard let base, stroke == nil else { return }
+        guard base != nil, stroke == nil else { return }
         if projectURL == nil {
             projectCreated = Date()
             if projectName.isEmpty { projectName = Self.defaultName(projectCreated) }
@@ -1767,8 +1918,35 @@ extension CollageModel {
             projectURL = projectsFolder.appendingPathComponent("collage_\(f.string(from: projectCreated))")
                 .appendingPathExtension(CollageProjectFile.folderExtension)
         }
-        guard let folder = projectURL else { return }
+        guard let folder = projectURL, let snapshot = projectSnapshot() else { return }
+        var file = snapshot.file
+        let images = snapshot.images
+        let signature = snapshot.signature
+        guard force || signature != lastSavedSignature else { return }
+        lastSavedSignature = signature
+        file.modified = Date()
 
+        let alreadyWritten = savedImages
+        let toWrite = images.filter { !alreadyWritten.contains($0.name) }
+        let keep = Set(images.map(\.name))
+        savedImages = keep
+        let flat = flattenSnapshot()
+        let previous = saveChain
+        saveChain = Task.detached(priority: .utility) { [file] in
+            await previous?.value
+            let preview = flat.flatMap { Self.preview(Self.flatten($0)) }
+            Self.write(file: file, images: toWrite, keep: keep, preview: preview, to: folder)
+        }
+        Task { [weak self] in
+            await self?.saveChain?.value
+            self?.reloadRecentProjects()
+        }
+    }
+
+    /// El collage tal como se guardaría ahora: el archivo del proyecto, las imágenes que necesita y
+    /// una firma (sin la fecha) para saber si ha cambiado algo desde la última vez.
+    private func projectSnapshot() -> (file: CollageProjectFile, images: [(name: String, image: CGImage)], signature: String)? {
+        guard let base else { return nil }
         // Nombre de archivo por imagen: cambia solo si cambia la imagen (así no se reescribe todo).
         var images: [(name: String, image: CGImage)] = []
         // También la base: «base.png» fijo no se reescribía al cambiarla dentro de un proyecto.
@@ -1811,25 +1989,7 @@ extension CollageModel {
         // Firma sin la fecha: si nada ha cambiado, no se escribe.
         file.modified = .distantPast
         let signature = (try? file.encoded()).map { String(decoding: $0, as: UTF8.self) } ?? ""
-        guard force || signature != lastSavedSignature else { return }
-        lastSavedSignature = signature
-        file.modified = Date()
-
-        let alreadyWritten = savedImages
-        let toWrite = images.filter { !alreadyWritten.contains($0.name) }
-        let keep = Set(images.map(\.name))
-        savedImages = keep
-        let snapshot = flattenSnapshot()
-        let previous = saveChain
-        saveChain = Task.detached(priority: .utility) { [file] in
-            await previous?.value
-            let preview = snapshot.flatMap { Self.preview(Self.flatten($0)) }
-            Self.write(file: file, images: toWrite, keep: keep, preview: preview, to: folder)
-        }
-        Task { [weak self] in
-            await self?.saveChain?.value
-            self?.reloadRecentProjects()
-        }
+        return (file, images, signature)
     }
 
     nonisolated private static func write(file: CollageProjectFile, images: [(name: String, image: CGImage)],
@@ -1931,6 +2091,9 @@ extension CollageModel {
         expand = nil
         pendingClean = nil
         extraPrompt = file.extraPrompt
+        splitPrompt = ""
+        inpaintPrompt = ""
+        expandPrompt = ""
         resolution = model.convertResolution(file.resolution, forEdit: true)
         sendOriginals = file.sendOriginals
         keepBackground = file.keepBackground ?? true
@@ -1942,7 +2105,8 @@ extension CollageModel {
         projectCreated = file.created
         // Al guardar de nuevo se reescriben las capas con nombres nuevos y se borran los antiguos.
         savedImages = Set([file.baseFile] + baseHistory.map(\.base.fileName))
-        lastSavedSignature = nil
+        // Abrir no es modificar: solo se guarda (y cambia la fecha) cuando se toque algo.
+        lastSavedSignature = projectSnapshot()?.signature
         if missing > 0 {
             state.alert = AppAlert(title: "Collage abierto con avisos",
                                    message: "No se han podido cargar \(missing) capa(s) de «\(file.name)».")

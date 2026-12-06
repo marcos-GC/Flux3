@@ -42,6 +42,12 @@ struct HistoryView: View {
                                 .onTapGesture(count: 2) { state.focus(item.fileURL) }
                                 .onTapGesture { selected = item }
                                 .help("Clic: ver detalles · Doble clic: abrir en el Estudio")
+                                // VoiceOver, Control por Voz y teclado: mismas dos acciones.
+                                .accessibilityElement(children: .combine)
+                                .accessibilityLabel("\(ToolNames.display(item.record.model)): \(item.record.prompt)")
+                                .accessibilityAddTraits(.isButton)
+                                .accessibilityAction { selected = item }
+                                .accessibilityAction(named: "Abrir en el Estudio") { state.focus(item.fileURL) }
                         }
                     }
                     .padding(.horizontal, 32)

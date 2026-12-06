@@ -149,6 +149,11 @@ struct PreciseEditBar: View {
 
                 Spacer(minLength: 8)
 
+                if !model.isGenerating {
+                    CostHint(tool: "Editar", count: model.count,
+                             known: state.imageModel.kleinPrice(resolution: model.resolution).map { $0 * 100 },
+                             usesImageModel: true)
+                }
                 if model.isGenerating {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.small)
@@ -254,16 +259,20 @@ struct PreciseEditBar: View {
     }
 
     private var paintHint: String {
+        // Se dice desde el primer momento: al pasar a «Pintar» las cajas dejan de verse.
+        let count = model.regions.count
+        let hidden = count == 0 ? "" : (count == 1
+            ? " La región de «Caja» se conserva, pero no se envía mientras pintas: vuelve a «Caja» para usarla."
+            : " Las \(count) regiones de «Caja» se conservan, pero no se envían mientras pintas: vuelve a «Caja» para usarlas.")
         if model.maskIsEmpty {
-            return model.isEraser
+            return (model.isEraser
                 ? "«Desmarcar» solo quita pintura violeta. Usa «Marcar» para señalar la zona."
-                : "Pinta en violeta la zona que quieres cambiar y describe qué poner."
+                : "Pinta en violeta la zona que quieres cambiar y describe qué poner.") + hidden
         }
         if model.maskIsThin {
             return "Zona muy estrecha: lo nuevo, con su sombra y su reflejo, tiene que caber dentro de lo pintado. Píntala más holgada o usa «Caja»."
         }
-        if instructionIsEmpty { return "Describe qué quieres en la zona pintada." }
-        let hidden = model.regions.isEmpty ? "" : " Las regiones de «Caja» no se envían mientras pintas."
+        if instructionIsEmpty { return "Describe qué quieres en la zona pintada." + hidden }
         return (model.model.supportsMask
             ? "Solo cambia lo pintado: lo de fuera queda idéntico, píxel a píxel."
             : "Solo cambia lo pintado: el resultado se pega sobre tu foto y el resto queda igual.") + hidden
