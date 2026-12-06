@@ -297,6 +297,10 @@ private struct CollageCanvas: View {
                     CollageExpandOverlay(model: model, insets: session.insets, layout: layout)
                 }
 
+                if compareImage == nil, model.showRoomGrid, let camera = model.roomCamera {
+                    RoomGridOverlay(camera: camera, layout: layout)
+                }
+
                 if !busy, let layer = model.selected, layer.isVisible {
                     if model.brushMode != nil {
                         // Con la goma, solo el contorno de la capa (sin tiradores).
@@ -647,6 +651,10 @@ private struct CollageLayersPanel: View {
             }
             }
 
+            if model.base != nil {
+                RoomCameraControls(model: model)
+            }
+
             if let layer = model.selected {
                 Divider()
                 selectedControls(layer)
@@ -859,6 +867,11 @@ private struct CollageLayersPanel: View {
 
             RotateViewControls(model: model, layer: layer)
                 .id(layer.id)
+
+            if model.roomCamera != nil {
+                RealSizeControls(model: model, layer: layer)
+                    .id(layer.id)
+            }
 
             HStack(spacing: 6) {
                 Text("Opacidad").font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
@@ -2189,6 +2202,12 @@ private struct RotateViewControls: View {
             }
             .buttonStyle(.plain)
             .help("Vuelve a dibujar la pieza vista desde otro ángulo (fal.ai), para que coincida con la perspectiva de la habitación.")
+            .onChange(of: open) {
+                // Con la cámara leída, se propone la altura que corresponde a donde está la capa.
+                if open, let placement = model.roomPlacement(layer.id) {
+                    height = ViewRotation.Height.nearest(toElevation: placement.elevation)
+                }
+            }
 
             if open {
                 Picker("Vista", selection: $side) {
@@ -2203,6 +2222,20 @@ private struct RotateViewControls: View {
                 .labelsHidden()
                 .controlSize(.small)
                 .help("Altura de la cámara. En una foto de habitación tomada de pie, los muebles se ven «Algo desde arriba».")
+                if let placement = model.roomPlacement(layer.id) {
+                    let suggested = ViewRotation.Height.nearest(toElevation: placement.elevation)
+                    HStack(spacing: 4) {
+                        Text("Aquí se ve a \(Int(placement.elevation.rounded()))° desde arriba: «\(suggested.title)».")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Theme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if suggested != height {
+                            Button("Usar") { height = suggested }
+                                .buttonStyle(.link)
+                                .font(.system(size: 10))
+                        }
+                    }
+                }
                 HStack(spacing: 6) {
                     if busy {
                         ProgressView().controlSize(.mini)
@@ -2224,5 +2257,122 @@ private struct RotateViewControls: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+}
+
+
+/// Rejilla del suelo (cuadros de medio metro) y línea del horizonte de la cámara leída.
+private struct RoomGridOverlay: View {
+    let camera: RoomCamera
+    let layout: CollageLayout
+
+    var body: some View {
+        ZStack {
+            Path { path in
+                for line in camera.floorGrid() {
+                    path.addLines(line.map(layout.toView))
+                }
+            }
+            .stroke(Color.cyan.opacity(0.55), lineWidth: 0.8)
+            if let left = camera.horizonY(atX: 0), let right = camera.horizonY(atX: camera.imageWidth) {
+                Path { path in
+                    path.move(to: layout.toView(CGPoint(x: 0, y: left)))
+                    path.addLine(to: layout.toView(CGPoint(x: camera.imageWidth, y: right)))
+                }
+                .stroke(Color.red.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [6, 4]))
+            }
+        }
+        .clipShape(Rectangle().path(in: layout.frame))
+        .allowsHitTesting(false)
+    }
+}
+
+/// «Leer la cámara» de la foto base: altura, campo de visión, rejilla del suelo.
+private struct RoomCameraControls: View {
+    @EnvironmentObject private var state: AppState
+    @ObservedObject var model: CollageModel
+
+    var body: some View {
+        if let camera = model.roomCamera {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Image(systemName: "camera.viewfinder").font(.system(size: 11))
+                    Text("Cámara a \(camera.cameraHeight.formatted(.number.precision(.fractionLength(2)))) m · campo \(Int(camera.fieldOfView.rounded()))°")
+                        .font(.system(size: 11))
+                    Spacer()
+                    Button { model.forgetRoomCamera() } label: {
+                        Image(systemName: "xmark").font(.system(size: 9, weight: .semibold))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.textSecondary)
+                    .help("Olvidar la cámara leída")
+                    .accessibilityLabel("Olvidar la cámara leída")
+                }
+                Toggle("Rejilla del suelo (0,5 m) y horizonte", isOn: $model.showRoomGrid)
+                    .toggleStyle(.checkbox)
+                    .controlSize(.small)
+                    .font(.system(size: 11))
+            }
+            .help("Cámara y suelo leídos de la foto base. Las alturas y tamaños son estimados: compruébalos con la rejilla.")
+        } else {
+            HStack(spacing: 6) {
+                if model.readingRoom {
+                    ProgressView().controlSize(.mini)
+                    Text("Leyendo la cámara…").font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                } else {
+                    Button { model.readRoomCamera(state: state) } label: {
+                        Label("Leer la cámara", systemImage: "camera.viewfinder").font(.system(size: 11, weight: .medium))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Calcula con fal.ai (MoGe-3) el suelo y la cámara de la foto base: rejilla en metros, horizonte, ángulo con el que se ve cada mueble y su tamaño real.")
+                    Spacer()
+                    if let cost = model.readRoomCost {
+                        Text("≈ " + cost.formatted(.number.precision(.fractionLength(2))) + " $ (fal.ai)")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Tamaño real de la capa según dónde apoya en el suelo de la habitación.
+private struct RealSizeControls: View {
+    @ObservedObject var model: CollageModel
+    let layer: CollageLayer
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        if let width = model.realWidth(layer.id), let placement = model.roomPlacement(layer.id) {
+            HStack(spacing: 6) {
+                Text("Ancho real").font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                TextField("cm", text: $text)
+                    .textFieldStyle(.roundedBorder)
+                    .controlSize(.small)
+                    .frame(width: 56)
+                    .focused($focused)
+                    .onSubmit(apply)
+                Text("cm").font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                Spacer()
+                Text("a \(placement.distance.formatted(.number.precision(.fractionLength(1)))) m")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            .help("Lo que mide de ancho la pieza donde está apoyada, según la cámara leída. Escribe su ancho real (p. ej. 220) y pulsa Intro para ponerla a escala.")
+            .onAppear { text = String(Int(width.rounded())) }
+            .onChange(of: Int(width.rounded())) { if !focused { text = String(Int(width.rounded())) } }
+        } else {
+            Text("Baja la pieza hasta el suelo para ver su tamaño real.")
+                .font(.system(size: 10))
+                .foregroundStyle(Theme.textSecondary)
+        }
+    }
+
+    private func apply() {
+        let clean = text.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)
+        if let value = Double(clean), value > 0 { model.setRealWidth(layer.id, centimeters: value) }
+        focused = false
     }
 }
