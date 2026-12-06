@@ -2185,9 +2185,14 @@ private struct RotateViewControls: View {
     let layer: CollageLayer
     @State private var open = false
     @State private var side: ViewRotation.Side = .frontRight
-    @State private var height: ViewRotation.Height = .eyeLevel
+    /// Altura de la cámara en grados: la exacta de la cámara leída o una de las fijas.
+    @State private var degrees: Double = 0
 
     private var busy: Bool { model.rotatingView.contains(layer.id) }
+    /// Grados con los que se ve la pieza donde está (redondeados), si hay cámara leída y apoya en el suelo.
+    private var cameraDegrees: Double? {
+        model.roomPlacement(layer.id).map { min(ViewRotation.maxVertical, max(ViewRotation.minVertical, $0.elevation.rounded())) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -2206,9 +2211,7 @@ private struct RotateViewControls: View {
             .onChange(of: open) {
                 // Con la cámara leída, se propone la altura que corresponde a donde está la capa.
                 if open { model.measureContent(layer.id) }
-                if open, let placement = model.roomPlacement(layer.id) {
-                    height = ViewRotation.Height.nearest(toElevation: placement.elevation)
-                }
+                if open, let exact = cameraDegrees { degrees = exact }
             }
 
             if open {
@@ -2218,25 +2221,33 @@ private struct RotateViewControls: View {
                 .labelsHidden()
                 .controlSize(.small)
                 .help("Desde dónde se ve la pieza, respecto a su frente.")
-                Picker("Altura", selection: $height) {
-                    ForEach(ViewRotation.Height.allCases) { Text($0.title).tag($0) }
+                Picker("Altura", selection: $degrees) {
+                    if let exact = cameraDegrees, !ViewRotation.Height.allCases.contains(where: { $0.degrees == exact }) {
+                        Text("Según la cámara (\(Int(exact))°)").tag(exact)
+                    }
+                    ForEach(ViewRotation.Height.allCases) { height in
+                        Text(cameraDegrees == height.degrees ? "\(height.title) (según la cámara)" : height.title).tag(height.degrees)
+                    }
                 }
                 .labelsHidden()
                 .controlSize(.small)
-                .help("Altura de la cámara. En una foto de habitación tomada de pie, los muebles se ven «Algo desde arriba».")
-                if let placement = model.roomPlacement(layer.id) {
-                    let suggested = ViewRotation.Height.nearest(toElevation: placement.elevation)
+                .help("Altura de la cámara. Con la cámara leída se propone la exacta para donde está la pieza.")
+                if let exact = cameraDegrees {
                     HStack(spacing: 4) {
-                        Text("Aquí se ve a \(Int(placement.elevation.rounded()))° desde arriba: «\(suggested.title)».")
+                        Text("Aquí se ve a \(Int(exact))° desde arriba.")
                             .font(.system(size: 10))
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
-                        if suggested != height {
-                            Button("Usar") { height = suggested }
+                        if exact != degrees {
+                            Button("Usar") { degrees = exact }
                                 .buttonStyle(.link)
                                 .font(.system(size: 10))
                         }
                     }
+                } else if model.roomCamera != nil {
+                    Text("Apoya la pieza en el suelo para que se proponga su altura.")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.textSecondary)
                 }
                 HStack(spacing: 6) {
                     if busy {
@@ -2248,7 +2259,7 @@ private struct RotateViewControls: View {
                             .foregroundStyle(Theme.textSecondary)
                     }
                     Spacer()
-                    Button("Girar") { model.rotateView(layer.id, side: side, height: height, state: state) }
+                    Button("Girar") { model.rotateView(layer.id, side: side, verticalDegrees: degrees, state: state) }
                         .controlSize(.small)
                         .disabled(busy)
                         .help("Sustituye la foto de la capa por la vista elegida. Se deshace con ⌘Z.")
@@ -2315,9 +2326,11 @@ private struct RoomCameraControls: View {
     var body: some View {
         if let camera = model.roomCamera {
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
+                HStack(spacing: 4) {
                     Image(systemName: "camera.viewfinder").font(.system(size: 11))
-                    Text("Cámara a \(camera.cameraHeight.formatted(.number.precision(.fractionLength(2)))) m · campo \(Int(camera.fieldOfView.rounded()))°")
+                    Text("Cámara a").font(.system(size: 11))
+                    CameraHeightField(model: model, meters: camera.cameraHeight)
+                    Text("m · campo \(Int(camera.fieldOfView.rounded()))°")
                         .font(.system(size: 11))
                     Spacer()
                     Button { model.forgetRoomCamera() } label: {
@@ -2387,7 +2400,8 @@ private struct RealSizeControls: View {
             }
             .onChange(of: Int(width.rounded())) { if !focused { text = String(Int(width.rounded())) } }
         } else {
-            Text("Baja la pieza hasta el suelo para ver su tamaño real.")
+            Text("Apoya la pieza en el suelo para ver su tamaño real. Las piezas de pared (cuadros, manillas…) o encima de un mueble de la foto no se miden.")
+                .fixedSize(horizontal: false, vertical: true)
                 .font(.system(size: 10))
                 .foregroundStyle(Theme.textSecondary)
                 .onAppear { model.measureContent(layer.id) }
@@ -2397,6 +2411,38 @@ private struct RealSizeControls: View {
     private func apply() {
         let clean = text.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)
         if let value = Double(clean), value > 0 { model.setRealWidth(layer.id, centimeters: value) }
+        focused = false
+    }
+}
+
+
+/// Altura de la cámara editable: si se sabe (o para cuadrar una medida conocida), todos los
+/// tamaños reales se ajustan; los ángulos no cambian.
+private struct CameraHeightField: View {
+    @ObservedObject var model: CollageModel
+    let meters: Double
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("m", text: $text)
+            .textFieldStyle(.roundedBorder)
+            .controlSize(.small)
+            .font(.system(size: 11))
+            .frame(width: 46)
+            .focused($focused)
+            .onSubmit(apply)
+            .onAppear { text = format(meters) }
+            .onChange(of: meters) { if !focused { text = format(meters) } }
+            .help("Altura de la cámara sobre el suelo, estimada. Si la sabes, corrígela y pulsa Intro: todos los tamaños reales se ajustan.")
+    }
+
+    private func format(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(2))) }
+
+    private func apply() {
+        let clean = text.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)
+        if let value = Double(clean), value > 0 { model.calibrateCameraHeight(value) }
+        text = format(model.roomCamera?.cameraHeight ?? meters)
         focused = false
     }
 }

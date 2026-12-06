@@ -31,4 +31,14 @@ final class ViewRotationTests: XCTestCase {
         let response = try JSONDecoder().decode(MultipleAnglesResponse.self, from: Data(json.utf8))
         XCTAssertEqual(response.images.first?.url, "https://example.com/a.png")
     }
+
+    func testExactVerticalAngleIsRoundedAndClamped() throws {
+        func vertical(_ degrees: Double) throws -> Double? {
+            let data = try JSONEncoder().encode(MultipleAnglesRequest(imageURL: "x", side: .front, verticalDegrees: degrees))
+            return (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["vertical_angle"] as? Double
+        }
+        XCTAssertEqual(try vertical(23.4), 23)
+        XCTAssertEqual(try vertical(-45), -30)
+        XCTAssertEqual(try vertical(120), 90)
+    }
 }

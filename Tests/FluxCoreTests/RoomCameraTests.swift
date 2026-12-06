@@ -107,4 +107,21 @@ final class RoomCameraTests: XCTestCase {
         XCTAssertFalse(mask.isFloor(x: 808, y: 60, imageWidth: 1616, imageHeight: 736))
         XCTAssertFalse(mask.isFloor(x: -5, y: 680, imageWidth: 1616, imageHeight: 736))
     }
+
+    func testNearFloorAndCalibration() throws {
+        let mask = RoomFloorMask(width: 10, height: 10, values: (0..<100).map { $0 >= 80 ? 255 : 0 })
+        XCTAssertTrue(mask.isNearFloor(x: 50, y: 95, imageWidth: 100, imageHeight: 100))
+        XCTAssertTrue(mask.isNearFloor(x: 50, y: 65, imageWidth: 100, imageHeight: 100, radius: 2))
+        XCTAssertFalse(mask.isNearFloor(x: 50, y: 30, imageWidth: 100, imageHeight: 100, radius: 2))
+        XCTAssertFalse(mask.isNearFloor(x: -3, y: 95, imageWidth: 100, imageHeight: 100))
+        let camera = try XCTUnwrap(RoomCamera.fit(points: floorPoints(height: 1.4, pitch: 10),
+                                                  focalX: 0.63, focalY: 1.38, imageWidth: 1616, imageHeight: 736))
+        let taller = camera.withHeight(2.8)
+        let p = CGPoint(x: 808, y: 650)
+        // El doble de altura: el doble de distancia y la mitad de píxeles por metro; el ángulo no cambia.
+        XCTAssertEqual(try XCTUnwrap(taller.distance(at: p)) / camera.distance(at: p)!, 2, accuracy: 0.01)
+        XCTAssertEqual(try XCTUnwrap(taller.pixelsPerMeter(at: p)) * 2, camera.pixelsPerMeter(at: p)!, accuracy: 0.5)
+        XCTAssertEqual(try XCTUnwrap(taller.viewElevation(at: p)), camera.viewElevation(at: p)!, accuracy: 0.01)
+        XCTAssertEqual(camera.withHeight(0).cameraHeight, 0.2)
+    }
 }

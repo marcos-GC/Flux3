@@ -251,6 +251,8 @@ final class CollageModel: ObservableObject {
     @Published private var readCamera: RoomCamera?
     /// Zonas de la foto base que son suelo, como máscara para la rejilla (blanco opaco = suelo).
     @Published private(set) var roomFloorMask: CGImage?
+    /// Lo mismo, como datos, para saber si una pieza apoya en el suelo.
+    private var readFloorMask: RoomFloorMask?
     /// Contorno de lo que se ve en cada capa (u, v de 0 a 1), por capa y versión de su imagen.
     @Published private var contentBoundsCache: [String: CGRect] = [:]
     @Published private(set) var readingRoom = false
@@ -619,11 +621,11 @@ final class CollageModel: ObservableObject {
     /// Pide a fal.ai la misma pieza vista desde otro ángulo y la pone en la capa, en el mismo sitio
     /// y a la misma escala. Si la capa estaba recortada, se vuelve a quitar el fondo. Se deshace
     /// con ⌘Z; «Recuperar todo lo borrado» no vuelve a la foto anterior.
-    func rotateView(_ id: UUID, side: ViewRotation.Side, height: ViewRotation.Height, state: AppState) {
+    func rotateView(_ id: UUID, side: ViewRotation.Side, verticalDegrees: Double, state: AppState) {
         guard let layer = layers.first(where: { $0.id == id }), !rotatingView.contains(id) else { return }
         // La clave se lee del Llavero fuera del hilo principal (la primera vez macOS pregunta).
         guard settings.keyLoaded(.fal) else {
-            settings.loadKey(.fal) { [weak self] in self?.rotateView(id, side: side, height: height, state: state) }
+            settings.loadKey(.fal) { [weak self] in self?.rotateView(id, side: side, verticalDegrees: verticalDegrees, state: state) }
             return
         }
         let client: FalClient
@@ -644,7 +646,7 @@ final class CollageModel: ObservableObject {
                     try Self.falImageURI(Self.flattenedOnWhite(source))
                 }.value
                 let response = try await client.run(
-                    .qwenMultipleAngles, body: MultipleAnglesRequest(imageURL: uri, side: side, height: height),
+                    .qwenMultipleAngles, body: MultipleAnglesRequest(imageURL: uri, side: side, verticalDegrees: verticalDegrees),
                     as: MultipleAnglesResponse.self
                 )
                 // La petición ya está hecha (y cobrada), se use o no.
@@ -686,13 +688,14 @@ final class CollageModel: ObservableObject {
     var readRoomCost: Double? {
         guard let base else { return nil }
         let side = CGFloat(max(base.cgImage.width, base.cgImage.height))
-        let scale = min(1, RoomReading.maxSide / max(side, 1))
+        let scale = min(1, RoomReading.uploadSide / max(side, 1))
         return RoomReading.cost(width: Int(CGFloat(base.cgImage.width) * scale), height: Int(CGFloat(base.cgImage.height) * scale))
     }
 
     func forgetRoomCamera() {
         readCamera = nil
         roomFloorMask = nil
+        readFloorMask = nil
     }
 
     /// Pide a fal.ai (MoGe-3) la geometría de la foto base y busca en ella el suelo: de ahí salen
@@ -720,7 +723,7 @@ final class CollageModel: ObservableObject {
                 // MoGe-3 rechaza fotos de más de 2048 px por lado (comprobado el 6-12-2026). La cámara
                 // se calcula igual con la foto reducida: sus focales vienen normalizadas.
                 let uri = try await Task.detached(priority: .userInitiated) {
-                    try Self.falImageURI(Self.scaledDown(Self.flattenedOnWhite(image), maxSide: RoomReading.maxSide))
+                    try Self.falImageURI(Self.scaledDown(Self.flattenedOnWhite(image), maxSide: RoomReading.uploadSide))
                 }.value
                 let response = try await client.run(.moge3, body: MoGeRequest(imageURL: uri), as: MoGeResponse.self)
                 // La petición ya está hecha (y cobrada), se use o no.
@@ -729,11 +732,12 @@ final class CollageModel: ObservableObject {
                       let focalX = response.focalX, let focalY = response.focalY else { throw FalError.noResult }
                 let data = try await client.download(url)
                 let width = Double(image.width), height = Double(image.height)
-                let found = try await Task.detached(priority: .userInitiated) { () -> (RoomCamera, CGImage?)? in
+                let found = try await Task.detached(priority: .userInitiated) { () -> (RoomCamera, CGImage?, RoomFloorMask)? in
                     let points = try PLYPointCloud.positions(from: data, maxPoints: 1_500_000)
                     guard let camera = RoomCamera.fit(points: points, focalX: focalX, focalY: focalY,
                                                       imageWidth: width, imageHeight: height) else { return nil }
-                    return (camera, Self.floorMaskImage(camera.floorMask(points: points)))
+                    let mask = camera.floorMask(points: points)
+                    return (camera, Self.floorMaskImage(mask), mask)
                 }.value
                 let camera = found?.0
                 // Si mientras tanto se ha cambiado la foto base, el resultado ya no vale.
@@ -747,6 +751,7 @@ final class CollageModel: ObservableObject {
                 }
                 readCamera = camera
                 roomFloorMask = found?.1
+                readFloorMask = found?.2
                 showRoomGrid = true
             } catch is CancellationError {
             } catch {
@@ -804,9 +809,26 @@ final class CollageModel: ObservableObject {
         }
     }
 
+    /// Corrige a mano la altura de la cámara (si se sabe, o para cuadrar una medida conocida):
+    /// cambia la escala y los tamaños reales, no los ángulos.
+    func calibrateCameraHeight(_ meters: Double) {
+        guard let camera = readCamera, meters > 0 else { return }
+        readCamera = camera.withHeight(meters)
+    }
+
+    /// ¿Apoya la capa en el suelo? Sin máscara (no se pudo calcular) se da por bueno. Las piezas de
+    /// pared (cuadros, manillas…) o puestas encima de un mueble de la foto no lo están.
+    func isOnFloor(_ layer: CollageLayer) -> Bool {
+        guard let camera = roomCamera else { return false }
+        guard let mask = readFloorMask else { return true }
+        let contact = floorContact(layer)
+        return mask.isNearFloor(x: Double(contact.x), y: Double(contact.y),
+                                imageWidth: camera.imageWidth, imageHeight: camera.imageHeight)
+    }
+
     /// Grados «desde arriba» con los que se ve algo apoyado donde está la capa, y su distancia en metros.
     func roomPlacement(_ id: UUID) -> (elevation: Double, distance: Double)? {
-        guard let camera = roomCamera, let layer = layers.first(where: { $0.id == id }) else { return nil }
+        guard let camera = roomCamera, let layer = layers.first(where: { $0.id == id }), isOnFloor(layer) else { return nil }
         let contact = floorContact(layer)
         guard let elevation = camera.viewElevation(at: contact), let distance = camera.distance(at: contact) else { return nil }
         return (elevation, distance)
@@ -814,7 +836,7 @@ final class CollageModel: ObservableObject {
 
     /// Ancho real (en centímetros) de lo que se ve de la capa según dónde apoya; nil sin cámara o fuera del suelo.
     func realWidth(_ id: UUID) -> Double? {
-        guard let camera = roomCamera, let layer = layers.first(where: { $0.id == id }),
+        guard let camera = roomCamera, let layer = layers.first(where: { $0.id == id }), isOnFloor(layer),
               let scale = camera.pixelsPerMeter(at: floorContact(layer)), scale > 0 else { return nil }
         return Double(contentWidth(layer)) / scale * 100
     }

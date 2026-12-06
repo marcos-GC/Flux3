@@ -17,6 +17,13 @@ public struct RoomCamera: Codable, Equatable, Sendable {
     /// Altura de la cámara sobre el suelo, en metros.
     public var offset: Double
 
+    /// La misma cámara con otra altura (calibrada a mano): cambia la escala, no los ángulos.
+    public func withHeight(_ meters: Double) -> RoomCamera {
+        var copy = self
+        copy.offset = min(10, max(0.2, meters))
+        return copy
+    }
+
     public init(imageWidth: Double, imageHeight: Double, fx: Double, fy: Double, normal: [Double], offset: Double) {
         self.imageWidth = imageWidth
         self.imageHeight = imageHeight
@@ -271,6 +278,20 @@ public struct RoomFloorMask: Equatable, Sendable {
         return values[row * width + col] > 0
     }
 
+    /// ¿Hay suelo en ese punto o a `radius` celdas de él? (el apoyo de una pieza cae justo en el
+    /// borde entre suelo y mueble, así que se mira un poco alrededor).
+    public func isNearFloor(x: Double, y: Double, imageWidth: Double, imageHeight: Double, radius: Int = 3) -> Bool {
+        guard x >= 0, y >= 0, imageWidth > 0, imageHeight > 0 else { return false }
+        let col = Int(x / imageWidth * Double(width)), row = Int(y / imageHeight * Double(height))
+        guard col < width, row < height else { return false }
+        for r in max(0, row - radius)...min(height - 1, row + radius) {
+            for c in max(0, col - radius)...min(width - 1, col + radius) where values[r * width + c] > 0 {
+                return true
+            }
+        }
+        return false
+    }
+
     static func morph(_ values: [UInt8], width: Int, height: Int, grow: Bool) -> [UInt8] {
         var out = values
         for row in 0..<height {
@@ -392,6 +413,9 @@ public enum RoomReading {
     public static let dollarsPerMegapixel = 0.015
     /// Lado máximo que acepta MoGe-3 (más grande lo rechaza con «image_too_large»).
     public static let maxSide: CGFloat = 2048
+    /// Lado con el que se envía la foto: la cámara sale igual y la nube de puntos pesa unos 25 MB
+    /// en vez de 65–90 MB con 2048 px (medido el 6-12-2026).
+    public static let uploadSide: CGFloat = 1280
     public static func cost(width: Int, height: Int) -> Double {
         Double(max(1, width)) * Double(max(1, height)) / 1_000_000 * dollarsPerMegapixel
     }
