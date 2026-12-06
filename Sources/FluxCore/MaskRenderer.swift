@@ -59,6 +59,11 @@ public enum MaskRenderer {
         return CGImageDestinationFinalize(dest) ? output as Data : nil
     }
 
+    /// La máscara como imagen en grises sin alfa (blanco = marcado), p. ej. para recortar una capa.
+    public static func cgImage(strokes: [MaskStroke], inverted: Bool, width: Int, height: Int) -> CGImage? {
+        makeContext(strokes: strokes, inverted: inverted, width: width, height: height)?.makeImage()
+    }
+
     private static func makeContext(strokes: [MaskStroke], inverted: Bool, width: Int, height: Int) -> CGContext? {
         guard width > 0, height > 0,
               let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,

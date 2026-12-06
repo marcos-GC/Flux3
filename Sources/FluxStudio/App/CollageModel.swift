@@ -32,13 +32,20 @@ struct CollageLayer: Identifiable, Equatable {
     private(set) var originalToken = CollageLayer.newToken()
     private(set) var maskToken = CollageLayer.newToken()
     private(set) var autoMaskToken = CollageLayer.newToken()
+    /// Nombre propio («Objeto 1»…); sin él se usa el del archivo de origen.
+    var title: String?
+    /// Sacada de la propia base con «Separar en capas» (no se envía como foto original).
+    var isFromBase = false
 
     static func newToken() -> String { String(UUID().uuidString.prefix(8)).lowercased() }
 
     init(id: UUID = UUID(), sourceURL: URL, original: CGImage, mask: CGImage? = nil, quad: CollageQuad,
          opacity: Double = 1, isVisible: Bool = true, isCutOut: Bool = false,
-         autoMask: CGImage? = nil, maskEdge: Double = 0, maskFeather: Double = 1) {
+         autoMask: CGImage? = nil, maskEdge: Double = 0, maskFeather: Double = 1,
+         title: String? = nil, isFromBase: Bool = false) {
         self.id = id
+        self.title = title
+        self.isFromBase = isFromBase
         self.autoMask = autoMask
         self.maskEdge = maskEdge
         self.maskFeather = maskFeather
@@ -117,7 +124,7 @@ struct CollageLayer: Identifiable, Equatable {
         return ctx.makeImage()
     }
 
-    var name: String { sourceURL.deletingPathExtension().lastPathComponent }
+    var name: String { title ?? sourceURL.deletingPathExtension().lastPathComponent }
 
     static func == (l: CollageLayer, r: CollageLayer) -> Bool {
         l.id == r.id && l.quad == r.quad && l.opacity == r.opacity && l.isVisible == r.isVisible
@@ -130,7 +137,73 @@ struct CollageBase {
     let url: URL
     let cgImage: CGImage
     let image: NSImage
+    /// Archivo de la base dentro del proyecto. Cambia con la imagen (así se reescribe al sustituirla)
+    /// y sirve también para saber si dos bases son la misma versión.
+    let fileName: String
+    /// Nombre de esta versión del fondo («Fondo original», «Inpaint – Fondo»…); nil = «Fondo».
+    let title: String?
     var size: CGSize { CGSize(width: cgImage.width, height: cgImage.height) }
+    var name: String { title ?? "Fondo" }
+
+    init(url: URL, cgImage: CGImage, fileName: String? = nil, title: String? = nil) {
+        self.title = title
+        self.url = url
+        self.cgImage = cgImage
+        self.image = NSImage(cgImage: cgImage, size: .zero)
+        self.fileName = fileName ?? CollageProjectFile.baseFileName(token: CollageLayer.newToken())
+    }
+}
+
+/// Una versión anterior del fondo, oculta: la base original tras separar, la de antes de un
+/// inpaint o de ampliar el lienzo. Con el ojo vuelve a ser la visible.
+struct CollageBaseVersion: Identifiable {
+    let id = UUID()
+    let base: CollageBase
+    /// Dónde queda su esquina superior izquierda en el lienzo actual (≠ 0 si después se amplió).
+    var offset: CGPoint = .zero
+}
+
+/// Inpaint sobre una capa o sobre el fondo: qué se está pintando.
+struct InpaintSession: Equatable {
+    enum Target: Equatable { case base, layer(UUID) }
+    let id = UUID()
+    let target: Target
+}
+
+/// Ampliar el lienzo: cuánto se ha arrastrado el marco fuera de la base.
+struct ExpandSession: Equatable {
+    let id = UUID()
+    var insets = CollageExpand.Insets()
+}
+
+/// Un objeto detectado (o pintado a mano) en la base mientras se usa «Separar en capas».
+struct SplitCandidate: Identifiable, @unchecked Sendable {
+    let id = UUID()
+    /// Máscara en grises al tamaño de la base (blanco = objeto).
+    let mask: CGImage
+    /// Copia reducida para saber qué hay bajo el puntero.
+    let small: GrayMask
+    let area: Int
+    /// La máscara teñida, para resaltar el objeto sobre la base.
+    let overlay: NSImage
+    let isManual: Bool
+    var isSelected: Bool
+    /// Cómo se llamará su capa (lo que se escribió al buscarlo por texto); nil = «Objeto N».
+    var label: String?
+}
+
+/// Estado de «Separar en capas» mientras se eligen los objetos.
+struct SplitSession {
+    let id = UUID()
+    var candidates: [SplitCandidate] = []
+    var isDetecting = true
+    /// Elegir objetos detectados con un clic, pintar uno a mano o describirlos con texto (fal.ai).
+    enum Mode: Hashable { case pick, paint, text }
+    var mode: Mode = .pick
+    var paints: Bool { mode == .paint }
+
+    var selectedCount: Int { candidates.filter(\.isSelected).count }
+    var detectedCount: Int { candidates.filter { !$0.isManual }.count }
 }
 
 /// Collage: una foto base y capas encima que se mueven, escalan, estiran, giran y deforman
@@ -138,6 +211,8 @@ struct CollageBase {
 @MainActor
 final class CollageModel: ObservableObject {
     @Published private(set) var base: CollageBase?
+    /// Versiones anteriores del fondo (ocultas), de la más antigua a la más reciente.
+    @Published private(set) var baseHistory: [CollageBaseVersion] = []
     @Published var layers: [CollageLayer] = []
     @Published var selectedID: UUID?
     @Published var extraPrompt = ""
@@ -145,6 +220,8 @@ final class CollageModel: ObservableObject {
     @Published var count = 1
     @Published var safety = SafetyTolerance.defaultValue
     @Published var sendOriginals = true
+    /// «Mantener el fondo»: solo cambian los objetos y su margen; fuera se pega el collage original.
+    @Published var keepBackground = true
     @Published private(set) var cuttingOut: Set<UUID> = []
     @Published private(set) var canUndo = false
     @Published private(set) var canRedo = false
@@ -152,12 +229,57 @@ final class CollageModel: ObservableObject {
     let runner = ToolRunner()
     private let settings: SettingsStore
 
+    // Separar en capas
+    /// nil = no se está separando.
+    @Published var split: SplitSession?
+    /// Pincel y polígono para marcar a mano un objeto que no se detecta (los mismos de Borrar).
+    let splitMask: MaskToolModel
+    /// Se está pidiendo a Borrar la base sin los objetos separados.
+    @Published private(set) var cleaningBase = false
+    /// Motor de la selección por texto (fal.ai) y lo que se ha escrito.
+    @Published var splitEngine: SeparationEngine = .sam3
+    @Published var splitPrompt = ""
+    /// Qué está haciendo la petición a fal.ai; nil = ninguna en marcha.
+    @Published private(set) var splitStatus: String?
+    private var splitTask: Task<Void, Never>?
+    /// Limpieza de la base que ha fallado o se ha cancelado (para reintentarla).
+    @Published private(set) var pendingClean: PendingClean?
+
+    struct PendingClean {
+        /// Versión de la base (su `fileName`) a la que le falta la limpieza.
+        let baseName: String
+        /// Máscaras de los objetos separados, al tamaño de la base.
+        let masks: [CGImage]
+    }
+
+    // Inpaint y ampliar el lienzo
+    /// nil = no se está pintando una zona para rellenar.
+    @Published var inpaint: InpaintSession?
+    /// Pincel y polígono de la zona a rellenar (los mismos de Editar y Borrar).
+    let inpaintMask: MaskToolModel
+    @Published var inpaintPrompt = ""
+    /// Peticiones de inpaint en marcha.
+    @Published private(set) var inpaintRunning = 0
+    /// nil = no se está ampliando el lienzo.
+    @Published var expand: ExpandSession?
+    @Published var expandPrompt = ""
+    /// Se está pidiendo a Ampliar el lienzo nuevo.
+    @Published private(set) var expanding = false
+
     // Goma
     enum BrushMode: Equatable { case erase, restore }
     /// nil = transformar; si no, la goma o el pincel de recuperar sobre la capa seleccionada.
     @Published var brushMode: BrushMode?
     /// Diámetro del pincel en puntos de pantalla.
     @Published var brushSize: CGFloat = 40
+    /// Pincel (trazos a mano) o Lazo (polígono de lados rectos) para la Goma y Recuperar.
+    enum BrushShape: Equatable { case brush, lasso }
+    @Published var brushShape: BrushShape = .brush
+    /// Con el lazo: borrar (o recuperar) lo de dentro o todo lo de fuera.
+    @Published var lassoArea: LayerLasso.Area = .inside
+    /// Vértices del lazo a medias, en píxeles de la imagen de la capa (y hacia abajo).
+    @Published private(set) var lassoPoints: [CGPoint] = []
+    @Published private(set) var lassoLayerID: UUID?
     private var stroke: (layerID: UUID, context: CGContext, last: CGPoint?, lastPreview: Date)?
 
     // Proyecto
@@ -170,8 +292,15 @@ final class CollageModel: ObservableObject {
     /// Archivos de imagen que ya están escritos en la carpeta del proyecto.
     private var savedImages: Set<String> = []
     private var saveChain: Task<Void, Never>?
-    private var undoStack: [[CollageLayer]] = []
-    private var redoStack: [[CollageLayer]] = []
+    /// Lo que se guarda para deshacer: la base y las capas (separar en capas cambia las dos).
+    private struct Snapshot {
+        var base: CollageBase?
+        var baseHistory: [CollageBaseVersion]
+        var layers: [CollageLayer]
+    }
+    private var snapshot: Snapshot { Snapshot(base: base, baseHistory: baseHistory, layers: layers) }
+    private var undoStack: [Snapshot] = []
+    private var redoStack: [Snapshot] = []
 
     /// Tamaño máximo de la base y de las capas (en píxeles, lado largo).
     static let maxBaseSide = 3072
@@ -179,6 +308,8 @@ final class CollageModel: ObservableObject {
 
     init(settings: SettingsStore) {
         self.settings = settings
+        self.splitMask = MaskToolModel(endpoint: .erase, settings: settings)
+        self.inpaintMask = MaskToolModel(endpoint: .erase, settings: settings)
         self.safety = SafetyTolerance.clamp(settings.defaultSafety, for: settings.imageModel.endpoint)
         // Autoguardado: un poco después del último cambio.
         autosave = objectWillChange
@@ -196,7 +327,14 @@ final class CollageModel: ObservableObject {
 
     func setBase(_ url: URL) {
         guard let cg = ImageEncoder.thumbnail(fileURL: url, maxPixelSize: Self.maxBaseSide) else { return }
-        let newBase = CollageBase(url: url, cgImage: cg, image: NSImage(cgImage: cg, size: .zero))
+        let newBase = CollageBase(url: url, cgImage: cg)
+        split = nil
+        inpaint = nil
+        expand = nil
+        // Cambiar de foto base se puede deshacer (la pila guarda también la base).
+        if base != nil { pushUndo() }
+        // Las versiones anteriores eran de la otra foto.
+        baseHistory = []
         // Si ya había capas, se reescalan para que sigan en el mismo sitio relativo.
         if let old = base, old.size.width > 0 {
             let factor = newBase.size.width / old.size.width
@@ -234,10 +372,15 @@ final class CollageModel: ObservableObject {
     func reset() {
         flushSave()
         base = nil
+        baseHistory = []
         layers = []
         selectedID = nil
         extraPrompt = ""
         brushMode = nil
+        split = nil
+        inpaint = nil
+        expand = nil
+        pendingClean = nil
         undoStack = []
         redoStack = []
         updateUndoFlags()
@@ -291,7 +434,8 @@ final class CollageModel: ObservableObject {
         let copy = CollageLayer(sourceURL: layer.sourceURL, original: layer.original, mask: layer.mask,
                                 quad: layer.quad.translated(by: CGVector(dx: canvasSize.width * 0.03, dy: canvasSize.width * 0.03)),
                                 opacity: layer.opacity, isVisible: true, isCutOut: layer.isCutOut,
-                                autoMask: layer.autoMask, maskEdge: layer.maskEdge, maskFeather: layer.maskFeather)
+                                autoMask: layer.autoMask, maskEdge: layer.maskEdge, maskFeather: layer.maskFeather,
+                                title: layer.title.map { $0 + " copia" }, isFromBase: layer.isFromBase)
         layers.insert(copy, at: index + 1)
         selectedID = copy.id
     }
@@ -399,18 +543,44 @@ final class CollageModel: ObservableObject {
             try handler.perform([request])
             guard let observation = request.results?.first, !observation.allInstances.isEmpty else { return nil }
             let buffer = try observation.generateScaledMaskForImage(forInstances: observation.allInstances, from: handler)
-            var ci = CIImage(cvPixelBuffer: buffer)
-            // Por si la máscara no sale exactamente al tamaño de la imagen.
-            let sx = CGFloat(image.width) / ci.extent.width, sy = CGFloat(image.height) / ci.extent.height
-            if abs(sx - 1) > 0.001 || abs(sy - 1) > 0.001 {
-                ci = ci.transformed(by: CGAffineTransform(scaleX: sx, y: sy))
-            }
-            let extent = CGRect(x: 0, y: 0, width: image.width, height: image.height)
-            return CIContext().createCGImage(ci.cropped(to: extent), from: extent, format: .L8,
-                                             colorSpace: CGColorSpaceCreateDeviceGray())
+            return maskImage(buffer, width: image.width, height: image.height, context: CIContext())
         } catch {
             return nil
         }
+    }
+
+    /// Una máscara por cada objeto que detecta Vision (gris, al tamaño de la imagen), para
+    /// «Separar en capas». Vacío si no encuentra ninguno.
+    nonisolated static func instanceMasks(_ image: CGImage, limit: Int = 24) -> [CGImage] {
+        let request = VNGenerateForegroundInstanceMaskRequest()
+        let handler = VNImageRequestHandler(cgImage: image)
+        do {
+            try handler.perform([request])
+            guard let observation = request.results?.first else { return [] }
+            let context = CIContext()
+            var masks: [CGImage] = []
+            for instance in observation.allInstances.prefix(limit) {
+                guard let buffer = try? observation.generateScaledMaskForImage(forInstances: IndexSet(integer: instance), from: handler),
+                      let mask = maskImage(buffer, width: image.width, height: image.height, context: context) else { continue }
+                masks.append(mask)
+            }
+            return masks
+        } catch {
+            return []
+        }
+    }
+
+    /// Pasa la máscara de Vision a una imagen gris del tamaño pedido.
+    nonisolated private static func maskImage(_ buffer: CVPixelBuffer, width: Int, height: Int, context: CIContext) -> CGImage? {
+        var ci = CIImage(cvPixelBuffer: buffer)
+        // Por si la máscara no sale exactamente al tamaño de la imagen.
+        let sx = CGFloat(width) / ci.extent.width, sy = CGFloat(height) / ci.extent.height
+        if abs(sx - 1) > 0.001 || abs(sy - 1) > 0.001 {
+            ci = ci.transformed(by: CGAffineTransform(scaleX: sx, y: sy))
+        }
+        let extent = CGRect(x: 0, y: 0, width: width, height: height)
+        return context.createCGImage(ci.cropped(to: extent), from: extent, format: .L8,
+                                     colorSpace: CGColorSpaceCreateDeviceGray())
     }
 
     /// Agranda o encoge el borde (en píxeles) y lo suaviza.
@@ -458,7 +628,7 @@ final class CollageModel: ObservableObject {
     // MARK: Deshacer
 
     func pushUndo() {
-        undoStack.append(layers)
+        undoStack.append(snapshot)
         if undoStack.count > 100 { undoStack.removeFirst() }
         redoStack = []
         updateUndoFlags()
@@ -466,16 +636,22 @@ final class CollageModel: ObservableObject {
 
     func undo() {
         guard let previous = undoStack.popLast() else { return }
-        redoStack.append(layers)
-        layers = previous
-        if let id = selectedID, !layers.contains(where: { $0.id == id }) { selectedID = nil }
-        updateUndoFlags()
+        redoStack.append(snapshot)
+        restore(previous)
     }
 
     func redo() {
         guard let next = redoStack.popLast() else { return }
-        undoStack.append(layers)
-        layers = next
+        undoStack.append(snapshot)
+        restore(next)
+    }
+
+    private func restore(_ snapshot: Snapshot) {
+        // La base solo se toca si es otra versión (así no se repinta el lienzo en cada ⌘Z).
+        if snapshot.base?.fileName != base?.fileName { base = snapshot.base }
+        baseHistory = snapshot.baseHistory
+        layers = snapshot.layers
+        if let id = selectedID, !layers.contains(where: { $0.id == id }) { selectedID = nil }
         updateUndoFlags()
     }
 
@@ -530,8 +706,8 @@ final class CollageModel: ObservableObject {
     }
 
     /// Guarda el collage aplanado en «<carpeta de salida>/Collages» y devuelve su archivo.
-    func saveFlattened() throws -> URL {
-        guard let image = flatten() else { throw ImageEncoder.EncodeError.unreadable }
+    func saveFlattened(_ flattened: CGImage? = nil) throws -> URL {
+        guard let image = flattened ?? flatten() else { throw ImageEncoder.EncodeError.unreadable }
         let folder = settings.outputFolder.appendingPathComponent("Collages", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let formatter = DateFormatter()
@@ -553,8 +729,9 @@ final class CollageModel: ObservableObject {
     func generate(state: AppState) {
         guard canGenerate else { return }
         let collageURL: URL
+        let flattened = flatten()
         do {
-            collageURL = try saveFlattened()
+            collageURL = try saveFlattened(flattened)
         } catch {
             state.alert = AppAlert(title: "No se ha podido preparar el collage", message: error.localizedDescription)
             return
@@ -562,37 +739,880 @@ final class CollageModel: ObservableObject {
         // Fotos originales de los objetos (sin repetir y como mucho las que admite FLUX).
         var originals: [URL] = []
         if sendOriginals {
-            for layer in layers where layer.isVisible && !originals.contains(layer.sourceURL) {
+            // Las capas separadas de la base no tienen foto propia: su origen es la base, que ya va
+            // dentro del collage. Enviarla otra vez sería duplicarla (y con los objetos en su sitio antiguo).
+            for layer in layers where layer.isVisible && !layer.isFromBase && !originals.contains(layer.sourceURL) {
                 originals.append(layer.sourceURL)
             }
-            originals = Array(originals.prefix(ImageModel.maxReferenceImages - 1))
+            // Con máscara (Mantener el fondo en FLUX 3.1), BFL admite una imagen menos.
+            let limit = keepBackground && model.supportsMask ? ImageModel.maxReferenceImagesWithMask : ImageModel.maxReferenceImages
+            originals = Array(originals.prefix(limit - 1))
         }
         let refs = originals
         let prompt = CollagePrompt.build(extra: extraPrompt, referenceCount: refs.count)
         let note = extraPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let summary = note.isEmpty ? "Collage realista (\(layers.filter(\.isVisible).count) objetos)" : "Collage realista: \(note)"
         let model = model
-        let options = FluxImageOptions(aspectRatio: model.editAspectRatio, resolution: resolution,
+        // Mantener el fondo: solo se repintan los objetos y su margen (máscara en FLUX 3.1) y del
+        // resultado se pega solo esa zona sobre el collage, que conserva así el punto de vista.
+        let keep = keepBackground ? flattened : nil
+        let quads = layers.filter { $0.isVisible && $0.opacity > 0 }.map(\.quad)
+        let sendResolution = keep.map { model.suggestedEditResolution(width: Double($0.width), height: Double($0.height)) } ?? resolution
+        let options = FluxImageOptions(aspectRatio: model.editAspectRatio, resolution: sendResolution,
                                        safetyTolerance: safety, grounding: .off,
                                        outputFormat: settings.imageOutputFormat)
+        var transform: AppState.JobTransform?
+        if let keep {
+            transform = { (generated: Data) async throws -> (data: Data, mimeType: String) in
+                try await Task.detached(priority: .userInitiated) { () throws -> (data: Data, mimeType: String) in
+                    guard let result = Self.decodeImage(generated) else { throw MaskFill.FillError.unreadableResult }
+                    guard let pasted = CollageKeepBackground.paste(collage: keep, generated: result, quads: quads),
+                          let encoded = MaskFill.encode(pasted, format: .png) else { throw MaskFill.FillError.compositeFailed }
+                    return encoded
+                }.value
+            }
+        }
+        let collageWidth = flattened?.width ?? 0
+        let keepOn = keep != nil
         for _ in 0..<max(1, min(4, count)) {
             runner.run(
                 state: state, endpoint: model.endpoint, modelName: "Collage", prompt: summary,
-                referenceCount: refs.count, source: collageURL,
+                referenceCount: refs.count, source: collageURL, transform: transform,
                 onDone: { url in
                     // Aviso «Listo · Ver» aunque sigas en el collage.
                     if state.tool == .collage { state.readyNotice = ReadyNotice(url: url, label: "Collage realista") }
                 }
             ) {
-                let images = try await Task.detached(priority: .userInitiated) { () -> [String] in
-                    var list = [try ImageEncoder.encode(fileURL: collageURL).base64]
+                let (images, mask) = try await Task.detached(priority: .userInitiated) { () -> ([String], String?) in
+                    let collage = try ImageEncoder.encode(fileURL: collageURL)
+                    var list = [collage.base64]
                     for url in refs {
                         if let encoded = try? ImageEncoder.encode(fileURL: url) { list.append(encoded.base64) }
                     }
-                    return list
+                    var mask: String?
+                    if keepOn, model.supportsMask {
+                        // La máscara, al tamaño exacto de la imagen que se envía.
+                        guard let data = CollageKeepBackground.maskPNG(quads: quads, collageWidth: collageWidth,
+                                                                       sentWidth: collage.pixelWidth,
+                                                                       sentHeight: collage.pixelHeight)
+                        else { throw MaskToolModel.MaskError() }
+                        mask = data.base64EncodedString()
+                    }
+                    return (list, mask)
                 }.value
-                return model.request(prompt: prompt, images: images, options: options)
+                return model.request(prompt: prompt, images: images, options: options, mask: mask)
             }
+        }
+    }
+}
+
+// MARK: - Separar en capas
+
+/// Lo que se calcula al preparar la limpieza de la base y hace falta al recibir el resultado.
+@MainActor
+private final class CleanBaseContext {
+    var union: GrayMask?
+    var sentWidth = 0
+}
+
+extension CollageModel {
+    struct SplitError: LocalizedError {
+        var errorDescription: String? { "No se ha podido preparar la máscara de los objetos separados." }
+    }
+
+    var canSplit: Bool { base != nil && !cleaningBase && !expanding && inpaint == nil && expand == nil }
+
+    /// Hay una limpieza de la base pendiente (falló o se canceló) para la base actual.
+    var canRetryClean: Bool {
+        guard !cleaningBase, let pendingClean, let base else { return false }
+        return pendingClean.baseName == base.fileName
+    }
+
+    /// Entra en «Separar en capas»: detecta los objetos de la base (Vision, gratis y sin internet)
+    /// y los deja resaltados para elegirlos con un clic.
+    func beginSplit() {
+        guard let base, split == nil, canSplit else { return }
+        brushMode = nil
+        selectedID = nil
+        splitMask.clearMask()
+        splitMask.shape = .brush
+        let session = SplitSession()
+        split = session
+        let image = base.cgImage
+        let sessionID = session.id
+        Task {
+            let found = await Task.detached(priority: .userInitiated) { () -> [SplitCandidate] in
+                Self.instanceMasks(image).compactMap { Self.makeCandidate(mask: $0, isManual: false, isSelected: false) }
+            }.value
+            guard split?.id == sessionID else { return }
+            split?.candidates.insert(contentsOf: found, at: 0)
+            split?.isDetecting = false
+            // Sin nada detectado (pasa con muebles dentro de una estancia), directamente a pintar.
+            if found.isEmpty, split?.mode == .pick { split?.mode = .paint }
+        }
+    }
+
+    func cancelSplit() {
+        cancelTextSplit()
+        split = nil
+        splitMask.clearMask()
+    }
+
+    /// Objeto que hay bajo un punto de la base (normalizado 0–1), si lo hay.
+    func splitCandidate(u: Double, v: Double) -> UUID? {
+        guard let candidates = split?.candidates,
+              let index = CollageSplit.hitIndex(u: u, v: v, masks: candidates.map(\.small), areas: candidates.map(\.area))
+        else { return nil }
+        return candidates[index].id
+    }
+
+    func toggleSplitCandidate(_ id: UUID) {
+        guard let index = split?.candidates.firstIndex(where: { $0.id == id }) else { return }
+        split?.candidates[index].isSelected.toggle()
+    }
+
+    func removeSplitCandidate(_ id: UUID) {
+        split?.candidates.removeAll { $0.id == id }
+    }
+
+    /// Hay algo pintado a mano que todavía no se ha añadido como objeto.
+    var hasPaintedObject: Bool { !splitMask.maskIsEmpty || splitMask.canClosePolygon }
+
+    /// Convierte lo pintado (pincel o polígono) en un objeto más, ya elegido, y limpia el pincel
+    /// para poder pintar otro.
+    func addPaintedObject() {
+        guard let base, split != nil else { return }
+        if splitMask.canClosePolygon { splitMask.closePolygon() }
+        guard !splitMask.maskIsEmpty,
+              let mask = MaskRenderer.cgImage(strokes: splitMask.strokes, inverted: splitMask.inverted,
+                                              width: base.cgImage.width, height: base.cgImage.height),
+              let candidate = Self.makeCandidate(mask: mask, isManual: true, isSelected: true) else { return }
+        split?.candidates.append(candidate)
+        splitMask.clearMask()
+    }
+
+    /// Prepara un objeto para elegirlo: copia reducida (para el clic) y la máscara teñida (para verlo).
+    nonisolated static func makeCandidate(mask: CGImage, isManual: Bool, isSelected: Bool,
+                                          label: String? = nil) -> SplitCandidate? {
+        let size = GrayMask.fittedSize(width: mask.width, height: mask.height, maxSide: 768)
+        guard let small = GrayMask(mask, width: size.width, height: size.height) else { return nil }
+        let area = small.area
+        // Menos de un 0,02 % de la imagen es ruido de la detección.
+        guard area >= max(4, small.width * small.height / 5000), let smallImage = small.cgImage(),
+              let ctx = CGContext(data: nil, width: small.width, height: small.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let rect = CGRect(x: 0, y: 0, width: small.width, height: small.height)
+        ctx.clip(to: rect, mask: smallImage)
+        // El violeta de las zonas (Theme.region).
+        ctx.setFillColor(red: 0.545, green: 0.486, blue: 0.965, alpha: 1)
+        ctx.fill(rect)
+        guard let tinted = ctx.makeImage() else { return nil }
+        return SplitCandidate(mask: mask, small: small, area: area, overlay: NSImage(cgImage: tinted, size: .zero),
+                              isManual: isManual, isSelected: isSelected, label: label)
+    }
+
+    /// Cada objeto elegido pasa a ser una capa en su mismo sitio (recorte de la base + su máscara como
+    /// recorte automático, así hereda «Ajustar borde», Goma y Recuperar) y se pide a Borrar la base
+    /// sin ellos. Todo es un solo paso de deshacer.
+    func confirmSplit(state: AppState) {
+        addPaintedObject()
+        guard let base, let session = split, splitStatus == nil else { return }
+        let chosen = session.candidates.filter(\.isSelected)
+        guard !chosen.isEmpty else { return }
+        let width = base.cgImage.width, height = base.cgImage.height
+        var number = layers.filter(\.isFromBase).count
+        var newLayers: [CollageLayer] = []
+        var masks: [CGImage] = []
+        for candidate in chosen {
+            guard candidate.mask.width == width, candidate.mask.height == height,
+                  let bounds = Self.visibleBounds(candidate.mask),
+                  let rect = CollageSplit.cropRect(bounds: bounds, imageWidth: width, imageHeight: height),
+                  rect.width >= 4, rect.height >= 4,
+                  let piece = base.cgImage.cropping(to: rect),
+                  let raw = candidate.mask.cropping(to: rect) else { continue }
+            number += 1
+            newLayers.append(CollageLayer(
+                sourceURL: base.url, original: piece, mask: Self.adjustMask(raw, edge: 0, feather: 1),
+                quad: CollageQuad(rect: rect), isCutOut: true, autoMask: raw, maskEdge: 0, maskFeather: 1,
+                title: candidate.label.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? "Objeto \(number)",
+                isFromBase: true
+            ))
+            masks.append(candidate.mask)
+        }
+        guard !newLayers.isEmpty else {
+            state.alert = AppAlert(title: "No se ha podido separar",
+                                   message: "Los objetos elegidos son demasiado pequeños para convertirlos en capas.")
+            return
+        }
+        split = nil
+        splitMask.clearMask()
+        pushUndo()
+        // Si quedaba una limpieza pendiente de esta misma base, se hace junto con la nueva.
+        if let pendingClean, pendingClean.baseName == base.fileName { masks = pendingClean.masks + masks }
+        // La base original queda como versión oculta del fondo: el ojo la recupera.
+        keepInHistory(base, defaultTitle: "Fondo original")
+        // Misma imagen con otro nombre: es la versión «a falta de limpiar». Deshacer vuelve a la anterior.
+        let working = CollageBase(url: base.url, cgImage: base.cgImage, title: "Fondo sin objetos")
+        self.base = working
+        layers.append(contentsOf: newLayers)
+        selectedID = newLayers.last?.id
+        requestCleanBase(working, masks: masks, state: state)
+    }
+
+    /// Vuelve a pedir la base limpia cuando la petición anterior falló o se canceló.
+    func retryCleanBase(state: AppState) {
+        guard canRetryClean, let base, let pendingClean else { return }
+        requestCleanBase(base, masks: pendingClean.masks, state: state)
+    }
+
+    /// Envía la base con la unión de las máscaras a `flux-tools/erase-v1`.
+    private func requestCleanBase(_ working: CollageBase, masks: [CGImage], state: AppState) {
+        pendingClean = PendingClean(baseName: working.fileName, masks: masks)
+        cleaningBase = true
+        let image = working.cgImage
+        let safety = settings.defaultSafety
+        let context = CleanBaseContext()
+        runner.run(
+            state: state, endpoint: .erase, modelName: "Borrar", prompt: "Collage: base sin los objetos separados",
+            source: working.url, prefix: "collage-base",
+            onDone: { [weak self] url in
+                self?.finishCleanBase(working, resultURL: url, context: context, state: state)
+            },
+            onFail: { [weak self] failure in
+                self?.cleanBaseFailed(working, failure: failure, state: state)
+            }
+        ) { () async throws -> EraseRequest in
+            let prepared = try await Task.detached(priority: .userInitiated) {
+                try Self.prepareErase(image: image, masks: masks, safety: safety)
+            }.value
+            context.union = prepared.union
+            context.sentWidth = prepared.sentWidth
+            return prepared.request
+        }
+    }
+
+    struct PreparedErase: @unchecked Sendable {
+        let request: EraseRequest
+        let union: GrayMask
+        let sentWidth: Int
+    }
+
+    /// Codifica la base como la envía Borrar (lado largo ≤ 2560) y la máscara a ese mismo tamaño.
+    nonisolated static func prepareErase(image: CGImage, masks: [CGImage], safety: Int) throws -> PreparedErase {
+        guard let png = MaskFill.encode(image, format: .png)?.data else { throw ImageEncoder.EncodeError.encodeFailed }
+        let encoded = try ImageEncoder.encode(data: png)
+        guard let union = CollageSplit.union(masks, width: image.width, height: image.height),
+              let mask = CollageSplit.eraseMaskPNG(union: union, width: encoded.pixelWidth, height: encoded.pixelHeight)
+        else { throw SplitError() }
+        let request = EraseRequest(image: encoded.base64, mask: mask.base64EncodedString(),
+                                   dilatePixels: CollageSplit.eraseDilate, safetyTolerance: safety, outputFormat: .png)
+        return PreparedErase(request: request, union: union, sentWidth: encoded.pixelWidth)
+    }
+
+    /// Pega el resultado de Borrar solo en la zona de los objetos y sustituye la base.
+    private func finishCleanBase(_ working: CollageBase, resultURL: URL, context: CleanBaseContext, state: AppState) {
+        guard let union = context.union else {
+            cleaningBase = false
+            return
+        }
+        let original = working.cgImage
+        let grow = CollageSplit.pasteGrow(dilate: CollageSplit.eraseDilate, baseWidth: original.width,
+                                          sentWidth: context.sentWidth)
+        let feather = max(4, Int((Double(max(original.width, original.height)) / 2000 * Double(MaskFill.defaultFeather)).rounded()))
+        Task {
+            let cleaned = await Task.detached(priority: .userInitiated) { () -> CGImage? in
+                guard let erased = Self.loadImage(resultURL) else { return nil }
+                return CollageSplit.cleanBase(original: original, erased: erased, mask: union, grow: grow, feather: feather)
+            }.value
+            cleaningBase = false
+            guard let cleaned else {
+                cleanBaseFailed(working, failure: .failed, state: state)
+                return
+            }
+            applyCleanBase(cleaned, replacing: working, state: state)
+        }
+    }
+
+    /// Sustituye la versión «a falta de limpiar» por la limpia, también en los pasos de deshacer
+    /// posteriores a la separación. El paso anterior conserva la base original: ⌘Z deshace la
+    /// separación entera y ⇧⌘Z la rehace entera.
+    private func applyCleanBase(_ image: CGImage, replacing working: CollageBase, state: AppState) {
+        let clean = CollageBase(url: working.url, cgImage: image, title: working.title)
+        let old = working.fileName
+        var used = false
+        if base?.fileName == old {
+            base = clean
+            used = true
+        }
+        for i in undoStack.indices where undoStack[i].base?.fileName == old {
+            undoStack[i].base = clean
+            used = true
+        }
+        for i in redoStack.indices where redoStack[i].base?.fileName == old {
+            redoStack[i].base = clean
+            used = true
+        }
+        if pendingClean?.baseName == old { pendingClean = nil }
+        if used { state.notice = "Base limpia: ya puedes mover los objetos sin dejar hueco" }
+    }
+
+    private func cleanBaseFailed(_ working: CollageBase, failure: ToolRunner.Failure, state: AppState) {
+        cleaningBase = false
+        // Si ya se deshizo la separación, no hay nada que avisar.
+        guard base?.fileName == working.fileName else { return }
+        let reason: String
+        switch failure {
+        case .missingKey: reason = "falta la API key de BFL"
+        case .cancelled: reason = "la petición se ha cancelado"
+        case .failed: reason = "la petición a Borrar ha fallado"
+        }
+        state.alert = AppAlert(
+            title: "La base no se ha limpiado",
+            message: "Las capas ya están creadas y se conservan, pero \(reason): la base sigue como estaba, con los objetos todavía dentro. Puedes reintentarlo con «Limpiar la base» en el panel de capas, o deshacer la separación con ⌘Z."
+        )
+    }
+}
+
+// MARK: - Separar por texto (fal.ai)
+
+extension CollageModel {
+    /// Objetos escritos en el campo de texto (SAM 3 hace una petición por cada uno).
+    var splitPrompts: [String] { LayerSeparation.splitPrompts(splitPrompt) }
+
+    /// Coste aproximado de la petición a fal.ai con el motor y el texto actuales.
+    var splitCost: LayerSeparation.Cost? {
+        guard let base else { return nil }
+        // Se envía con el lado largo ≤ 2560 px.
+        let scale = min(1, Double(ImageEncoder.defaultMaxDimension) / Double(max(base.cgImage.width, base.cgImage.height, 1)))
+        let pixels = Int(Double(base.cgImage.width * base.cgImage.height) * scale * scale)
+        return LayerSeparation.estimatedCost(engine: splitEngine, objectCount: splitPrompts.count, basePixels: pixels)
+    }
+
+    var canRunTextSplit: Bool {
+        guard split != nil, splitStatus == nil, settings.hasFalKey else { return false }
+        return splitEngine.regenerates || !splitPrompts.isEmpty
+    }
+
+    func cancelTextSplit() {
+        splitTask?.cancel()
+        splitTask = nil
+        splitStatus = nil
+    }
+
+    /// Selección por texto. Con SAM 3, cada objeto escrito se busca por separado y sus máscaras
+    /// entran como objetos ya elegidos (después se separa igual que al marcarlos a mano). Con
+    /// Seedream Layerize, el modelo devuelve la base reconstruida y las capas, y se aplican tal cual.
+    func runTextSplit(state: AppState) {
+        guard let base, let session = split, canRunTextSplit else { return }
+        let client: FalClient
+        do {
+            client = try settings.makeFalClient()
+        } catch {
+            state.alert = AppAlert(title: "Falta la API key de fal.ai", message: error.localizedDescription, opensSettings: true)
+            return
+        }
+        let engine = splitEngine
+        let prompts = splitPrompts
+        let text = splitPrompt
+        let image = base.cgImage
+        let width = image.width, height = image.height
+        let sessionID = session.id
+        splitStatus = "Preparando imagen"
+        splitTask = Task {
+            do {
+                let uri = try await Task.detached(priority: .userInitiated) { try Self.falImageURI(image) }.value
+                if engine == .sam3 {
+                    var found: [SplitCandidate] = []
+                    for (i, prompt) in prompts.enumerated() {
+                        try Task.checkCancellation()
+                        splitStatus = prompts.count > 1
+                            ? "Buscando «\(prompt)» (\(i + 1) de \(prompts.count))" : "Buscando «\(prompt)»"
+                        let response = try await client.run(.sam3Image, body: Sam3Request(imageURL: uri, prompt: prompt),
+                                                            as: Sam3Response.self)
+                        for mask in response.masks {
+                            guard let url = URL(string: mask.url) else { continue }
+                            let data = try await client.download(url)
+                            let candidate = await Task.detached(priority: .userInitiated) {
+                                Self.candidate(fromMaskData: data, width: width, height: height, label: prompt)
+                            }.value
+                            if let candidate { found.append(candidate) }
+                        }
+                    }
+                    try Task.checkCancellation()
+                    guard split?.id == sessionID else { return }
+                    splitStatus = nil
+                    split?.candidates.append(contentsOf: found)
+                    if found.isEmpty {
+                        state.alert = AppAlert(
+                            title: "SAM 3 no ha encontrado nada",
+                            message: "No hay ningún objeto que encaje con «\(text.trimmingCharacters(in: .whitespacesAndNewlines))». Prueba con un nombre corto y concreto, mejor en inglés («lamp», «wooden table»), o márcalo a mano con «Pintar»."
+                        )
+                    }
+                } else {
+                    splitStatus = "\(engine.displayName): enviando"
+                    let response = try await client.run(
+                        engine.endpoint, body: LayerizeRequest(imageURL: uri, prompt: text, engine: engine),
+                        as: LayerizeResponse.self
+                    ) { status in
+                        await MainActor.run { if self.split?.id == sessionID { self.splitStatus = "\(engine.displayName): \(status.label.lowercased())" } }
+                    }
+                    guard let baseLayer = response.base, let baseURL = URL(string: baseLayer.image.url) else {
+                        throw FalError.noResult
+                    }
+                    splitStatus = "Descargando capas"
+                    let baseData = try await client.download(baseURL)
+                    var pieces: [LayerizePiece] = []
+                    for layer in response.objects {
+                        guard let url = URL(string: layer.image.url) else { continue }
+                        pieces.append(LayerizePiece(layer: layer, data: try await client.download(url)))
+                    }
+                    let downloaded = pieces
+                    let built = await Task.detached(priority: .userInitiated) {
+                        Self.buildLayerize(baseData: baseData, pieces: downloaded, canvasWidth: width, canvasHeight: height)
+                    }.value
+                    try Task.checkCancellation()
+                    guard split?.id == sessionID else { return }
+                    splitStatus = nil
+                    guard let built, !built.layers.isEmpty else { throw FalError.noResult }
+                    applyLayerize(built, engine: engine, state: state)
+                }
+            } catch is CancellationError {
+                if split?.id == sessionID { splitStatus = nil }
+            } catch {
+                if split?.id == sessionID { splitStatus = nil }
+                var needsKey = false
+                if let falError = error as? FalError, case .http(let status, _) = falError {
+                    needsKey = status == 401 || status == 403
+                }
+                state.alert = AppAlert(title: "No se ha podido separar con \(engine.displayName)",
+                                       message: error.localizedDescription, opensSettings: needsKey)
+            }
+        }
+    }
+
+    /// La base como `data:` URI (lado largo ≤ 2560 px; JPEG, o PNG si tiene transparencia).
+    nonisolated static func falImageURI(_ image: CGImage) throws -> String {
+        guard let png = MaskFill.encode(image, format: .png)?.data else { throw ImageEncoder.EncodeError.encodeFailed }
+        let encoded = try ImageEncoder.encode(data: png)
+        return LayerSeparation.dataURI(base64: encoded.base64, isPNG: encoded.isPNG)
+    }
+
+    nonisolated private static func decodeImage(_ data: Data) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
+
+    /// Una máscara de SAM 3 como objeto elegible, llevada al tamaño de la base.
+    nonisolated static func candidate(fromMaskData data: Data, width: Int, height: Int, label: String) -> SplitCandidate? {
+        guard let image = decodeImage(data),
+              let gray = GrayMask.fromModelOutput(image, width: width, height: height),
+              let mask = gray.cgImage(),
+              let candidate = makeCandidate(mask: mask, isManual: false, isSelected: true, label: label) else { return nil }
+        // Una «máscara» que lo cubre todo no es un objeto (p. ej. si no ha encontrado nada).
+        let total = candidate.small.width * candidate.small.height
+        return candidate.area > total * 97 / 100 ? nil : candidate
+    }
+
+    struct LayerizePiece: @unchecked Sendable {
+        let layer: LayerizeResponse.Layer
+        let data: Data
+    }
+
+    struct LayerizeBuilt: @unchecked Sendable {
+        let base: CGImage
+        let layers: [(image: CGImage, rect: CGRect, name: String?)]
+    }
+
+    /// Convierte la respuesta de Layerize en la base (al tamaño de nuestro lienzo) y las capas con
+    /// su rectángulo en el lienzo.
+    nonisolated static func buildLayerize(baseData: Data, pieces: [LayerizePiece], canvasWidth: Int, canvasHeight: Int) -> LayerizeBuilt? {
+        guard let returned = decodeImage(baseData) else { return nil }
+        let baseSize = CGSize(width: returned.width, height: returned.height)
+        let canvas = CGSize(width: canvasWidth, height: canvasHeight)
+        var base = returned
+        if returned.width != canvasWidth || returned.height != canvasHeight {
+            // La base devuelta puede venir a otra resolución: se lleva a la del lienzo para que
+            // las capas que ya hubiera sigan en su sitio.
+            guard let ctx = CGContext(data: nil, width: canvasWidth, height: canvasHeight, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            ctx.interpolationQuality = .high
+            ctx.draw(returned, in: CGRect(origin: .zero, size: canvas))
+            guard let scaled = ctx.makeImage() else { return nil }
+            base = scaled
+        }
+        var layers: [(image: CGImage, rect: CGRect, name: String?)] = []
+        for piece in pieces {
+            guard let image = decodeImage(piece.data) else { continue }
+            let layerSize = CGSize(width: image.width, height: image.height)
+            let full = CGRect(origin: .zero, size: canvas)
+            var rect: CGRect
+            if let box = piece.layer.boundingBox,
+               let boxRect = LayerSeparation.canvasRect(box: box, baseSize: baseSize, canvas: canvas) {
+                rect = LayerSeparation.isFullCanvas(layerSize: layerSize, baseSize: baseSize, rect: boxRect, canvas: canvas)
+                    ? full : boxRect
+            } else if abs(layerSize.width - baseSize.width) <= 2, abs(layerSize.height - baseSize.height) <= 2 {
+                rect = full
+            } else {
+                continue
+            }
+            rect = rect.standardized
+            guard rect.width >= 1, rect.height >= 1 else { continue }
+            layers.append((image, rect, piece.layer.name))
+        }
+        return LayerizeBuilt(base: base, layers: layers)
+    }
+
+    /// Aplica el resultado de Layerize: la base pasa a ser la que devuelve el modelo (no hace falta
+    /// Borrar) y cada capa entra en su sitio. Un solo paso de deshacer.
+    private func applyLayerize(_ built: LayerizeBuilt, engine: SeparationEngine, state: AppState) {
+        guard let base else { return }
+        split = nil
+        splitMask.clearMask()
+        pushUndo()
+        if pendingClean?.baseName == base.fileName { pendingClean = nil }
+        keepInHistory(base, defaultTitle: "Fondo original")
+        self.base = CollageBase(url: base.url, cgImage: built.base, title: "Fondo de \(engine.displayName)")
+        var number = 0
+        for item in built.layers {
+            number += 1
+            let layer = CollageLayer(sourceURL: base.url, original: item.image, quad: CollageQuad(rect: item.rect),
+                                     title: LayerSeparation.layerTitle(name: item.name, number: number), isFromBase: true)
+            layers.append(layer)
+            selectedID = layer.id
+        }
+        state.notice = "\(engine.displayName): \(built.layers.count) capas (regeneradas por el modelo)"
+    }
+}
+
+// MARK: - Versiones del fondo
+
+extension CollageModel {
+    /// Guarda una versión del fondo como oculta (si no lo estaba ya).
+    fileprivate func keepInHistory(_ version: CollageBase, defaultTitle: String? = nil, offset: CGPoint = .zero) {
+        guard !baseHistory.contains(where: { $0.base.fileName == version.fileName }) else { return }
+        let named = version.title == nil && defaultTitle != nil
+            ? CollageBase(url: version.url, cgImage: version.cgImage, fileName: version.fileName, title: defaultTitle)
+            : version
+        baseHistory.append(CollageBaseVersion(base: named, offset: offset))
+    }
+
+    /// No se cambia de fondo mientras hay algo pendiente que depende del actual.
+    var canSwitchBase: Bool { !cleaningBase && !expanding && split == nil && inpaint == nil && expand == nil }
+
+    /// El ojo de una versión anterior: pasa a ser el fondo visible y el actual queda oculto.
+    /// Si es de antes de ampliar el lienzo (más pequeña), se muestra en su sitio y vacía alrededor.
+    func showBaseVersion(_ id: UUID) {
+        guard canSwitchBase, let current = base, let index = baseHistory.firstIndex(where: { $0.id == id }) else { return }
+        let version = baseHistory[index]
+        var shown = version.base
+        let canvas = current.cgImage
+        if shown.cgImage.width != canvas.width || shown.cgImage.height != canvas.height || version.offset != .zero {
+            guard let padded = CollageExpand.padded(shown.cgImage, canvasWidth: canvas.width, canvasHeight: canvas.height,
+                                                    originX: Int(version.offset.x.rounded()), originY: Int(version.offset.y.rounded()))
+            else { return }
+            shown = CollageBase(url: shown.url, cgImage: padded, title: shown.title)
+        }
+        pushUndo()
+        baseHistory.remove(at: index)
+        keepInHistory(current)
+        base = shown
+    }
+
+    func removeBaseVersion(_ id: UUID) {
+        guard baseHistory.contains(where: { $0.id == id }) else { return }
+        pushUndo()
+        baseHistory.removeAll { $0.id == id }
+    }
+}
+
+// MARK: - Inpaint en una capa o en el fondo
+
+extension CollageModel {
+    var canInpaint: Bool { base != nil && split == nil && expand == nil && !expanding }
+
+    /// Imagen y sitio de lo que se está rellenando.
+    var inpaintTarget: (image: CGImage, quad: CollageQuad, name: String)? {
+        guard let session = inpaint, let base else { return nil }
+        switch session.target {
+        case .base:
+            return (base.cgImage, CollageQuad(rect: CGRect(origin: .zero, size: base.size)), base.name)
+        case .layer(let id):
+            guard let layer = layers.first(where: { $0.id == id }) else { return nil }
+            return (layer.original, layer.quad, layer.name)
+        }
+    }
+
+    /// Entra en inpaint: sobre la capa seleccionada o, sin ninguna, sobre el fondo.
+    func beginInpaint() {
+        guard canInpaint, inpaint == nil else { return }
+        brushMode = nil
+        inpaintMask.clearMask()
+        inpaintMask.shape = .brush
+        if let layer = selected, layer.isVisible {
+            inpaint = InpaintSession(target: .layer(layer.id))
+        } else {
+            selectedID = nil
+            inpaint = InpaintSession(target: .base)
+        }
+    }
+
+    func cancelInpaint() {
+        inpaint = nil
+        inpaintMask.clearMask()
+    }
+
+    var hasInpaintMask: Bool { !inpaintMask.maskIsEmpty || inpaintMask.canClosePolygon }
+
+    var canRunInpaint: Bool {
+        guard let session = inpaint, hasInpaintMask,
+              !inpaintPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        // El fondo no se rellena mientras se está limpiando: esa petición lo va a sustituir.
+        return session.target != .base || !cleaningBase
+    }
+
+    /// Envía solo la imagen de esa capa (o el fondo) con la zona pintada. Con FLUX 3.1 va la máscara;
+    /// con FLUX 3 y Klein, el camino en dos pasos de Editar (prompt con la caja de lo pintado). En los
+    /// dos casos, del resultado solo se pega la zona pintada sobre la imagen original de la capa.
+    func runInpaint(state: AppState) {
+        if inpaintMask.canClosePolygon { inpaintMask.closePolygon() }
+        guard canRunInpaint, let session = inpaint, let target = inpaintTarget, let base else { return }
+        let original = target.image
+        let strokes = inpaintMask.strokes, inverted = inpaintMask.inverted
+        let instruction = inpaintPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = model
+        let width = Double(original.width), height = Double(original.height)
+        let prompt: String
+        if model.supportsMask {
+            prompt = MaskFill.flux31Prompt(instruction: instruction)
+        } else if let box = MaskFill.paintedBox(strokes: strokes, inverted: inverted, imageWidth: width, imageHeight: height) {
+            prompt = MaskFill.prompt(instruction: instruction, box: box, imageWidth: width, imageHeight: height)
+        } else {
+            return
+        }
+        let options = FluxImageOptions(aspectRatio: model.editAspectRatio,
+                                       resolution: model.suggestedEditResolution(width: width, height: height),
+                                       safetyTolerance: safety, grounding: .off,
+                                       outputFormat: settings.imageOutputFormat)
+        let title = CollageInpaint.title(for: target.name)
+        let baseName = base.fileName
+        let source: URL
+        switch session.target {
+        case .base: source = base.url
+        case .layer(let id): source = layers.first(where: { $0.id == id })?.sourceURL ?? base.url
+        }
+        // Del resultado solo se guarda (y se usa) la imagen de la capa con la zona pintada pegada.
+        let transform: AppState.JobTransform = { (generated: Data) async throws -> (data: Data, mimeType: String) in
+            try await Task.detached(priority: .userInitiated) { () throws -> (data: Data, mimeType: String) in
+                guard let result = Self.decodeImage(generated) else { throw MaskFill.FillError.unreadableResult }
+                guard let pasted = CollageInpaint.paste(original: original, generated: result, strokes: strokes, inverted: inverted),
+                      let encoded = MaskFill.encode(pasted, format: .png) else { throw MaskFill.FillError.compositeFailed }
+                return encoded
+            }.value
+        }
+        inpaint = nil
+        inpaintMask.clearMask()
+        inpaintRunning += 1
+        runner.run(
+            state: state, endpoint: model.endpoint, modelName: "Inpaint", prompt: "\(title): \(instruction)",
+            source: source, sentPrompt: prompt, prefix: "collage-inpaint", transform: transform,
+            onDone: { [weak self] url in
+                self?.finishInpaint(session.target, baseName: baseName, resultURL: url, title: title,
+                                    strokes: strokes, inverted: inverted, state: state)
+            },
+            onFail: { [weak self] _ in
+                guard let self else { return }
+                self.inpaintRunning = max(0, self.inpaintRunning - 1)
+            }
+        ) { () async throws -> FluxImageRequest in
+            try await Task.detached(priority: .userInitiated) { () throws -> FluxImageRequest in
+                guard let png = MaskFill.encode(original, format: .png)?.data else { throw ImageEncoder.EncodeError.encodeFailed }
+                let encoded = try ImageEncoder.encode(data: png)
+                var mask: String?
+                if model.supportsMask {
+                    // La máscara, al tamaño exacto de la imagen que se envía.
+                    guard let data = MaskFill.flux31MaskPNG(strokes: strokes, inverted: inverted,
+                                                            width: encoded.pixelWidth, height: encoded.pixelHeight)
+                    else { throw MaskToolModel.MaskError() }
+                    mask = data.base64EncodedString()
+                }
+                return model.request(prompt: prompt, images: [encoded.base64], options: options, mask: mask)
+            }.value
+        }
+    }
+
+    /// El resultado entra como capa nueva justo encima de la de origen, que queda oculta (el ojo
+    /// la recupera). En el fondo, la versión anterior pasa a las versiones ocultas.
+    private func finishInpaint(_ target: InpaintSession.Target, baseName: String, resultURL: URL, title: String,
+                               strokes: [MaskStroke], inverted: Bool, state: AppState) {
+        Task {
+            let image = await Task.detached(priority: .userInitiated) { Self.loadImage(resultURL) }.value
+            inpaintRunning = max(0, inpaintRunning - 1)
+            guard let image else {
+                state.alert = AppAlert(title: "No se ha podido aplicar el inpaint", message: "No se ha podido leer el resultado.")
+                return
+            }
+            switch target {
+            case .base:
+                guard let current = base, current.fileName == baseName,
+                      image.width == current.cgImage.width, image.height == current.cgImage.height else {
+                    state.alert = AppAlert(title: "Inpaint sin aplicar",
+                                           message: "El fondo ha cambiado mientras se generaba. El resultado está en la tira, pero no se ha añadido al collage.")
+                    return
+                }
+                pushUndo()
+                keepInHistory(current)
+                let next = CollageBase(url: current.url, cgImage: image, title: title)
+                // Si quedaba por limpiar el hueco de los objetos separados, sigue pendiente en el fondo nuevo.
+                if let pendingClean, pendingClean.baseName == current.fileName {
+                    self.pendingClean = PendingClean(baseName: next.fileName, masks: pendingClean.masks)
+                }
+                base = next
+            case .layer(let id):
+                guard let index = layers.firstIndex(where: { $0.id == id }),
+                      image.width == layers[index].original.width, image.height == layers[index].original.height else {
+                    state.alert = AppAlert(title: "Inpaint sin aplicar",
+                                           message: "La capa ya no existe o ha cambiado mientras se generaba. El resultado está en la tira, pero no se ha añadido al collage.")
+                    return
+                }
+                let old = layers[index]
+                let mask = CollageInpaint.visibleMask(existing: old.mask, strokes: strokes, inverted: inverted,
+                                                      width: image.width, height: image.height)
+                pushUndo()
+                // Misma posición, giro y perspectiva que la capa de origen en este momento. No se envía
+                // su foto de origen a «Hacer realista»: ya no es lo que se ve.
+                let layer = CollageLayer(sourceURL: old.sourceURL, original: image, mask: mask, quad: old.quad,
+                                         opacity: old.opacity, title: title, isFromBase: true)
+                layers[index].isVisible = false
+                layers.insert(layer, at: index + 1)
+                selectedID = layer.id
+            }
+            state.notice = "\(title): capa nueva; la anterior queda oculta"
+        }
+    }
+}
+
+// MARK: - Ampliar el lienzo
+
+/// Lo que se calcula al preparar la ampliación y hace falta al recibir el resultado.
+@MainActor
+private final class ExpandContext {
+    var plan: CollageExpand.Plan?
+}
+
+extension CollageModel {
+    var canExpand: Bool {
+        base != nil && split == nil && inpaint == nil && !cleaningBase && !expanding && inpaintRunning == 0
+    }
+
+    func beginExpand() {
+        guard canExpand, expand == nil else { return }
+        brushMode = nil
+        selectedID = nil
+        expand = ExpandSession()
+    }
+
+    func cancelExpand() {
+        expand = nil
+    }
+
+    /// Cuentas de la ampliación con el marco actual (tamaño nuevo y coste), o nil si no se ha movido.
+    var expandPlan: CollageExpand.Plan? {
+        guard let base, let insets = expand?.insets, !insets.isEmpty else { return nil }
+        let side = CollageExpand.sendDimension(baseSize: base.size, insets: insets)
+        let scale = min(1, Double(side) / Double(max(base.size.width, base.size.height, 1)))
+        let sent = CGSize(width: max(1, (Double(base.size.width) * scale).rounded()),
+                          height: max(1, (Double(base.size.height) * scale).rounded()))
+        return CollageExpand.plan(baseSize: base.size, insets: insets, sentSize: sent)
+    }
+
+    /// Agranda el marco un tanto por ciento por los cuatro lados.
+    func growExpand(by fraction: Double) {
+        guard let base, var session = expand else { return }
+        let dx = Double(base.size.width) * fraction, dy = Double(base.size.height) * fraction
+        session.insets = CollageExpand.Insets(left: session.insets.left + dx, top: session.insets.top + dy,
+                                              right: session.insets.right + dx, bottom: session.insets.bottom + dy)
+            .clamped(limit: CollageExpand.maxInset(baseSize: base.size))
+        expand = session
+    }
+
+    /// Pide a Ampliar (`flux-tools/outpainting-v1`) el lienzo nuevo con el fondo dentro. Al volver,
+    /// el fondo pasa a ser el ampliado y todas las capas se desplazan lo mismo que la foto, así
+    /// que siguen exactamente en su sitio.
+    func runExpand(state: AppState) {
+        guard canExpand, let working = base, let insets = expand?.insets, !insets.isEmpty else { return }
+        let image = working.cgImage
+        let baseSize = working.size
+        let prompt = expandPrompt
+        let safety = settings.defaultSafety
+        let context = ExpandContext()
+        expand = nil
+        expanding = true
+        runner.run(
+            state: state, endpoint: .outpaint, modelName: "Ampliar", prompt: "Collage: ampliar el lienzo",
+            source: working.url, prefix: "collage-ampliar",
+            onDone: { [weak self] url in
+                self?.finishExpand(working, resultURL: url, plan: context.plan, state: state)
+            },
+            onFail: { [weak self] _ in self?.expanding = false }
+        ) { () async throws -> OutpaintRequest in
+            let prepared = try await Task.detached(priority: .userInitiated) { () throws -> (OutpaintRequest, CollageExpand.Plan) in
+                guard let png = MaskFill.encode(image, format: .png)?.data else { throw ImageEncoder.EncodeError.encodeFailed }
+                // La base se reduce lo necesario para que el lienzo pedido no pase de 4 MP.
+                let side = CollageExpand.sendDimension(baseSize: baseSize, insets: insets)
+                let encoded = try ImageEncoder.encode(data: png, maxDimension: side)
+                guard let plan = CollageExpand.plan(baseSize: baseSize, insets: insets,
+                                                    sentSize: CGSize(width: encoded.pixelWidth, height: encoded.pixelHeight))
+                else { throw ImageEncoder.EncodeError.encodeFailed }
+                let request = OutpaintRequest(inputImage: encoded.base64, width: plan.requestWidth, height: plan.requestHeight,
+                                              prompt: prompt, offset: CGPoint(x: plan.offsetX, y: plan.offsetY),
+                                              mode: .high, safetyTolerance: safety, outputFormat: .png)
+                return (request, plan)
+            }.value
+            context.plan = prepared.1
+            return prepared.0
+        }
+    }
+
+    private func finishExpand(_ working: CollageBase, resultURL: URL, plan: CollageExpand.Plan?, state: AppState) {
+        guard let plan else {
+            expanding = false
+            return
+        }
+        let original = working.cgImage
+        Task {
+            let composed = await Task.detached(priority: .userInitiated) { () -> CGImage? in
+                guard let result = Self.loadImage(resultURL) else { return nil }
+                return CollageExpand.compose(result: result, original: original, plan: plan)
+            }.value
+            expanding = false
+            guard let composed, base?.fileName == working.fileName else {
+                state.alert = AppAlert(title: "El lienzo no se ha ampliado",
+                                       message: composed == nil
+                                           ? "No se ha podido leer el resultado de Ampliar."
+                                           : "El fondo ha cambiado mientras se generaba. El resultado está en la tira, pero no se ha aplicado al collage.")
+                return
+            }
+            pushUndo()
+            let shift = CGPoint(x: plan.originX, y: plan.originY)
+            // Las versiones anteriores del fondo recuerdan dónde quedan dentro del lienzo nuevo.
+            baseHistory = baseHistory.map { version in
+                var moved = version
+                moved.offset = CGPoint(x: version.offset.x + shift.x, y: version.offset.y + shift.y)
+                return moved
+            }
+            keepInHistory(working, offset: shift)
+            // Las máscaras pendientes eran del lienzo anterior.
+            pendingClean = nil
+            base = CollageBase(url: working.url, cgImage: composed, title: "Fondo ampliado")
+            layers = layers.map { layer in
+                var moved = layer
+                moved.quad = CollageExpand.shifted(layer.quad, by: plan)
+                return moved
+            }
+            resolution = Self.suggestedResolution(for: CGSize(width: composed.width, height: composed.height), model: model)
+            state.notice = "Lienzo ampliado a \(composed.width) × \(composed.height) px; las capas siguen en su sitio"
         }
     }
 }
@@ -659,6 +1679,46 @@ extension CollageModel {
     func clearMask(_ id: UUID) {
         edit(id) { $0.setMask(nil) }
     }
+
+    // MARK: Lazo
+
+    /// Vértices del lazo de la capa seleccionada (vacío si el lazo es de otra capa).
+    var pendingLasso: [CGPoint] {
+        guard let layer = selected, lassoLayerID == layer.id else { return [] }
+        return lassoPoints
+    }
+
+    func addLassoPoint(_ imagePoint: CGPoint) {
+        guard brushMode != nil, let layer = selected else { return }
+        if lassoLayerID != layer.id {
+            lassoLayerID = layer.id
+            lassoPoints = []
+        }
+        lassoPoints.append(imagePoint)
+    }
+
+    func removeLastLassoPoint() {
+        guard !lassoPoints.isEmpty else { return }
+        lassoPoints.removeLast()
+    }
+
+    func cancelLasso() {
+        lassoPoints = []
+        lassoLayerID = nil
+    }
+
+    var canCloseLasso: Bool { pendingLasso.count >= 3 }
+
+    /// Cierra el lazo y borra (Goma) o recupera (Recuperar) lo de dentro o lo de fuera. Un paso de deshacer.
+    func closeLasso() {
+        guard canCloseLasso, let mode = brushMode, let layer = selected else { return }
+        let points = lassoPoints
+        cancelLasso()
+        guard let mask = LayerLasso.apply(mask: layer.mask, polygon: points,
+                                          width: layer.original.width, height: layer.original.height,
+                                          visible: mode == .restore, area: lassoArea) else { return }
+        edit(layer.id) { $0.setMask(mask) }
+    }
 }
 
 // MARK: - Proyectos guardados
@@ -711,8 +1771,10 @@ extension CollageModel {
 
         // Nombre de archivo por imagen: cambia solo si cambia la imagen (así no se reescribe todo).
         var images: [(name: String, image: CGImage)] = []
-        let baseName = "base.png"
+        // También la base: «base.png» fijo no se reescribía al cambiarla dentro de un proyecto.
+        let baseName = base.fileName
         images.append((baseName, base.cgImage))
+        for version in baseHistory { images.append((version.base.fileName, version.base.cgImage)) }
         var fileLayers: [CollageProjectFile.Layer] = []
         for layer in layers {
             let imageName = "capa-\(layer.id.uuidString.prefix(8))-\(layer.originalToken).png"
@@ -732,12 +1794,19 @@ extension CollageModel {
             fileLayers.append(.init(id: layer.id, source: layer.sourceURL.path, imageFile: imageName, maskFile: maskName,
                                     corners: layer.quad.cornerArrays, opacity: layer.opacity,
                                     visible: layer.isVisible, cutOut: layer.isCutOut,
-                                    autoMaskFile: autoName, maskEdge: layer.maskEdge, maskFeather: layer.maskFeather))
+                                    autoMaskFile: autoName, maskEdge: layer.maskEdge, maskFeather: layer.maskFeather,
+                                    title: layer.title, fromBase: layer.isFromBase ? true : nil))
         }
         var file = CollageProjectFile(
             name: projectName, created: projectCreated, modified: Date(), baseFile: baseName,
             baseSource: base.url.path, extraPrompt: extraPrompt, resolution: resolution,
-            sendOriginals: sendOriginals, layers: fileLayers
+            sendOriginals: sendOriginals, layers: fileLayers,
+            baseTitle: base.title,
+            baseHistory: baseHistory.isEmpty ? nil : baseHistory.map {
+                CollageProjectFile.BaseVersion(file: $0.base.fileName, title: $0.base.title,
+                                               offsetX: Double($0.offset.x), offsetY: Double($0.offset.y))
+            },
+            keepBackground: keepBackground
         )
         // Firma sin la fecha: si nada ha cambiado, no se escribe.
         file.modified = .distantPast
@@ -842,16 +1911,29 @@ extension CollageModel {
             loaded.append(CollageLayer(id: item.id, sourceURL: URL(fileURLWithPath: item.source), original: image,
                                        mask: mask, quad: quad, opacity: item.opacity,
                                        isVisible: item.visible, isCutOut: item.cutOut,
-                                       autoMask: auto, maskEdge: item.maskEdge ?? 0, maskFeather: item.maskFeather ?? 1))
+                                       autoMask: auto, maskEdge: item.maskEdge ?? 0, maskFeather: item.maskFeather ?? 1,
+                                       title: item.title, isFromBase: item.fromBase ?? false))
         }
         let baseURL = file.baseSource.map { URL(fileURLWithPath: $0) } ?? folder.appendingPathComponent(file.baseFile)
-        base = CollageBase(url: baseURL, cgImage: baseImage, image: NSImage(cgImage: baseImage, size: .zero))
+        // Conserva el nombre con el que está guardada («base.png» en collages de versiones anteriores):
+        // no hace falta reescribirla hasta que cambie.
+        base = CollageBase(url: baseURL, cgImage: baseImage, fileName: file.baseFile, title: file.baseTitle)
+        baseHistory = (file.baseHistory ?? []).compactMap { saved -> CollageBaseVersion? in
+            guard let image = Self.loadImage(folder.appendingPathComponent(saved.file)) else { return nil }
+            return CollageBaseVersion(base: CollageBase(url: baseURL, cgImage: image, fileName: saved.file, title: saved.title),
+                                      offset: CGPoint(x: saved.offsetX, y: saved.offsetY))
+        }
         layers = loaded
         selectedID = nil
         brushMode = nil
+        split = nil
+        inpaint = nil
+        expand = nil
+        pendingClean = nil
         extraPrompt = file.extraPrompt
         resolution = model.convertResolution(file.resolution, forEdit: true)
         sendOriginals = file.sendOriginals
+        keepBackground = file.keepBackground ?? true
         undoStack = []
         redoStack = []
         updateUndoFlags()
@@ -859,7 +1941,7 @@ extension CollageModel {
         projectName = file.name
         projectCreated = file.created
         // Al guardar de nuevo se reescriben las capas con nombres nuevos y se borran los antiguos.
-        savedImages = [file.baseFile]
+        savedImages = Set([file.baseFile] + baseHistory.map(\.base.fileName))
         lastSavedSignature = nil
         if missing > 0 {
             state.alert = AppAlert(title: "Collage abierto con avisos",
@@ -879,7 +1961,7 @@ extension CollageModel {
         }
     }
 
-    private static func loadImage(_ url: URL, gray: Bool = false) -> CGImage? {
+    nonisolated private static func loadImage(_ url: URL, gray: Bool = false) -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
         guard gray else { return image }

@@ -223,10 +223,17 @@ public struct CollageProjectFile: Codable, Equatable, Sendable {
         public var autoMaskFile: String?
         public var maskEdge: Double?
         public var maskFeather: Double?
+        /// Nombre propio de la capa («Objeto 1»…). Sin él se usa el nombre del archivo de origen.
+        public var title: String?
+        /// La capa se sacó de la propia base con «Separar en capas» (opcional: versiones anteriores no lo tienen).
+        public var fromBase: Bool?
 
         public init(id: UUID, source: String, imageFile: String, maskFile: String?, corners: [[Double]],
                     opacity: Double, visible: Bool, cutOut: Bool,
-                    autoMaskFile: String? = nil, maskEdge: Double? = nil, maskFeather: Double? = nil) {
+                    autoMaskFile: String? = nil, maskEdge: Double? = nil, maskFeather: Double? = nil,
+                    title: String? = nil, fromBase: Bool? = nil) {
+            self.title = title
+            self.fromBase = fromBase
             self.autoMaskFile = autoMaskFile
             self.maskEdge = maskEdge
             self.maskFeather = maskFeather
@@ -246,6 +253,24 @@ public struct CollageProjectFile: Codable, Equatable, Sendable {
         }
     }
 
+    /// Una versión anterior del fondo (oculta): la base original tras separar, la de antes de un
+    /// inpaint o de ampliar el lienzo.
+    public struct BaseVersion: Codable, Equatable, Sendable {
+        public var file: String
+        public var title: String?
+        /// Dónde queda su esquina superior izquierda en el lienzo actual (distinto de 0 si después
+        /// se amplió el lienzo).
+        public var offsetX: Double
+        public var offsetY: Double
+
+        public init(file: String, title: String?, offsetX: Double = 0, offsetY: Double = 0) {
+            self.file = file
+            self.title = title
+            self.offsetX = offsetX
+            self.offsetY = offsetY
+        }
+    }
+
     public var version = 1
     public var name: String
     public var created: Date
@@ -255,10 +280,20 @@ public struct CollageProjectFile: Codable, Equatable, Sendable {
     public var extraPrompt: String
     public var resolution: String
     public var sendOriginals: Bool
+    /// «Mantener el fondo» (nil en proyectos anteriores: activado).
+    public var keepBackground: Bool?
     public var layers: [Layer]
+    /// Nombre de la versión actual del fondo («Inpaint – Fondo»…) y versiones anteriores, de la más
+    /// antigua a la más reciente. Opcionales: los collages de versiones anteriores no los tienen.
+    public var baseTitle: String?
+    public var baseHistory: [BaseVersion]?
 
     public init(name: String, created: Date, modified: Date, baseFile: String, baseSource: String?,
-                extraPrompt: String, resolution: String, sendOriginals: Bool, layers: [Layer]) {
+                extraPrompt: String, resolution: String, sendOriginals: Bool, layers: [Layer],
+                baseTitle: String? = nil, baseHistory: [BaseVersion]? = nil, keepBackground: Bool? = nil) {
+        self.keepBackground = keepBackground
+        self.baseTitle = baseTitle
+        self.baseHistory = baseHistory
         self.name = name
         self.created = created
         self.modified = modified
@@ -271,6 +306,12 @@ public struct CollageProjectFile: Codable, Equatable, Sendable {
     }
 
     public static let fileName = "proyecto.json"
+    /// Nombre de la base en los collages guardados con versiones anteriores (siempre el mismo).
+    public static let legacyBaseFile = "base.png"
+
+    /// Nombre de archivo de la base: cambia con la imagen, para que al sustituir la base dentro
+    /// de un proyecto se escriba el archivo nuevo (y se borre el anterior).
+    public static func baseFileName(token: String) -> String { "base-\(token).png" }
     public static let folderExtension = "fluxcollage"
 
     public func encoded() throws -> Data {
@@ -314,6 +355,7 @@ public enum CollagePrompt {
         var parts = [
             "Turn the rough photo collage in image 1 into a single coherent, photorealistic photograph.",
             "Keep the exact composition: the background scene stays the same and every pasted object keeps its position, size, orientation and perspective as placed in the collage.",
+            "Keep exactly the same camera: same viewpoint, height, angle, focal length and framing; do not zoom, crop, pan or tilt.",
             "Integrate each object naturally into the scene: match the lighting direction, color temperature and exposure, add realistic contact shadows and reflections, and clean up cut-out edges, halos and collage artifacts.",
             "Do not add, remove or rearrange objects.",
         ]

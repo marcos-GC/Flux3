@@ -82,6 +82,7 @@ final class CollageGeometryTests: XCTestCase {
         let none = CollagePrompt.build(extra: "", referenceCount: 0)
         XCTAssertTrue(none.contains("image 1"))
         XCTAssertFalse(none.contains("image 2"))
+        XCTAssertTrue(none.contains("do not zoom, crop, pan or tilt"))
         let some = CollagePrompt.build(extra: "warm evening light", referenceCount: 2)
         XCTAssertTrue(some.contains("image 2, image 3"))
         XCTAssertTrue(some.hasSuffix("warm evening light."))
