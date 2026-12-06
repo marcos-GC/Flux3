@@ -733,8 +733,10 @@ private struct CollageLayersPanel: View {
             if let base = model.base { thumb(base.image) }
             Text(model.base?.name ?? "Fondo").font(.system(size: 11, weight: .medium))
                 .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer()
+                .minimumScaleFactor(0.85)
+                .truncationMode(.tail)
+                .help(model.base?.name ?? "Fondo")
+            Spacer(minLength: 4)
             Menu {
                 Button("Elegir otra foto…") {
                     if let url = chooseImages(allowsMultiple: false).first { model.setBase(url) }

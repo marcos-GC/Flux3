@@ -4,12 +4,23 @@ import Foundation
 /// Nombres de las capas y de las versiones del fondo del Collage, y dónde entran las capas nuevas.
 public enum CollageNaming {
     /// `title` si no está usado; si lo está, «title 2», «title 3»… (sin distinguir mayúsculas).
+    /// Si `title` ya acaba en número («Imagen 2»), se sigue esa cuenta («Imagen 3») en vez de
+    /// añadirle otro («Imagen 2 2»).
     public static func unique(_ title: String, existing: [String]) -> String {
         let used = Set(existing.map { $0.lowercased() })
         guard used.contains(title.lowercased()) else { return title }
+        var stem = title
         var number = 2
-        while used.contains("\(title) \(number)".lowercased()) { number += 1 }
-        return "\(title) \(number)"
+        if let space = title.lastIndex(of: " "),
+           let last = Int(title[title.index(after: space)...]), last >= 2, last < 10_000 {
+            let head = title[..<space].trimmingCharacters(in: .whitespaces)
+            if !head.isEmpty {
+                stem = head
+                number = last + 1
+            }
+        }
+        while used.contains("\(stem) \(number)".lowercased()) { number += 1 }
+        return "\(stem) \(number)"
     }
 
     /// Nombre legible a partir del archivo de una capa, o nil si el nombre no dice nada: los
