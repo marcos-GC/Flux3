@@ -133,6 +133,15 @@ struct CollageWorkspace: View {
         if flags.isEmpty, key == "s", model.canSplit { model.beginSplit(); return true }
         if flags.isEmpty, key == "i", model.canInpaint { model.beginInpaint(); return true }
         if flags.isEmpty, key == "a", model.canExpand { model.beginExpand(); return true }
+        // Lazo a medias: ↩ lo cierra, ⌫ quita el último punto y Esc lo descarta.
+        if model.brushMode != nil, !model.pendingLasso.isEmpty {
+            switch event.keyCode {
+            case 36, 76: model.closeLasso(); return true
+            case 51, 117: model.removeLastLassoPoint(); return true
+            case 53: model.cancelLasso(); return true
+            default: break
+            }
+        }
         guard let id = model.selectedID else { return false }
         if flags == .command, key == "d" { model.duplicate(id); return true }
         if flags.isEmpty {
@@ -140,6 +149,12 @@ struct CollageWorkspace: View {
             case "e": model.brushMode = model.brushMode == .erase ? nil : .erase; return true
             case "r": model.brushMode = model.brushMode == .restore ? nil : .restore; return true
             case "v": model.brushMode = nil; return true
+            case "l":
+                // Lazo: activa la Goma si no había herramienta, o cambia entre pincel y lazo.
+                if model.brushMode == nil { model.brushMode = .erase; model.brushShape = .lasso }
+                else { model.brushShape = model.brushShape == .lasso ? .brush : .lasso }
+                model.cancelLasso()
+                return true
             case "[": model.brushSize = max(4, model.brushSize / 1.25); return true
             case "]": model.brushSize = min(400, model.brushSize * 1.25); return true
             default: break
@@ -292,8 +307,21 @@ private struct CollageCanvas: View {
                                 imageAspect: model.canvasSize.height > 0 ? model.canvasSize.width / model.canvasSize.height : 1)
                 }
 
+                // Lazo a medias sobre la capa seleccionada.
+                if !busy, model.brushMode != nil, model.brushShape == .lasso, let layer = model.selected {
+                    let w = CGFloat(layer.original.width), h = CGFloat(layer.original.height)
+                    let points = model.pendingLasso.map {
+                        layout.toView(layer.quad.homography.apply(u: $0.x / max(w, 1), v: $0.y / max(h, 1)))
+                    }
+                    let hover = hoverPoint.map { p in
+                        NSEvent.modifierFlags.contains(.shift) && !points.isEmpty ? LayerLasso.snapped(p, from: points[points.count - 1]) : p
+                    }
+                    PolygonOverlay(points: points, hover: points.isEmpty ? nil : hover, closeRadius: Self.lassoCloseRadius)
+                        .allowsHitTesting(false)
+                }
+
                 // Cursor del pincel.
-                if !busy, model.brushMode != nil, model.selected != nil, let p = hoverPoint {
+                if !busy, model.brushMode != nil, model.brushShape == .brush, model.selected != nil, let p = hoverPoint {
                     Circle()
                         .strokeBorder(model.brushMode == .erase ? Color.white : Theme.region, lineWidth: 1.5)
                         .background(Circle().strokeBorder(Color.black.opacity(0.35), lineWidth: 0.5).padding(-1))
@@ -321,6 +349,8 @@ private struct CollageCanvas: View {
         DragGesture(minimumDistance: 0, coordinateSpace: .named("collage"))
             .onChanged { value in
                 hoverPoint = value.location
+                // Lazo: los puntos se ponen al soltar (cada clic, un vértice).
+                if model.brushMode != nil, model.brushShape == .lasso, model.selected != nil { return }
                 // Goma / recuperar: se pinta sobre la capa seleccionada.
                 if model.brushMode != nil, let layer = model.selected {
                     if !painting {
@@ -341,7 +371,11 @@ private struct CollageCanvas: View {
                 }
                 apply(current, location: value.location, layout: layout)
             }
-            .onEnded { _ in
+            .onEnded { value in
+                if model.brushMode != nil, model.brushShape == .lasso, let layer = model.selected {
+                    lassoClick(at: value.location, layer: layer, layout: layout)
+                    return
+                }
                 if painting {
                     painting = false
                     model.endStroke()
@@ -351,6 +385,23 @@ private struct CollageCanvas: View {
                 drag = nil
                 pressedNothing = false
             }
+    }
+
+    static let lassoCloseRadius: CGFloat = 10
+
+    /// Un clic con el lazo: sobre el primer punto lo cierra; si no, añade un vértice (⇧ = lado recto).
+    private func lassoClick(at location: CGPoint, layer: CollageLayer, layout: CollageLayout) {
+        let w = CGFloat(layer.original.width), h = CGFloat(layer.original.height)
+        let toView = { (p: CGPoint) in layout.toView(layer.quad.homography.apply(u: p.x / max(w, 1), v: p.y / max(h, 1))) }
+        let pending = model.pendingLasso
+        if model.canCloseLasso, let first = pending.first, toView(first).distance(to: location) <= Self.lassoCloseRadius {
+            model.closeLasso()
+            return
+        }
+        var point = location
+        if NSEvent.modifierFlags.contains(.shift), let last = pending.last { point = LayerLasso.snapped(location, from: toView(last)) }
+        guard let uv = layer.quad.homography.invert(layout.toCanvas(point)) else { return }
+        model.addLassoPoint(CGPoint(x: uv.x * w, y: uv.y * h))
     }
 
     /// Lleva un punto de pantalla a píxeles de la imagen de la capa (aunque esté girada o en perspectiva).
@@ -757,6 +808,30 @@ private struct CollageLayersPanel: View {
             .help("Mover/transformar (V) · Goma: borra partes de la capa (E) · Recuperar: vuelve a pintar lo borrado (R)")
 
             if model.brushMode != nil {
+                Picker("Forma", selection: $model.brushShape) {
+                    Text("Pincel").tag(CollageModel.BrushShape.brush)
+                    Text("Lazo").tag(CollageModel.BrushShape.lasso)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .help("Pincel: pinta a mano · Lazo (L): clic en cada esquina para hacer un polígono de lados rectos; clic en el primer punto o ↩ para cerrarlo. ⇧ = lado horizontal, vertical o a 45°; ⌫ quita el último punto; Esc lo descarta.")
+                .onChange(of: model.brushShape) { model.cancelLasso() }
+                .onChange(of: model.brushMode) { model.cancelLasso() }
+            }
+            if model.brushMode != nil, model.brushShape == .lasso {
+                Picker("Zona", selection: $model.lassoArea) {
+                    Text(model.brushMode == .restore ? "Recuperar dentro" : "Borrar dentro").tag(LayerLasso.Area.inside)
+                    Text(model.brushMode == .restore ? "Recuperar fuera" : "Borrar fuera").tag(LayerLasso.Area.outside)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .help("Dentro: solo lo que rodea el lazo · Fuera: todo lo demás (para quedarte solo con un objeto, rodéalo y «Borrar fuera»).")
+                Text(model.pendingLasso.isEmpty ? "Clic en cada esquina; clic en el primer punto o ↩ para cerrar."
+                                                : "\(model.pendingLasso.count) puntos · ↩ cierra · ⌫ quita el último · Esc descarta")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            if model.brushMode != nil, model.brushShape == .brush {
                 HStack(spacing: 6) {
                     Text("Tamaño").font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
                     Slider(value: $model.brushSize, in: 4...400)
@@ -908,6 +983,7 @@ private struct CollageToolbar: View {
                 Círculo de arriba: girar (⇧ = de 15 en 15°).
                 Flechas: mover un poco · ⌘D duplicar · ⌫ borrar · ⌘Z deshacer.
                 Goma (E) y Recuperar (R) pintan sobre la capa seleccionada; [ y ] cambian el tamaño; V o Esc vuelven a mover.
+                Lazo (L): clic en cada esquina y en el primer punto (o ↩) para borrar o recuperar dentro o fuera, con lados rectos (⇧ = horizontal, vertical o 45°).
                 Separar en capas (S): clic en los objetos de la base, o píntalos a mano, y «Separar» (⌘↩).
                 Inpaint (I): pinta una zona de la capa seleccionada o del fondo y escribe qué poner.
                 Ampliar el lienzo (A): arrastra el marco fuera del fondo.

@@ -272,6 +272,14 @@ final class CollageModel: ObservableObject {
     @Published var brushMode: BrushMode?
     /// Diámetro del pincel en puntos de pantalla.
     @Published var brushSize: CGFloat = 40
+    /// Pincel (trazos a mano) o Lazo (polígono de lados rectos) para la Goma y Recuperar.
+    enum BrushShape: Equatable { case brush, lasso }
+    @Published var brushShape: BrushShape = .brush
+    /// Con el lazo: borrar (o recuperar) lo de dentro o todo lo de fuera.
+    @Published var lassoArea: LayerLasso.Area = .inside
+    /// Vértices del lazo a medias, en píxeles de la imagen de la capa (y hacia abajo).
+    @Published private(set) var lassoPoints: [CGPoint] = []
+    @Published private(set) var lassoLayerID: UUID?
     private var stroke: (layerID: UUID, context: CGContext, last: CGPoint?, lastPreview: Date)?
 
     // Proyecto
@@ -1670,6 +1678,46 @@ extension CollageModel {
     /// Quita todo lo borrado con la goma.
     func clearMask(_ id: UUID) {
         edit(id) { $0.setMask(nil) }
+    }
+
+    // MARK: Lazo
+
+    /// Vértices del lazo de la capa seleccionada (vacío si el lazo es de otra capa).
+    var pendingLasso: [CGPoint] {
+        guard let layer = selected, lassoLayerID == layer.id else { return [] }
+        return lassoPoints
+    }
+
+    func addLassoPoint(_ imagePoint: CGPoint) {
+        guard brushMode != nil, let layer = selected else { return }
+        if lassoLayerID != layer.id {
+            lassoLayerID = layer.id
+            lassoPoints = []
+        }
+        lassoPoints.append(imagePoint)
+    }
+
+    func removeLastLassoPoint() {
+        guard !lassoPoints.isEmpty else { return }
+        lassoPoints.removeLast()
+    }
+
+    func cancelLasso() {
+        lassoPoints = []
+        lassoLayerID = nil
+    }
+
+    var canCloseLasso: Bool { pendingLasso.count >= 3 }
+
+    /// Cierra el lazo y borra (Goma) o recupera (Recuperar) lo de dentro o lo de fuera. Un paso de deshacer.
+    func closeLasso() {
+        guard canCloseLasso, let mode = brushMode, let layer = selected else { return }
+        let points = lassoPoints
+        cancelLasso()
+        guard let mask = LayerLasso.apply(mask: layer.mask, polygon: points,
+                                          width: layer.original.width, height: layer.original.height,
+                                          visible: mode == .restore, area: lassoArea) else { return }
+        edit(layer.id) { $0.setMask(mask) }
     }
 }
 
