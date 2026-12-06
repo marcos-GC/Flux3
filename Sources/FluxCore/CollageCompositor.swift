@@ -174,3 +174,68 @@ public enum CollageExpand {
         return ctx.makeImage()
     }
 }
+
+/// «Mantener el fondo» en «Hacer realista»: el modelo solo puede cambiar la zona de los objetos más
+/// un margen (para sombras de contacto, reflejos y bordes) y fuera de ella se pega el collage
+/// original, píxel a píxel. Así el punto de vista de la cámara no puede moverse.
+public enum CollageKeepBackground {
+    /// Margen alrededor de cada objeto, en fracción del lado corto del collage.
+    public static let marginFraction = 0.05
+
+    /// Margen (zona que se repinta entera) y fundido del borde, en píxeles, para un lienzo de este tamaño.
+    public static func margins(width: Int, height: Int) -> (grow: Int, feather: Int) {
+        let short = Double(max(1, min(width, height)))
+        let total = max(12, Int((short * marginFraction).rounded()))
+        let feather = max(4, total / 3)
+        return (total - feather, feather)
+    }
+
+    /// Píxeles dentro de algún objeto (255) o fuera (0), `width × height`, fila 0 arriba.
+    /// `quads` en píxeles del collage; `scale` los lleva a otro tamaño (p. ej. la imagen que se envía).
+    public static func objectMask(quads: [CollageQuad], width: Int, height: Int, scale: Double = 1) -> [UInt8] {
+        guard width > 0, height > 0 else { return [] }
+        var pixels = [UInt8](repeating: 0, count: width * height)
+        pixels.withUnsafeMutableBytes { buffer in
+            guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                          bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+                                          bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return }
+            context.setFillColor(gray: 1, alpha: 1)
+            context.setShouldAntialias(false)
+            for quad in quads {
+                // Core Graphics cuenta la y desde abajo.
+                let points = quad.corners.map { CGPoint(x: $0.x * scale, y: Double(height) - $0.y * scale) }
+                context.beginPath()
+                context.addLines(between: points)
+                context.closePath()
+                context.fillPath()
+            }
+        }
+        return pixels
+    }
+
+    /// Opacidad con la que se pega el resultado: los objetos y su margen, con el borde fundido.
+    public static func alpha(quads: [CollageQuad], width: Int, height: Int, scale: Double = 1) -> [UInt8] {
+        let mask = objectMask(quads: quads, width: width, height: height, scale: scale)
+        guard !mask.isEmpty else { return [] }
+        // El margen se calcula en píxeles del collage y se escala igual que los objetos.
+        let m = margins(width: Int(Double(width) / scale), height: Int(Double(height) / scale))
+        return MaskFill.featheredAlpha(mask: mask, width: width, height: height,
+                                       grow: Int((Double(m.grow) * scale).rounded()),
+                                       feather: Int((Double(m.feather) * scale).rounded()))
+    }
+
+    /// Máscara para FLUX 3.1 (blanco = se repinta), al tamaño exacto de la imagen enviada.
+    public static func maskPNG(quads: [CollageQuad], collageWidth: Int, sentWidth: Int, sentHeight: Int) -> Data? {
+        guard collageWidth > 0 else { return nil }
+        let a = alpha(quads: quads, width: sentWidth, height: sentHeight, scale: Double(sentWidth) / Double(collageWidth))
+        return a.isEmpty ? nil : MaskFill.grayPNG(a, width: sentWidth, height: sentHeight)
+    }
+
+    /// El collage con el resultado del modelo pegado solo en los objetos y su margen. Mide lo mismo
+    /// que el collage, venga el resultado al tamaño que venga.
+    public static func paste(collage: CGImage, generated: CGImage, quads: [CollageQuad]) -> CGImage? {
+        let a = alpha(quads: quads, width: collage.width, height: collage.height)
+        guard !a.isEmpty else { return nil }
+        return MaskFill.composite(original: collage, generated: generated, alpha: a)
+    }
+}

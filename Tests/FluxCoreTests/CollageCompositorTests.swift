@@ -1,4 +1,5 @@
 import CoreGraphics
+import ImageIO
 import XCTest
 @testable import FluxCore
 
@@ -250,5 +251,76 @@ final class CollageCompositorTests: XCTestCase {
         let text = String(decoding: try file.encoded(), as: UTF8.self)
         XCTAssertFalse(text.contains("baseHistory"))
         XCTAssertNil(try CollageProjectFile.decode(Data(text.utf8)).baseHistory)
+    }
+
+    // MARK: Mantener el fondo
+
+    func testKeepBackgroundMargins() {
+        // 5 % del lado corto (1000 px → 50 px), un tercio de él fundido.
+        let m = CollageKeepBackground.margins(width: 2000, height: 1000)
+        XCTAssertEqual(m.grow + m.feather, 50)
+        XCTAssertEqual(m.feather, 16)
+        // En lienzos pequeños hay un mínimo.
+        let small = CollageKeepBackground.margins(width: 100, height: 80)
+        XCTAssertEqual(small.grow + small.feather, 12)
+    }
+
+    func testObjectMaskFillsTheQuads() {
+        let quad = CollageQuad(rect: CGRect(x: 20, y: 10, width: 40, height: 30))
+        let mask = CollageKeepBackground.objectMask(quads: [quad], width: 100, height: 50)
+        XCTAssertEqual(mask.count, 5000)
+        XCTAssertEqual(mask[25 * 100 + 40], 255, "dentro del objeto")
+        XCTAssertEqual(mask[12 * 100 + 22], 255, "cerca de la esquina de arriba: la fila 0 es la de arriba")
+        XCTAssertEqual(mask[45 * 100 + 40], 0, "debajo del objeto")
+        XCTAssertEqual(mask[25 * 100 + 90], 0, "a la derecha")
+        // Escalado a la mitad (la imagen que se envía es más pequeña).
+        let half = CollageKeepBackground.objectMask(quads: [quad], width: 50, height: 25, scale: 0.5)
+        XCTAssertEqual(half[12 * 50 + 20], 255)
+        XCTAssertEqual(half[22 * 50 + 20], 0)
+    }
+
+    func testAlphaCoversTheMarginAndNotTheRest() {
+        let quad = CollageQuad(rect: CGRect(x: 400, y: 300, width: 200, height: 200))
+        let a = CollageKeepBackground.alpha(quads: [quad], width: 1000, height: 800)
+        let m = CollageKeepBackground.margins(width: 1000, height: 800) // 40 px en total
+        XCTAssertEqual(a[400 * 1000 + 500], 255, "centro del objeto")
+        XCTAssertEqual(a[400 * 1000 + 600 + m.grow / 2], 255, "dentro del margen")
+        XCTAssertEqual(a[400 * 1000 + 600 + m.grow + 2 * m.feather + 5], 0, "pasado el margen y su fundido")
+        XCTAssertEqual(a[10 * 1000 + 10], 0, "lejos")
+    }
+
+    func testMaskPNGHasTheSentSize() throws {
+        let quad = CollageQuad(rect: CGRect(x: 100, y: 100, width: 200, height: 100))
+        let data = try XCTUnwrap(CollageKeepBackground.maskPNG(quads: [quad], collageWidth: 1000, sentWidth: 500, sentHeight: 400))
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        XCTAssertEqual(image.width, 500)
+        XCTAssertEqual(image.height, 400)
+        let gray = try XCTUnwrap(GrayMask(image))
+        XCTAssertEqual(gray.bytes[75 * 500 + 100], 255, "el objeto, a la mitad de tamaño")
+        XCTAssertEqual(gray.bytes[350 * 500 + 450], 0)
+    }
+
+    /// Fuera de los objetos y su margen queda el collage, píxel a píxel, aunque el modelo devuelva
+    /// otro tamaño (o haya movido la cámara).
+    func testPasteKeepsTheBackground() throws {
+        let collage = solid(400, 200, r: 1, g: 0, b: 0)
+        let generated = solid(800, 400, r: 0, g: 0, b: 1)
+        let quad = CollageQuad(rect: CGRect(x: 150, y: 50, width: 100, height: 100))
+        let result = try XCTUnwrap(CollageKeepBackground.paste(collage: collage, generated: generated, quads: [quad]))
+        XCTAssertEqual(result.width, 400)
+        XCTAssertEqual(result.height, 200)
+        XCTAssertEqual(pixel(result, 200, 100), [0, 0, 255, 255], "el objeto: lo generado")
+        XCTAssertEqual(pixel(result, 10, 10), [255, 0, 0, 255], "el fondo: el collage")
+        XCTAssertEqual(pixel(result, 390, 190), [255, 0, 0, 255])
+    }
+
+    func testProjectFileKeepBackground() throws {
+        var file = CollageProjectFile(name: "c", created: Date(timeIntervalSince1970: 0), modified: Date(timeIntervalSince1970: 0),
+                                      baseFile: "base.png", baseSource: nil, extraPrompt: "", resolution: "2k",
+                                      sendOriginals: true, layers: [], keepBackground: false)
+        XCTAssertEqual(try CollageProjectFile.decode(file.encoded()).keepBackground, false)
+        file.keepBackground = nil
+        XCTAssertFalse(String(decoding: try file.encoded(), as: UTF8.self).contains("keepBackground"))
     }
 }

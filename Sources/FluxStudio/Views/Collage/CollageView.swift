@@ -1013,6 +1013,12 @@ private struct CollageBar: View {
                 }
                 .buttonStyle(.plain)
                 .help("Envía también las fotos de cada objeto como referencia, para que FLUX respete mejor cómo son (texturas, etiquetas). Máximo 9.")
+                Button { model.keepBackground.toggle() } label: {
+                    Chip(icon: model.keepBackground ? "checkmark.square" : "square",
+                         text: "Mantener el fondo", isActive: model.keepBackground)
+                }
+                .buttonStyle(.plain)
+                .help("Solo cambian los objetos y un margen a su alrededor (sombras, reflejos, bordes); el resto de la foto queda igual, así que el punto de vista no se mueve. Desactívalo para que el modelo pueda cambiar la luz de toda la escena o proyectar sombras largas.")
 
                 Spacer(minLength: 8)
 

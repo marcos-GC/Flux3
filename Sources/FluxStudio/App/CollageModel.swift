@@ -220,6 +220,8 @@ final class CollageModel: ObservableObject {
     @Published var count = 1
     @Published var safety = SafetyTolerance.defaultValue
     @Published var sendOriginals = true
+    /// «Mantener el fondo»: solo cambian los objetos y su margen; fuera se pega el collage original.
+    @Published var keepBackground = true
     @Published private(set) var cuttingOut: Set<UUID> = []
     @Published private(set) var canUndo = false
     @Published private(set) var canRedo = false
@@ -696,8 +698,8 @@ final class CollageModel: ObservableObject {
     }
 
     /// Guarda el collage aplanado en «<carpeta de salida>/Collages» y devuelve su archivo.
-    func saveFlattened() throws -> URL {
-        guard let image = flatten() else { throw ImageEncoder.EncodeError.unreadable }
+    func saveFlattened(_ flattened: CGImage? = nil) throws -> URL {
+        guard let image = flattened ?? flatten() else { throw ImageEncoder.EncodeError.unreadable }
         let folder = settings.outputFolder.appendingPathComponent("Collages", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let formatter = DateFormatter()
@@ -719,8 +721,9 @@ final class CollageModel: ObservableObject {
     func generate(state: AppState) {
         guard canGenerate else { return }
         let collageURL: URL
+        let flattened = flatten()
         do {
-            collageURL = try saveFlattened()
+            collageURL = try saveFlattened(flattened)
         } catch {
             state.alert = AppAlert(title: "No se ha podido preparar el collage", message: error.localizedDescription)
             return
@@ -733,33 +736,63 @@ final class CollageModel: ObservableObject {
             for layer in layers where layer.isVisible && !layer.isFromBase && !originals.contains(layer.sourceURL) {
                 originals.append(layer.sourceURL)
             }
-            originals = Array(originals.prefix(ImageModel.maxReferenceImages - 1))
+            // Con máscara (Mantener el fondo en FLUX 3.1), BFL admite una imagen menos.
+            let limit = keepBackground && model.supportsMask ? ImageModel.maxReferenceImagesWithMask : ImageModel.maxReferenceImages
+            originals = Array(originals.prefix(limit - 1))
         }
         let refs = originals
         let prompt = CollagePrompt.build(extra: extraPrompt, referenceCount: refs.count)
         let note = extraPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let summary = note.isEmpty ? "Collage realista (\(layers.filter(\.isVisible).count) objetos)" : "Collage realista: \(note)"
         let model = model
-        let options = FluxImageOptions(aspectRatio: model.editAspectRatio, resolution: resolution,
+        // Mantener el fondo: solo se repintan los objetos y su margen (máscara en FLUX 3.1) y del
+        // resultado se pega solo esa zona sobre el collage, que conserva así el punto de vista.
+        let keep = keepBackground ? flattened : nil
+        let quads = layers.filter { $0.isVisible && $0.opacity > 0 }.map(\.quad)
+        let sendResolution = keep.map { model.suggestedEditResolution(width: Double($0.width), height: Double($0.height)) } ?? resolution
+        let options = FluxImageOptions(aspectRatio: model.editAspectRatio, resolution: sendResolution,
                                        safetyTolerance: safety, grounding: .off,
                                        outputFormat: settings.imageOutputFormat)
+        var transform: AppState.JobTransform?
+        if let keep {
+            transform = { (generated: Data) async throws -> (data: Data, mimeType: String) in
+                try await Task.detached(priority: .userInitiated) { () throws -> (data: Data, mimeType: String) in
+                    guard let result = Self.decodeImage(generated) else { throw MaskFill.FillError.unreadableResult }
+                    guard let pasted = CollageKeepBackground.paste(collage: keep, generated: result, quads: quads),
+                          let encoded = MaskFill.encode(pasted, format: .png) else { throw MaskFill.FillError.compositeFailed }
+                    return encoded
+                }.value
+            }
+        }
+        let collageWidth = flattened?.width ?? 0
+        let keepOn = keep != nil
         for _ in 0..<max(1, min(4, count)) {
             runner.run(
                 state: state, endpoint: model.endpoint, modelName: "Collage", prompt: summary,
-                referenceCount: refs.count, source: collageURL,
+                referenceCount: refs.count, source: collageURL, transform: transform,
                 onDone: { url in
                     // Aviso «Listo · Ver» aunque sigas en el collage.
                     if state.tool == .collage { state.readyNotice = ReadyNotice(url: url, label: "Collage realista") }
                 }
             ) {
-                let images = try await Task.detached(priority: .userInitiated) { () -> [String] in
-                    var list = [try ImageEncoder.encode(fileURL: collageURL).base64]
+                let (images, mask) = try await Task.detached(priority: .userInitiated) { () -> ([String], String?) in
+                    let collage = try ImageEncoder.encode(fileURL: collageURL)
+                    var list = [collage.base64]
                     for url in refs {
                         if let encoded = try? ImageEncoder.encode(fileURL: url) { list.append(encoded.base64) }
                     }
-                    return list
+                    var mask: String?
+                    if keepOn, model.supportsMask {
+                        // La máscara, al tamaño exacto de la imagen que se envía.
+                        guard let data = CollageKeepBackground.maskPNG(quads: quads, collageWidth: collageWidth,
+                                                                       sentWidth: collage.pixelWidth,
+                                                                       sentHeight: collage.pixelHeight)
+                        else { throw MaskToolModel.MaskError() }
+                        mask = data.base64EncodedString()
+                    }
+                    return (list, mask)
                 }.value
-                return model.request(prompt: prompt, images: images, options: options)
+                return model.request(prompt: prompt, images: images, options: options, mask: mask)
             }
         }
     }
@@ -1724,7 +1757,8 @@ extension CollageModel {
             baseHistory: baseHistory.isEmpty ? nil : baseHistory.map {
                 CollageProjectFile.BaseVersion(file: $0.base.fileName, title: $0.base.title,
                                                offsetX: Double($0.offset.x), offsetY: Double($0.offset.y))
-            }
+            },
+            keepBackground: keepBackground
         )
         // Firma sin la fecha: si nada ha cambiado, no se escribe.
         file.modified = .distantPast
@@ -1851,6 +1885,7 @@ extension CollageModel {
         extraPrompt = file.extraPrompt
         resolution = model.convertResolution(file.resolution, forEdit: true)
         sendOriginals = file.sendOriginals
+        keepBackground = file.keepBackground ?? true
         undoStack = []
         redoStack = []
         updateUndoFlags()

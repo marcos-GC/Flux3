@@ -280,6 +280,8 @@ public struct CollageProjectFile: Codable, Equatable, Sendable {
     public var extraPrompt: String
     public var resolution: String
     public var sendOriginals: Bool
+    /// «Mantener el fondo» (nil en proyectos anteriores: activado).
+    public var keepBackground: Bool?
     public var layers: [Layer]
     /// Nombre de la versión actual del fondo («Inpaint – Fondo»…) y versiones anteriores, de la más
     /// antigua a la más reciente. Opcionales: los collages de versiones anteriores no los tienen.
@@ -288,7 +290,8 @@ public struct CollageProjectFile: Codable, Equatable, Sendable {
 
     public init(name: String, created: Date, modified: Date, baseFile: String, baseSource: String?,
                 extraPrompt: String, resolution: String, sendOriginals: Bool, layers: [Layer],
-                baseTitle: String? = nil, baseHistory: [BaseVersion]? = nil) {
+                baseTitle: String? = nil, baseHistory: [BaseVersion]? = nil, keepBackground: Bool? = nil) {
+        self.keepBackground = keepBackground
         self.baseTitle = baseTitle
         self.baseHistory = baseHistory
         self.name = name
@@ -352,6 +355,7 @@ public enum CollagePrompt {
         var parts = [
             "Turn the rough photo collage in image 1 into a single coherent, photorealistic photograph.",
             "Keep the exact composition: the background scene stays the same and every pasted object keeps its position, size, orientation and perspective as placed in the collage.",
+            "Keep exactly the same camera: same viewpoint, height, angle, focal length and framing; do not zoom, crop, pan or tilt.",
             "Integrate each object naturally into the scene: match the lighting direction, color temperature and exposure, add realistic contact shadows and reflections, and clean up cut-out edges, halos and collage artifacts.",
             "Do not add, remove or rearrange objects.",
         ]
