@@ -151,7 +151,8 @@ struct PreciseEditBar: View {
 
                 if !model.isGenerating {
                     CostHint(tool: "Editar", count: model.count,
-                             known: state.imageModel.kleinPrice(resolution: model.resolution).map { $0 * 100 })
+                             known: state.imageModel.kleinPrice(resolution: model.resolution).map { $0 * 100 },
+                             usesImageModel: true)
                 }
                 if model.isGenerating {
                     HStack(spacing: 6) {

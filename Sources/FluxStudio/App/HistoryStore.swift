@@ -110,17 +110,26 @@ final class HistoryStore: ObservableObject {
         // Lo último que costó cada herramienta (los elementos van del más reciente al más antiguo).
         var costs: [String: Double] = [:]
         for item in items {
-            guard let cost = item.record.cost, cost > 0, costs[item.record.model] == nil else { continue }
-            costs[item.record.model] = cost
+            guard let cost = item.record.cost, cost > 0 else { continue }
+            if costs[item.record.model] == nil { costs[item.record.model] = cost }
+            // Editar, Collage e Inpaint cuestan distinto según el modelo de imagen (su endpoint).
+            let key = Self.costKey(model: item.record.model, endpoint: item.record.endpoint)
+            if costs[key] == nil { costs[key] = cost }
         }
         lastCosts = costs
     }
 
     private var lastCosts: [String: Double] = [:]
 
+    private static func costKey(model: String, endpoint: String) -> String { model + "\u{1F}" + endpoint }
+
     /// Créditos que costó la última petición hecha con esa herramienta o modelo (como figura en el
-    /// Historial: «Borrar», «Ampliar», «FLUX 3.1 Image»…); nil si no hay ninguna.
-    func lastCost(model: String) -> Double? { lastCosts[model] }
+    /// Historial: «Borrar», «Ampliar», «FLUX 3.1 Image»…); nil si no hay ninguna. Con `endpoint`,
+    /// solo cuentan las hechas con ese mismo modelo de imagen.
+    func lastCost(model: String, endpoint: String? = nil) -> Double? {
+        guard let endpoint else { return lastCosts[model] }
+        return lastCosts[Self.costKey(model: model, endpoint: endpoint)]
+    }
 
     /// Agrupa por día una lista ya ordenada de más reciente a más antigua.
     static func groupByDay(_ items: [StoredResult]) -> [DayGroup] {

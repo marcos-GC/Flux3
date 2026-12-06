@@ -589,10 +589,17 @@ private struct CollageLayersPanel: View {
     @State private var renameText = ""
     @FocusState private var renameFocused: Bool
 
-    /// Alto de la lista: lo que queda tras los controles de la capa seleccionada.
+    /// Alto de la lista: el de sus filas, hasta lo que queda libre tras los controles de la capa
+    /// seleccionada (a partir de ahí, se desplaza).
     private var listHeight: CGFloat {
         let controls: CGFloat = model.selected == nil ? 0 : (model.brushMode == nil ? 190 : 290)
-        return max(110, maxHeight - 70 - controls)
+        let available = max(110, maxHeight - 70 - controls)
+        var rows = model.layers.count + 1 + model.baseHistory.count
+        if model.layers.isEmpty { rows += 1 }
+        if model.cleaningBase || model.canRetryClean { rows += 1 }
+        if model.inpaintRunning > 0 { rows += 1 }
+        if model.expanding { rows += 1 }
+        return min(available, CGFloat(rows) * 44 + 4)
     }
 
     var body: some View {
@@ -632,7 +639,7 @@ private struct CollageLayersPanel: View {
                 }
             }
             .scrollIndicators(.visible)
-            .frame(maxHeight: listHeight)
+            .frame(height: listHeight)
             // La capa que se selecciona en el lienzo queda a la vista en la lista.
             .onChange(of: model.selectedID) {
                 if let id = model.selectedID { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) } }
@@ -685,8 +692,10 @@ private struct CollageLayersPanel: View {
         .padding(5)
         .background(RoundedRectangle(cornerRadius: 7).fill(selected ? Theme.region.opacity(0.14) : Color.clear))
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { beginRename(layer) }
+        // El clic selecciona al momento (sin esperar a ver si llega un segundo clic) y el doble
+        // clic, además, abre el nombre para cambiarlo.
         .onTapGesture { model.selectedID = layer.id }
+        .simultaneousGesture(TapGesture(count: 2).onEnded { beginRename(layer) })
         .help("Clic: seleccionar · Doble clic: cambiar el nombre")
         .contextMenu {
             Button("Cambiar el nombre…") { beginRename(layer) }
@@ -701,6 +710,9 @@ private struct CollageLayersPanel: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Capa «\(layer.name)»\(layer.isVisible ? "" : ", oculta")")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { model.selectedID = layer.id }
+        .accessibilityAction(named: layer.isVisible ? "Ocultar" : "Mostrar") { model.edit(layer.id) { $0.isVisible.toggle() } }
+        .accessibilityAction(named: "Cambiar el nombre") { beginRename(layer) }
     }
 
     private func beginRename(_ layer: CollageLayer) {
@@ -1205,7 +1217,8 @@ private struct CollageBar: View {
 
                 if !runner.isRunning {
                     CostHint(tool: "Collage", count: model.count,
-                             known: model.model.kleinPrice(resolution: model.resolution).map { $0 * 100 })
+                             known: model.model.kleinPrice(resolution: model.resolution).map { $0 * 100 },
+                             usesImageModel: true)
                 }
                 if runner.isRunning {
                     ProgressView().controlSize(.small)
@@ -1461,7 +1474,10 @@ private struct CollageSplitBar: View {
                 }
 
                 if !layerize {
-                    Text(ready == 0 ? "Ningún objeto elegido" : (ready == 1 ? "1 objeto elegido" : "\(ready) objetos elegidos"))
+                    // Lo pintado aún sin añadir puede fundirse con un objeto elegido: no se cuenta aparte.
+                    Text(model.hasPaintedObject && session.selectedCount > 0
+                         ? (session.selectedCount == 1 ? "1 objeto elegido + lo pintado" : "\(session.selectedCount) objetos elegidos + lo pintado")
+                         : (ready == 0 ? "Ningún objeto elegido" : (ready == 1 ? "1 objeto elegido" : "\(ready) objetos elegidos")))
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -1495,7 +1511,7 @@ private struct CollageSplitBar: View {
                         model.runTextSplit(state: state)
                     }
                 } else {
-                    actionButton(ready > 1 ? "Separar \(ready) objetos" : "Separar", enabled: ready > 0 && !busy,
+                    actionButton(ready > 1 && !model.hasPaintedObject ? "Separar \(ready) objetos" : "Separar", enabled: ready > 0 && !busy,
                                  help: "Cada objeto elegido pasa a ser una capa en su mismo sitio y la base se limpia (⌘↩). Se deshace con ⌘Z.") {
                         model.confirmSplit(state: state)
                     }
@@ -1749,7 +1765,8 @@ private struct CollageInpaintBar: View {
 
                 Spacer(minLength: 8)
 
-                CostHint(tool: "Inpaint", known: model.model.kleinPrice(resolution: "1k").map { $0 * 100 })
+                CostHint(tool: "Inpaint", known: model.model.kleinPrice(resolution: "1k").map { $0 * 100 },
+                         usesImageModel: true)
 
                 Button("Cancelar") { model.cancelInpaint() }
                     .buttonStyle(.plain)

@@ -25,10 +25,15 @@ struct CostHint: View {
     var count = 1
     /// Créditos por imagen, si se conocen de antemano.
     var known: Double?
+    /// La herramienta usa el modelo de imagen elegido (Editar, Collage, Inpaint): solo vale lo que
+    /// costó con ese mismo modelo.
+    var usesImageModel = false
 
     var body: some View {
         let name = tool ?? state.imageModel.displayName
-        let last = known == nil ? state.history.lastCost(model: name) : nil
+        let last = known == nil
+            ? state.history.lastCost(model: name, endpoint: usesImageModel ? state.imageModel.endpoint.path : nil)
+            : nil
         if let each = known ?? last {
             let total = each * Double(max(1, count))
             Text("≈ \(formatCredits(total)) créditos")
