@@ -23,7 +23,7 @@ struct SidebarView: View {
                 state.requestNew()
             }
             // Si la ventana es baja, las herramientas se desplazan en vez de salirse.
-            ScrollView(.vertical, showsIndicators: false) {
+            ScrollView(.vertical, showsIndicators: true) {
                 VStack(spacing: 4) {
                     ForEach(WorkspaceTool.groups) { group in
                         SidebarGroupLabel(group.title)
@@ -45,18 +45,35 @@ struct SidebarView: View {
                 }
             }
 
-            if state.sessionCredits > 0 {
+            if state.sessionCredits > 0 || state.sessionFalDollars > 0 {
+                // Separado de las herramientas (que se desplazan si la ventana es baja) y con su título.
+                Divider().frame(width: 40)
                 VStack(spacing: 1) {
-                    Text(formatCredits(state.sessionCredits))
-                        .font(.system(size: 11, weight: .semibold))
-                        .monospacedDigit()
-                    Text("créditos")
-                        .font(.system(size: 10))
+                    Text("GASTADO")
+                        .font(.system(size: 8, weight: .semibold))
+                        .tracking(0.5)
                         .foregroundStyle(Theme.textSecondary)
+                    if state.sessionCredits > 0 {
+                        Text(formatCredits(state.sessionCredits))
+                            .font(.system(size: 11, weight: .semibold))
+                            .monospacedDigit()
+                        Text("créditos")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    if state.sessionFalDollars > 0 {
+                        Text("≈ " + formatDollars(state.sessionFalDollars))
+                            .font(.system(size: 10, weight: .semibold))
+                            .monospacedDigit()
+                        Text("fal.ai")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
                 }
                 .foregroundStyle(Theme.textPrimary)
-                .help("Créditos gastados en esta sesión")
-                .padding(.bottom, 6)
+                .help("Gastado en esta sesión: créditos de BFL (1 crédito = 0,01 $) y, aparte, lo estimado en fal.ai (fal no devuelve el importe exacto).")
+                .accessibilityElement(children: .combine)
+                .padding(.vertical, 4)
             }
 
             SidebarGroupLabel("Biblioteca")
@@ -79,6 +96,11 @@ struct SidebarView: View {
         guard let url = state.focusedURL else { return "Selecciona o genera una imagen primero." }
         return VideoModel.isVideo(url) ? "No funciona con vídeos: selecciona una imagen." : nil
     }
+}
+
+/// «0,15 $» (tres decimales por debajo de diez céntimos).
+func formatDollars(_ value: Double) -> String {
+    value.formatted(.number.precision(.fractionLength(value < 0.1 ? 3 : 2)).locale(Locale(identifier: "es_ES"))) + " $"
 }
 
 func formatCredits(_ value: Double) -> String {

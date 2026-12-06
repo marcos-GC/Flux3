@@ -15,14 +15,50 @@ struct ToolBarContainer<Content: View>: View {
     }
 }
 
+/// Lo que va a costar, a la vista ANTES de enviar. Si el precio se conoce (Klein, Ampliar) se usa;
+/// si no, lo que costó la última vez esa misma herramienta según el Historial.
+struct CostHint: View {
+    @EnvironmentObject private var state: AppState
+    /// Nombre con el que la herramienta queda en el Historial («Borrar», «Ampliar»…); nil = el
+    /// modelo de imagen elegido (Generar).
+    var tool: String?
+    var count = 1
+    /// Créditos por imagen, si se conocen de antemano.
+    var known: Double?
+
+    var body: some View {
+        let name = tool ?? state.imageModel.displayName
+        let last = known == nil ? state.history.lastCost(model: name) : nil
+        if let each = known ?? last {
+            let total = each * Double(max(1, count))
+            Text("≈ \(formatCredits(total)) créditos")
+                .font(.system(size: 11))
+                .monospacedDigit()
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+                .fixedSize()
+                .help(known != nil
+                      ? "Coste aproximado de esta petición (1 crédito = 0,01 $). El importe exacto lo fija BFL al enviarla."
+                      : "Lo que costó la última vez «\(ToolNames.display(name))» (1 crédito = 0,01 $). Puede variar con el tamaño de la imagen; el importe exacto lo fija BFL al enviarla.")
+                .accessibilityLabel("Coste aproximado: \(formatCredits(total)) créditos")
+        }
+    }
+}
+
 /// Botón circular negro de generar, con estado y cancelación.
 struct ToolGenerateControls: View {
     @ObservedObject var runner: ToolRunner
     let enabled: Bool
+    /// Herramienta (nombre del Historial) para mostrar el coste aproximado; nil = no se muestra.
+    var costTool: String?
+    var knownCost: Double?
     let action: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
+            if let costTool, !runner.isRunning {
+                CostHint(tool: costTool, known: knownCost)
+            }
             if runner.isRunning {
                 ProgressView().controlSize(.small)
                 Text(runner.runningCount > 1 ? "\(runner.runningCount) en marcha" : runner.status)
@@ -31,6 +67,7 @@ struct ToolGenerateControls: View {
                     .buttonStyle(.plain)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.danger)
+                    .help("Deja de esperar el resultado. BFL puede cobrar igualmente si ya había aceptado la petición.")
             }
             Button(action: action) {
                 Image(systemName: "arrow.up")

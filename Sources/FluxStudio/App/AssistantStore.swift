@@ -155,6 +155,11 @@ final class AssistantStore: ObservableObject {
     }
 
     private func request() {
+        // La clave se lee del Llavero fuera del hilo principal (la primera vez macOS pregunta).
+        guard settings.keyLoaded(.anthropic) else {
+            settings.loadKey(.anthropic) { [weak self] in self?.request() }
+            return
+        }
         let turns = conversation.turns
         let model = self.model
         let system = guideText()

@@ -96,6 +96,18 @@ public struct GrayMask: Equatable, Sendable {
         return GrayMask(width: width, height: height, bytes: out)
     }
 
+    /// Píxeles que están dentro de las dos máscaras (del mismo tamaño; 0 si no coinciden).
+    public func overlap(with other: GrayMask) -> Int {
+        guard other.width == width, other.height == height else { return 0 }
+        var count = 0
+        bytes.withUnsafeBufferPointer { a in
+            other.bytes.withUnsafeBufferPointer { b in
+                for i in 0..<a.count where a[i] >= Self.insideThreshold && b[i] >= Self.insideThreshold { count += 1 }
+            }
+        }
+        return count
+    }
+
     /// Solo 0 o 255.
     public var binarized: GrayMask {
         var copy = self

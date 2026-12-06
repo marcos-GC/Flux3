@@ -110,82 +110,143 @@ final class SettingsStore: ObservableObject {
         hasFalKey = KeychainService.hasAPIKey(account: KeychainService.falAccount)
     }
 
-    // MARK: API key de fal.ai (para separar en capas por texto en el Collage)
+    // MARK: Claves (Llavero)
 
-    private var cachedFalKey: String?
+    /// Las tres claves que guarda la app.
+    enum KeyAccount: Hashable {
+        case bfl, anthropic, fal
+        var keychainAccount: String {
+            switch self {
+            case .bfl: return KeychainService.bflAccount
+            case .anthropic: return KeychainService.anthropicAccount
+            case .fal: return KeychainService.falAccount
+            }
+        }
+    }
+
+    /// Lo que se sabe de cada clave en esta sesión. Se lee del Llavero una sola vez y se guarda
+    /// en memoria (nunca en disco). `.some(nil)` = se intentó leer y no se pudo (p. ej. se denegó).
+    private var loadedKeys: [KeyAccount: String?] = [:]
+    private var keyLoads: [KeyAccount: Task<Void, Never>] = [:]
+
+    private func hasKey(_ account: KeyAccount) -> Bool {
+        switch account {
+        case .bfl: return hasAPIKey
+        case .anthropic: return hasAnthropicKey
+        case .fal: return hasFalKey
+        }
+    }
+
+    /// `true` si ya se puede pedir la clave (o el cliente) sin tocar el Llavero: está en memoria,
+    /// ya se intentó leer, o no hay ninguna guardada.
+    func keyLoaded(_ account: KeyAccount) -> Bool {
+        loadedKeys[account] != nil || !hasKey(account)
+    }
+
+    /// Lee la clave del Llavero FUERA del hilo principal. La primera vez macOS puede mostrar su
+    /// diálogo de permiso: mientras está abierto la ventana sigue respondiendo.
+    func ensureKey(_ account: KeyAccount) async {
+        guard !keyLoaded(account) else { return }
+        if let running = keyLoads[account] {
+            await running.value
+            return
+        }
+        let name = account.keychainAccount
+        let task = Task { [weak self] in
+            let value = await Task.detached(priority: .userInitiated) {
+                KeychainService.loadAPIKey(account: name)
+            }.value
+            self?.loadedKeys[account] = .some(value)
+            self?.keyLoads[account] = nil
+        }
+        keyLoads[account] = task
+        await task.value
+    }
+
+    /// Igual que `ensureKey`, para código que no es asíncrono: avisa al terminar (haya clave o no).
+    func loadKey(_ account: KeyAccount, then: @escaping @MainActor () -> Void) {
+        Task { [weak self] in
+            await self?.ensureKey(account)
+            then()
+        }
+    }
+
+    /// La clave en memoria. Si se intentó leer y falló, se olvida el intento para que la próxima
+    /// acción vuelva a pedirla al Llavero. Solo lee en este hilo si nadie llamó antes a `ensureKey`.
+    private func key(_ account: KeyAccount) -> String? {
+        if let known = loadedKeys[account] {
+            if let value = known, !value.isEmpty { return value }
+            loadedKeys[account] = nil
+            return nil
+        }
+        guard hasKey(account) else { return nil }
+        let value = KeychainService.loadAPIKey(account: account.keychainAccount)
+        if let value, !value.isEmpty { loadedKeys[account] = .some(value) }
+        return value
+    }
+
+    // MARK: API key de fal.ai (para separar en capas por texto en el Collage)
 
     func saveFalKey(_ key: String) throws {
         let clean = key.trimmingCharacters(in: .whitespacesAndNewlines)
         try KeychainService.saveAPIKey(clean, account: KeychainService.falAccount)
-        cachedFalKey = clean
+        loadedKeys[.fal] = .some(clean)
         hasFalKey = true
     }
 
     func deleteFalKey() {
         KeychainService.deleteAPIKey(account: KeychainService.falAccount)
-        cachedFalKey = nil
+        loadedKeys[.fal] = nil
         hasFalKey = false
     }
 
     /// Cliente de fal.ai listo para usar, o error si falta la clave.
     func makeFalClient() throws -> FalClient {
-        if cachedFalKey == nil {
-            cachedFalKey = KeychainService.loadAPIKey(account: KeychainService.falAccount)
-        }
-        guard let key = cachedFalKey, !key.isEmpty else { throw FalError.missingAPIKey }
+        guard let key = key(.fal), !key.isEmpty else { throw FalError.missingAPIKey }
         return FalClient(apiKey: key)
     }
 
     // MARK: API key de Anthropic (para «Mejorar» prompts con Claude Haiku)
 
-    private var cachedAnthropicKey: String?
-
     func saveAnthropicKey(_ key: String) throws {
         let clean = key.trimmingCharacters(in: .whitespacesAndNewlines)
         try KeychainService.saveAPIKey(clean, account: KeychainService.anthropicAccount)
-        cachedAnthropicKey = clean
+        loadedKeys[.anthropic] = .some(clean)
         hasAnthropicKey = true
     }
 
     func deleteAnthropicKey() {
         KeychainService.deleteAPIKey(account: KeychainService.anthropicAccount)
-        cachedAnthropicKey = nil
+        loadedKeys[.anthropic] = nil
         hasAnthropicKey = false
     }
 
     func anthropicKey() throws -> String {
-        if cachedAnthropicKey == nil {
-            cachedAnthropicKey = KeychainService.loadAPIKey(account: KeychainService.anthropicAccount)
-        }
-        guard let key = cachedAnthropicKey, !key.isEmpty else { throw PromptEnhancer.EnhanceError.missingKey }
+        guard let key = key(.anthropic), !key.isEmpty else { throw PromptEnhancer.EnhanceError.missingKey }
         return key
     }
 
-    /// La clave se lee del Llavero una sola vez por sesión y se guarda en memoria (nunca en disco).
-    private var cachedAPIKey: String?
+    // MARK: API key de BFL
 
     func saveAPIKey(_ key: String) throws {
         let clean = key.trimmingCharacters(in: .whitespacesAndNewlines)
         try KeychainService.saveAPIKey(clean)
-        cachedAPIKey = clean
+        loadedKeys[.bfl] = .some(clean)
         hasAPIKey = true
     }
 
     func deleteAPIKey() {
         KeychainService.deleteAPIKey()
-        cachedAPIKey = nil
+        loadedKeys[.bfl] = nil
         hasAPIKey = false
     }
 
-    /// Cliente listo para usar, o error si falta la clave.
     /// Formato de salida de FLUX 3.1 Image (solo admite JPEG o PNG): PNG si es el formato por defecto.
     var imageOutputFormat: ToolOutputFormat { defaultFormat == .png ? .png : .jpeg }
 
+    /// Cliente listo para usar, o error si falta la clave.
     func makeClient() throws -> BFLClient {
-        if cachedAPIKey == nil {
-            cachedAPIKey = KeychainService.loadAPIKey()
-        }
-        guard let key = cachedAPIKey, !key.isEmpty else { throw BFLError.missingAPIKey }
+        guard let key = key(.bfl), !key.isEmpty else { throw BFLError.missingAPIKey }
         return BFLClient(apiKey: key, region: region)
     }
 }

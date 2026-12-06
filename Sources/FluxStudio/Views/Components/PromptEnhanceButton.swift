@@ -92,6 +92,11 @@ struct PromptEnhanceButton: View {
     }
 
     private func enhance() {
+        // La clave se lee del Llavero fuera del hilo principal (la primera vez macOS pregunta).
+        guard state.settings.keyLoaded(.anthropic) else {
+            state.settings.loadKey(.anthropic) { enhance() }
+            return
+        }
         let original = text
         var ctx = context()
         // Imagen y edición siguen siempre al modelo elegido en ese momento.

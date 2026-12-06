@@ -40,7 +40,8 @@ struct OutpaintBar: View {
                         .toggleStyle(.switch).controlSize(.small)
                 }
                 Spacer(minLength: 4)
-                ToolGenerateControls(runner: runner, enabled: model.canGenerate) { model.generate(state: state) }
+                ToolGenerateControls(runner: runner, enabled: model.canGenerate, costTool: "Ampliar",
+                                     knownCost: model.estimatedCredits) { model.generate(state: state) }
             }
         }
     }
@@ -66,6 +67,8 @@ private struct SizeField: View {
     let value: Int
     let onCommit: (Int) -> Void
     @State private var text = ""
+    /// Cambia al confirmar: el campo vuelve a mostrar el valor que de verdad ha quedado.
+    @State private var committed = 0
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -83,14 +86,21 @@ private struct SizeField: View {
         .background(Capsule().fill(Theme.control))
         .overlay(Capsule().strokeBorder(Theme.border))
         .onAppear { text = String(value) }
-        .onChange(of: value) { if !focused { text = String(value) } }
+        // El campo siempre refleja el lienzo real: al cambiar por otro lado (proporción, ×1,5…) y
+        // tras confirmar (el valor puede quedar ajustado: nunca menor que la imagen).
+        .onChange(of: value) { text = String(value) }
+        .onChange(of: committed) { text = String(value) }
         .onChange(of: focused) { if !focused { commit() } }
         .help("Píxeles (se envía la imagen reducida a 2560 px como máximo)")
     }
 
     private func commit() {
-        if let v = Int(text.trimmingCharacters(in: .whitespaces)) { onCommit(v) }
-        text = String(value)
+        if let v = Int(text.trimmingCharacters(in: .whitespaces)), v != value {
+            onCommit(v)
+        } else {
+            text = String(value)
+        }
+        committed += 1
     }
 }
 

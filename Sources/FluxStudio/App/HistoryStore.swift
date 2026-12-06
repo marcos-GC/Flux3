@@ -107,7 +107,20 @@ final class HistoryStore: ObservableObject {
     private func rebuildIndex() {
         byURL = Dictionary(items.map { ($0.fileURL, $0) }, uniquingKeysWith: { first, _ in first })
         itemsByDay = Self.groupByDay(items)
+        // Lo último que costó cada herramienta (los elementos van del más reciente al más antiguo).
+        var costs: [String: Double] = [:]
+        for item in items {
+            guard let cost = item.record.cost, cost > 0, costs[item.record.model] == nil else { continue }
+            costs[item.record.model] = cost
+        }
+        lastCosts = costs
     }
+
+    private var lastCosts: [String: Double] = [:]
+
+    /// Créditos que costó la última petición hecha con esa herramienta o modelo (como figura en el
+    /// Historial: «Borrar», «Ampliar», «FLUX 3.1 Image»…); nil si no hay ninguna.
+    func lastCost(model: String) -> Double? { lastCosts[model] }
 
     /// Agrupa por día una lista ya ordenada de más reciente a más antigua.
     static func groupByDay(_ items: [StoredResult]) -> [DayGroup] {
