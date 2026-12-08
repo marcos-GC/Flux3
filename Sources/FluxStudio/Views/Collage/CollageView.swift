@@ -137,6 +137,9 @@ struct CollageWorkspace: View {
         if flags.isEmpty, key == "i", model.canInpaint { model.beginInpaint(); return true }
         if flags.isEmpty, key == "a", model.canExpand { model.beginExpand(); return true }
         // Lazo a medias: ↩ lo cierra, ⌫ quita el último punto y Esc lo descarta.
+        // Con el lazo sin puntos, ⌫ no hace nada (si no, borraría la capa entera).
+        if model.brushMode != nil, model.brushShape == .lasso, model.pendingLasso.isEmpty,
+           [51, 117].contains(event.keyCode) { return true }
         if model.brushMode != nil, !model.pendingLasso.isEmpty {
             switch event.keyCode {
             case 36, 76: model.closeLasso(); return true
@@ -978,6 +981,9 @@ private struct CollageToolbar: View {
     @ObservedObject var viewer: ViewerZoom
     @Binding var compareImage: NSImage?
 
+    /// Separando, rellenando o ampliando, deshacer es del pincel (⌘Z), no del collage.
+    private var sessionOpen: Bool { model.split != nil || model.inpaint != nil || model.expand != nil }
+
     var body: some View {
         HStack(spacing: 0) {
             Menu {
@@ -1081,9 +1087,9 @@ private struct CollageToolbar: View {
             .disabled(!model.canExpand && model.expand == nil)
             divider
             ToolIconButton(icon: "arrow.uturn.backward", help: "Deshacer (⌘Z)") { model.undo() }
-                .disabled(!model.canUndo)
+                .disabled(!model.canUndo || sessionOpen)
             ToolIconButton(icon: "arrow.uturn.forward", help: "Rehacer (⇧⌘Z)") { model.redo() }
-                .disabled(!model.canRedo)
+                .disabled(!model.canRedo || sessionOpen)
             divider
             ToolIconButton(icon: "rectangle.split.2x1",
                            help: "Antes / Después: comparar la foto base con el collage",
@@ -1181,7 +1187,7 @@ private struct CollageToolbar: View {
         alert.addButton(withTitle: "Cancelar")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         model.deleteProject(project)
-        model.reset()
+        model.reset(save: false)
     }
 
     private func renameProject() {
@@ -2016,7 +2022,7 @@ private struct CollageExpandBar: View {
                 .padding(.horizontal, 6)
 
             HStack(spacing: 8) {
-                Button { model.growExpand(by: 0.25) } label: { Chip(icon: "plus.magnifyingglass", text: "+25 % por lado") }
+                Button { model.growExpand(by: 0.25) } label: { Chip(icon: "plus", text: "+25 % por lado", labeled: true) }
                     .buttonStyle(.plain)
                     .help("Agranda el marco un 25 % del fondo por los cuatro lados")
                 Button { model.expand?.insets = CollageExpand.Insets() } label: {

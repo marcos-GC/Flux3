@@ -128,6 +128,8 @@ final class PreciseEditModel: ObservableObject {
     /// Imagen pedida que aún se está cargando.
     private var pendingURL: URL?
     private var explicitResolutionSession: UUID?
+    /// «Consultar internet» que había antes de pasar a Nano Banana.
+    private var groundingBeforeGoogle: GroundingMode?
 
     // Deshacer / rehacer de regiones (⌘Z / ⇧⌘Z).
     private struct Snapshot {
@@ -321,11 +323,30 @@ final class PreciseEditModel: ObservableObject {
             // En FLUX 3.1 la documentación recomienda editar «como la original».
             resolution = newModel.matchFirstImage
         } else {
-            resolution = newModel.convertResolution(resolution, forEdit: true)
+            let wasMatch = ["match_first_image", "match_input"].contains(resolution)
+            let converted = newModel.convertResolution(resolution, forEdit: true)
+            if let size = current?.pixelSize,
+               !newModel.editResolutions.contains(converted) || (wasMatch && newModel.isGoogle) {
+                // El modelo nuevo no tiene «como la original»: la resolución que más se le parece.
+                resolution = newModel.suggestedEditResolution(width: size.width, height: size.height)
+            } else {
+                resolution = converted
+            }
         }
+        // Lo escrito a mano en «Ver prompt» era para el modelo anterior (formato distinto).
+        manualPrompt = nil
         if !newModel.supportsGroundingModes, grounding == .force { grounding = .auto }
-        // En Nano Banana 3 la búsqueda empieza apagada: añade espera y casi nunca hace falta al editar.
-        if newModel.isGoogle { grounding = .off }
+        // En Nano Banana 3 la búsqueda empieza apagada (añade espera y casi nunca hace falta al editar);
+        // al volver a FLUX se recupera la que había.
+        if newModel.isGoogle {
+            if groundingBeforeGoogle == nil {
+                groundingBeforeGoogle = grounding
+                grounding = .off
+            }
+        } else if let saved = groundingBeforeGoogle {
+            grounding = saved
+            groundingBeforeGoogle = nil
+        }
         safety = SafetyTolerance.clamp(safety, for: newModel.endpoint)
         // La franja gris de la máscara de FLUX 3.1 va más estrecha que el pegado de FLUX 3.
         if newModel.supportsMask { feather = min(feather, 30) }
@@ -581,8 +602,11 @@ final class PreciseEditModel: ObservableObject {
         }
     }
 
+    /// Referencias extra que caben: la API admite 10 imágenes con la base (9 si además va la máscara de FLUX 3.1).
+    private var maxExtraReferences: Int { isPainting && model == .flux31 ? 8 : 9 }
+
     func addExtraReferences(_ urls: [URL]) {
-        for url in urls.filter(ReferenceImage.isSupported) where extraReferences.count + regionReferenceCount < 9 {
+        for url in urls.filter(ReferenceImage.isSupported) where extraReferences.count + regionReferenceCount < maxExtraReferences {
             let reference = EditReference(url: url)
             extraReferences.append(reference)
             prepare(reference) { [weak self] ready in
@@ -710,7 +734,7 @@ final class PreciseEditModel: ObservableObject {
     }
 
     var hasSomethingToDo: Bool {
-        let hasText = manualPrompt != nil
+        let hasText = manualPrompt.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
             || !globalInstruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         // Pintando hace falta la zona y qué poner en ella.
         if isPainting { return !maskIsEmpty && hasText }

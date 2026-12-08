@@ -159,7 +159,7 @@ struct VideoBar: View {
             ChipPicker(icon: "viewfinder", title: "Resolución final", options: Flux3Video.resolutions,
                        selection: $model.finalResolution, label: { Flux3Video.resolutionLabel($0) })
             Button { model.renderFinal(state: state, item: item) } label: {
-                Chip(icon: "checkmark.seal", text: "Renderizar a calidad final", isActive: true)
+                Chip(icon: "checkmark.seal", text: "Renderizar a calidad final", isActive: true, labeled: true)
             }
             .buttonStyle(.plain)
             .disabled(runner.isRunning)
@@ -187,10 +187,10 @@ struct VideoBar: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Button {
                         if let url = state.focusedURL { model.addKeyframes([url]) }
-                    } label: { Chip(icon: "plus", text: "Imagen seleccionada") }
+                    } label: { Chip(icon: "plus", text: "Imagen seleccionada", labeled: true) }
                         .buttonStyle(.plain)
                         .disabled(!focusedIsImage || model.keyframes.count >= Flux3Video.maxKeyframes)
-                    Button { model.addKeyframes(chooseImages()) } label: { Chip(icon: "folder", text: "Desde archivo") }
+                    Button { model.addKeyframes(chooseImages()) } label: { Chip(icon: "folder", text: "Desde archivo", labeled: true) }
                         .buttonStyle(.plain)
                         .disabled(model.keyframes.count >= Flux3Video.maxKeyframes)
                 }

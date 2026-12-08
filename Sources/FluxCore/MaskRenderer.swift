@@ -30,8 +30,9 @@ public struct MaskStroke: Equatable, Sendable {
 /// (mismo tamaño que la imagen; blanco = borrar).
 public enum MaskRenderer {
     /// Si la máscara no tiene nada que borrar.
+    /// Invertida también hace falta haber pintado algo: sin trazos sería borrar la imagen entera.
     public static func isEmpty(strokes: [MaskStroke], inverted: Bool) -> Bool {
-        !inverted && !strokes.contains { !$0.erases && $0.hasArea }
+        !strokes.contains { !$0.erases && $0.hasArea }
     }
 
     /// Píxeles en escala de grises (0 o 255), fila a fila desde arriba. `width * height` bytes.

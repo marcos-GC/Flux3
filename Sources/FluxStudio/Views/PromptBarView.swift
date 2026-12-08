@@ -108,7 +108,8 @@ private struct PromptBarContent: View {
                         note: settings.imageModel.isGoogle
                             ? "Nano Banana 3 busca en Google (texto e imágenes) cómo son los lugares, edificios o productos reales que nombres. Tarda unos segundos más."
                             : "Busca cómo son lugares, edificios, productos o personas reales que nombres.",
-                        iconOnly: true
+                        iconOnly: true,
+                        isOn: { $0 != .off }
                     )
                 }
 
@@ -244,7 +245,8 @@ private struct ImageSettingsPopover: View {
             SeedControl(model: model, seed: $state.imageParams.seed, steps: $state.imageParams.steps)
 
             if model.supportsExactSize {
-                ExactSizeControl(model: model, width: $state.imageParams.width, height: $state.imageParams.height)
+                ExactSizeControl(model: model, width: $state.imageParams.width, height: $state.imageParams.height,
+                                 withReferences: !state.references.isEmpty)
             }
 
             Text(model.isGoogle

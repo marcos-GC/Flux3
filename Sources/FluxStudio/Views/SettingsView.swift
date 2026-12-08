@@ -47,7 +47,7 @@ struct SettingsView: View {
                                 Text("Probar conexión")
                             }
                         }
-                        .disabled(!settings.hasAPIKey || testing)
+                        .disabled((!settings.hasAPIKey && keyInput.trimmingCharacters(in: .whitespaces).isEmpty) || testing)
                         Spacer()
                         if settings.hasAPIKey {
                             Button("Borrar clave", role: .destructive) {
@@ -105,7 +105,7 @@ struct SettingsView: View {
                         Button(action: testClaude) {
                             if claudeTesting { ProgressView().controlSize(.small) } else { Text("Probar conexión") }
                         }
-                        .disabled(!settings.hasAnthropicKey || claudeTesting)
+                        .disabled((!settings.hasAnthropicKey && claudeKeyInput.trimmingCharacters(in: .whitespaces).isEmpty) || claudeTesting)
                         Spacer()
                         if settings.hasAnthropicKey {
                             Button("Borrar clave", role: .destructive) {
@@ -151,7 +151,7 @@ struct SettingsView: View {
                         Button(action: testFal) {
                             if falTesting { ProgressView().controlSize(.small) } else { Text("Probar conexión") }
                         }
-                        .disabled(!settings.hasFalKey || falTesting)
+                        .disabled((!settings.hasFalKey && falKeyInput.trimmingCharacters(in: .whitespaces).isEmpty) || falTesting)
                         Spacer()
                         if settings.hasFalKey {
                             Button("Borrar clave", role: .destructive) {
@@ -295,6 +295,16 @@ struct SettingsView: View {
     }
 
     private func testConnection() {
+        // Si hay una clave recién pegada, se guarda antes: si no, se probaría la anterior.
+        if !keyInput.trimmingCharacters(in: .whitespaces).isEmpty {
+            do {
+                try settings.saveAPIKey(keyInput)
+                keyInput = ""
+            } catch {
+                show(error.localizedDescription, error: true)
+                return
+            }
+        }
         testing = true
         Task {
             defer { testing = false }
@@ -322,6 +332,16 @@ struct SettingsView: View {
     }
 
     private func testClaude() {
+        // Si hay una clave recién pegada, se guarda antes: si no, se probaría la anterior.
+        if !claudeKeyInput.trimmingCharacters(in: .whitespaces).isEmpty {
+            do {
+                try settings.saveAnthropicKey(claudeKeyInput)
+                claudeKeyInput = ""
+            } catch {
+                showClaude(error.localizedDescription, error: true)
+                return
+            }
+        }
         claudeTesting = true
         Task {
             defer { claudeTesting = false }
@@ -341,6 +361,16 @@ struct SettingsView: View {
     }
 
     private func testFal() {
+        // Si hay una clave recién pegada, se guarda antes: si no, se probaría la anterior.
+        if !falKeyInput.trimmingCharacters(in: .whitespaces).isEmpty {
+            do {
+                try settings.saveFalKey(falKeyInput)
+                falKeyInput = ""
+            } catch {
+                showFal(error.localizedDescription, error: true)
+                return
+            }
+        }
         falTesting = true
         Task {
             defer { falTesting = false }

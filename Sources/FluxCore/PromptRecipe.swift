@@ -68,7 +68,15 @@ public enum PromptLibraryFile {
         guard let data = try? Data(contentsOf: url) else { return [] }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return (try? decoder.decode([PromptRecipe].self, from: data)) ?? []
+        if let recipes = try? decoder.decode([PromptRecipe].self, from: data) { return recipes }
+        // El archivo existe pero no se puede leer (edición a mano, sincronización a medias): se deja
+        // una copia al lado, porque el siguiente guardado lo va a sobrescribir.
+        if !data.isEmpty {
+            let backup = url.deletingLastPathComponent().appendingPathComponent("biblioteca-no-leida.json")
+            try? FileManager.default.removeItem(at: backup)
+            try? FileManager.default.copyItem(at: url, to: backup)
+        }
+        return []
     }
 
     public static func save(_ recipes: [PromptRecipe], to url: URL) throws {

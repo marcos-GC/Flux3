@@ -181,7 +181,7 @@ struct AssistantPanel: View {
                     }
                     composerFocused = true
                 } label: {
-                    Chip(icon: action.icon, text: action.title)
+                    Chip(icon: action.icon, text: action.title, labeled: true)
                 }
                 .buttonStyle(.plain)
             }
@@ -212,7 +212,7 @@ struct AssistantPanel: View {
                     Button {
                         store.attach([url])
                     } label: {
-                        Chip(icon: "photo.badge.plus", text: "Imagen en grande")
+                        Chip(icon: "photo.badge.plus", text: "Imagen en grande", labeled: true)
                     }
                     .buttonStyle(.plain)
                     .help("Añadir al mensaje la imagen que tienes en grande (por ejemplo, el resultado de un prompt para que lo revise)")
@@ -382,13 +382,13 @@ private struct PromptCard: View {
             HStack(spacing: 6) {
                 if !suggestion.images.isEmpty {
                     Button { store.use(suggestion, as: .edit, state: state) } label: {
-                        Chip(icon: "pencil.and.outline", text: "Usar en Editar", isActive: suggestion.target == .edit)
+                        Chip(icon: "pencil.and.outline", text: "Usar en Editar", isActive: suggestion.target == .edit, labeled: true)
                     }
                     .buttonStyle(.plain)
                     .help("Abre la imagen \(suggestion.images.first.map { "#\($0)" } ?? "") en Editar con este prompt (y las demás como referencias)")
                 }
                 Button { store.use(suggestion, as: .generate, state: state) } label: {
-                    Chip(icon: "sparkles", text: "Usar en Generar", isActive: suggestion.target == .generate)
+                    Chip(icon: "sparkles", text: "Usar en Generar", isActive: suggestion.target == .generate, labeled: true)
                 }
                 .buttonStyle(.plain)
                 .help("Pone el prompt en Generar con sus imágenes como referencias, en orden")

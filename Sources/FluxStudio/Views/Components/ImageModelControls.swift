@@ -108,6 +108,8 @@ struct ExactSizeControl: View {
     let model: ImageModel
     @Binding var width: Int?
     @Binding var height: Int?
+    /// Con referencias el límite de tamaño es menor.
+    var withReferences = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -132,7 +134,7 @@ struct ExactSizeControl: View {
 
     private var isInvalid: Bool {
         guard let width, let height else { return width != nil || height != nil }
-        return !model.isValidExactSize(width: width, height: height)
+        return !model.isValidExactSize(width: width, height: height, withReferences: withReferences)
     }
 
     private var note: String {
