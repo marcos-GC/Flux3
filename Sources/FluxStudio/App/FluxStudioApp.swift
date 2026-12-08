@@ -7,6 +7,8 @@ struct FluxStudioApp: App {
     @StateObject private var state: AppState
 
     init() {
+        // Antes de dibujar nada: la tipografía Geist de la interfaz.
+        AppFonts.register()
         let settings = SettingsStore()
         _settings = StateObject(wrappedValue: settings)
         _state = StateObject(wrappedValue: AppState(settings: settings))

@@ -143,7 +143,7 @@ struct ZoomButtons: View {
             }
             .disabled(zoom <= minZoom + 0.001)
             Text("\(Int((zoom * 100).rounded()))%")
-                .font(.system(size: 11, weight: .medium))
+                .font(.ui(size: 11, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(Theme.textPrimary)
                 .frame(width: axis == .vertical ? 34 : 40, height: axis == .vertical ? 20 : nil)
@@ -209,8 +209,7 @@ struct CropActionButtons: View {
                     }
                 }
             } label: {
-                Image(systemName: "aspectratio")
-                    .font(.system(size: 13))
+                Icon.image("aspectratio", size: 13)
                     .foregroundStyle(Theme.textPrimary)
                     .frame(width: 30, height: 28)
             }
@@ -221,8 +220,7 @@ struct CropActionButtons: View {
             ToolIconButton(icon: "xmark", help: "Cancelar el recorte (Esc)") { viewer.cancelCrop() }
                 .keyboardShortcut(.escape, modifiers: [])
             Button(action: onApply) {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 12, weight: .bold))
+                Icon("checkmark", size: 12, weight: .bold)
                     .foregroundStyle(Theme.onAction)
                     .frame(width: 28, height: 24)
                     .background(RoundedRectangle(cornerRadius: 7).fill(Theme.action))
@@ -310,7 +308,7 @@ struct CropOverlay: View {
 
             if let px = pixelSizeText(rect) {
                 Text(px)
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.ui(size: 10, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(.white)
                     .padding(.horizontal, 6)

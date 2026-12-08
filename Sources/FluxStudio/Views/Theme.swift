@@ -31,28 +31,39 @@ extension Color {
 }
 
 /// Paleta de la app, en claro y en oscuro (se elige en Ajustes → Apariencia).
+/// Tomada de FLUX Studio de BFL (flux.bfl.ai): crema cálido con texto casi negro verdoso
+/// en claro, y grises neutros en oscuro.
 enum Theme {
-    static let background = Color(light: 0xEDEDED, dark: 0x1B1B1D)
-    static let surface = Color(light: 0xF7F7F7, dark: 0x262629)
-    static let border = Color(light: 0xDADADA, dark: 0x3A3A3F)
-    static let textPrimary = Color(light: 0x1A1A1A, dark: 0xF2F2F2)
-    static let textSecondary = Color(light: 0x6B6B6B, dark: 0xA3A3A8)
-    /// Botón principal y elemento elegido (negro en claro, casi blanco en oscuro).
-    static let action = Color(light: 0x1A1A1A, dark: 0xF2F2F2)
+    /// Fondo de la ventana (--background).
+    static let background = Color(light: 0xF8F7F2, dark: 0x141414)
+    /// Barra lateral (--sidebar).
+    static let sidebar = Color(light: 0xF2F0E9, dark: 0x0F0F0F)
+    /// Tarjetas, barras y cajas flotantes (--card).
+    static let surface = Color(light: 0xFDFDFC, dark: 0x1C1C1C)
+    static let border = Color(light: 0xE6E3D6, dark: 0x2B2B2B)
+    static let textPrimary = Color(light: 0x07130E, dark: 0xFAFAFA)
+    static let textSecondary = Color(light: 0x5C6660, dark: 0xA3A3A3)
+    /// Botón principal y elemento elegido (casi negro en claro, casi blanco en oscuro).
+    static let action = Color(light: 0x07130E, dark: 0xFAFAFA)
     /// Texto e iconos encima de `action`.
-    static let onAction = Color(light: 0xFFFFFF, dark: 0x1A1A1A)
+    static let onAction = Color(light: 0xF9F9F5, dark: 0x0A0A0A)
     /// Relleno de chips, campos y botones secundarios.
-    static let control = Color(light: 0xFFFFFF, dark: 0xFFFFFF, lightOpacity: 0.7, darkOpacity: 0.07)
-    /// Relleno al pasar el ratón.
-    static let hover = Color(light: 0xFFFFFF, dark: 0xFFFFFF, lightOpacity: 0.8, darkOpacity: 0.1)
+    static let control = Color(light: 0xFDFDFC, dark: 0xFFFFFF, lightOpacity: 1, darkOpacity: 0.06)
+    /// Relleno al pasar el ratón (--secondary).
+    static let hover = Color(light: 0xF0EEE5, dark: 0x262626)
+    /// Elemento elegido de la barra lateral (--sidebar-accent).
+    static let selection = Color(light: 0xE2E0D4, dark: 0x262626)
     /// Campo de texto dentro de una tarjeta.
-    static let field = Color(light: 0xFFFFFF, dark: 0x1B1B1D)
+    static let field = Color(light: 0xFDFDFC, dark: 0x141414)
+    /// Color de marca (violeta de BFL) y su versión suave.
+    static let brand = Color(light: 0x7769BF, dark: 0xBAA3FF)
+    static let brandSoft = Color(light: 0xECEAF6, dark: 0x291F47)
     static let region = Color(hex: 0x8B7CF6)
     /// Texto encima de un color de región (oscuro: el blanco no llegaba al contraste mínimo).
     static let onRegion = Color(hex: 0x16122B)
-    static let placeholder = Color(light: 0xE2E2E2, dark: 0x323236)
-    static let danger = Color(light: 0xC2410C, dark: 0xFF8A5B)
-    static let success = Color(light: 0x2E8B57, dark: 0x5CCB8F)
+    static let placeholder = Color(light: 0xF0EEE5, dark: 0x262626)
+    static let danger = Color(light: 0xDC2828, dark: 0xE06060)
+    static let success = Color(light: 0x22774E, dark: 0xA5CFB0)
     /// Estrella de las favoritas.
     static let favorite = Color(hex: 0xF5B800)
 
@@ -97,11 +108,10 @@ struct ToolIconButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Image(systemName: icon)
-                    .font(.system(size: 13))
+                Icon(icon, size: 13)
                 if let label, !compactBars {
                     Text(label)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.ui(size: 12, weight: .medium))
                         .lineLimit(1)
                         .fixedSize()
                 }
@@ -109,7 +119,7 @@ struct ToolIconButton: View {
             .foregroundStyle(Theme.textPrimary.opacity(isEnabled ? 1 : 0.35))
             .padding(.horizontal, label != nil && !compactBars ? 8 : 0)
             .frame(minWidth: 32, minHeight: 32)
-            .background(RoundedRectangle(cornerRadius: 8).fill(isActive ? Theme.border.opacity(0.6) : .clear))
+            .background(RoundedRectangle(cornerRadius: 6).fill(isActive ? Theme.hover : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -124,7 +134,7 @@ struct SectionLabel: View {
     init(_ text: String) { self.text = text }
     var body: some View {
         Text(text.uppercased())
-            .font(.system(size: 11, weight: .semibold))
+            .font(.ui(size: 11, weight: .semibold))
             .tracking(0.8)
             .foregroundStyle(Theme.textSecondary)
     }
@@ -136,7 +146,7 @@ extension View {
         background(
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .fill(Theme.surface)
-                .shadow(color: .black.opacity(0.06), radius: 10, x: 0, y: 3)
+                .shadow(color: Color(hex: 0x07130E).opacity(0.05), radius: 12, x: 0, y: 4)
         )
         .overlay(
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)

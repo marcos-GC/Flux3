@@ -16,7 +16,7 @@ struct DeblurBar: View {
         ToolBarContainer {
             HStack(spacing: 8) {
                 Text("Quita el desenfoque de la imagen seleccionada. No necesita prompt.")
-                    .font(.system(size: 12))
+                    .font(.ui(size: 12))
                     .foregroundStyle(Theme.textSecondary)
                 Spacer()
                 ToolSettingsChip(model: model)

@@ -93,10 +93,9 @@ struct EditToolbar: View {
                     }
                 } label: {
                     HStack(spacing: 3) {
-                        Image(systemName: "square.stack")
-                            .font(.system(size: 13))
+                        Icon.image("square.stack", size: 13)
                         Text("\(model.currentIndex + 1)/\(model.versions.count)")
-                            .font(.system(size: 10, weight: .medium))
+                            .font(.ui(size: 10, weight: .medium))
                             .monospacedDigit()
                     }
                     .foregroundStyle(Theme.textPrimary)

@@ -48,13 +48,13 @@ struct RegionInspector: View {
                 SectionLabel("Región \(number)")
                 Spacer()
                 Button { model.selectedRegionID = nil } label: {
-                    Image(systemName: "checkmark").font(.system(size: 12, weight: .bold))
+                    Icon("checkmark", size: 12, weight: .bold)
                 }
                 .buttonStyle(.plain)
                 .help("Hecho")
                 .accessibilityLabel("Hecho")
                 Button { model.removeRegion(region.id) } label: {
-                    Image(systemName: "trash").font(.system(size: 12))
+                    Icon("trash", size: 12)
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Theme.danger)
@@ -74,13 +74,13 @@ struct RegionInspector: View {
 
             if region.kind == .anchor {
                 Text("Esta zona se mantendrá exactamente igual.")
-                    .font(.system(size: 11))
+                    .font(.ui(size: 11))
                     .foregroundStyle(Theme.textSecondary)
             } else {
                 HStack(alignment: .top, spacing: 6) {
                     TextField(placeholder, text: instruction, axis: .vertical)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 13))
+                        .font(.ui(size: 13))
                         .lineLimit(1...6)
                         .focused($focused)
                         .padding(8)
@@ -101,7 +101,7 @@ struct RegionInspector: View {
 
             if region.kind == .move {
                 Text("Arrastra la caja de puntos finos («\(number)→») hasta donde debe ir el elemento.")
-                    .font(.system(size: 11))
+                    .font(.ui(size: 11))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -115,8 +115,8 @@ struct RegionInspector: View {
             }
 
             if model.isTooSmall(region) {
-                Label("Caja muy pequeña: los elementos de unos 40×25 px suelen fallar.", systemImage: "exclamationmark.triangle")
-                    .font(.system(size: 11))
+                Label { Text("Caja muy pequeña: los elementos de unos 40×25 px suelen fallar.") } icon: { Icon.image("exclamationmark.triangle", size: 11) }
+                    .font(.ui(size: 11))
                     .foregroundStyle(Theme.danger)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -145,8 +145,8 @@ struct RegionInspector: View {
     private var duplicateRow: some View {
         HStack(spacing: 8) {
             Button { model.duplicateBox(of: region.id) } label: {
-                Label("Duplicar caja", systemImage: "plus.square.on.square")
-                    .font(.system(size: 12, weight: .medium))
+                Label { Text("Duplicar caja") } icon: { Icon.image("plus.square.on.square", size: 12, weight: .medium) }
+                    .font(.ui(size: 12, weight: .medium))
             }
             .buttonStyle(.plain)
             .foregroundStyle(Theme.textPrimary)
@@ -154,14 +154,14 @@ struct RegionInspector: View {
             Spacer()
             if !region.copies.isEmpty {
                 Text("\(region.copies.count + 1) cajas")
-                    .font(.system(size: 11))
+                    .font(.ui(size: 11))
                     .foregroundStyle(Theme.textSecondary)
                 Button("Quitar copias") {
                     model.registerUndo()
                     model.update(region.id) { $0.copies = [] }
                 }
                     .buttonStyle(.plain)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.ui(size: 11, weight: .medium))
             }
         }
     }
@@ -180,9 +180,9 @@ struct RegionInspector: View {
                 .frame(width: 34, height: 34)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Referencia de esta región").font(.system(size: 11, weight: .medium))
+                    Text("Referencia de esta región").font(.ui(size: 11, weight: .medium))
                     Text(reference.error ?? reference.url.lastPathComponent)
-                        .font(.system(size: 10))
+                        .font(.ui(size: 10))
                         .foregroundStyle(reference.error == nil ? Theme.textSecondary : Theme.danger)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -193,7 +193,7 @@ struct RegionInspector: View {
                     model.update(region.id) { $0.reference = nil }
                 }
                     .buttonStyle(.plain)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.ui(size: 11, weight: .medium))
             }
         } else {
             Button {
@@ -202,10 +202,10 @@ struct RegionInspector: View {
                 }
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Label("Añadir imagen de referencia", systemImage: "photo.badge.plus")
-                        .font(.system(size: 12, weight: .medium))
+                    Label { Text("Añadir imagen de referencia") } icon: { Icon.image("photo.badge.plus", size: 12, weight: .medium) }
+                        .font(.ui(size: 12, weight: .medium))
                     Text("o arrástrala aquí desde la tira, o pégala con ⌘V")
-                        .font(.system(size: 10))
+                        .font(.ui(size: 10))
                         .foregroundStyle(Theme.textSecondary)
                         .padding(.leading, 20)
                 }

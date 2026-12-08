@@ -26,11 +26,10 @@ private struct PromptBarContent: View {
             if state.focusedImageForGenerate != nil {
                 // Con una imagen seleccionada: qué hacer con ella al generar (se recuerda; no se pregunta).
                 HStack(spacing: 8) {
-                    Image(systemName: "photo")
-                        .font(.system(size: 11))
+                    Icon("photo", size: 11)
                         .foregroundStyle(Theme.textSecondary)
                     Text("Con la imagen seleccionada:")
-                        .font(.system(size: 11))
+                        .font(.ui(size: 11))
                         .foregroundStyle(Theme.textSecondary)
                     SegmentedPills(options: FocusedImageUse.allCases, selection: $state.focusedUse,
                                    label: { $0.title }, help: { $0.help })
@@ -40,7 +39,7 @@ private struct PromptBarContent: View {
             }
             TextField(placeholder, text: $draft.text, axis: .vertical)
                 .textFieldStyle(.plain)
-                .font(.system(size: 14))
+                .font(.ui(size: 14))
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1...8)
                 .focused($focused)
@@ -120,14 +119,13 @@ private struct PromptBarContent: View {
                     ProgressView().controlSize(.small)
                     Button("Cancelar") { state.cancelAllGenerations() }
                         .buttonStyle(.plain)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.ui(size: 12, weight: .medium))
                         .foregroundStyle(Theme.danger)
                         .help("Deja de esperar los resultados. BFL puede cobrar igualmente si ya habían empezado.")
                 }
 
                 Button { state.requestGenerate() } label: {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 15, weight: .bold))
+                    Icon("arrow.up", size: 15, weight: .bold)
                         .foregroundStyle(Theme.onAction)
                         .frame(width: 36, height: 36)
                         .background(Circle().fill(Theme.action.opacity(state.canGenerate ? 1 : 0.3)))
@@ -176,7 +174,7 @@ private struct ImageSettingsPopover: View {
             ExactSizeControl(model: model, width: $state.imageParams.width, height: $state.imageParams.height)
 
             Text(model.seedNote)
-                .font(.system(size: 11))
+                .font(.ui(size: 11))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }

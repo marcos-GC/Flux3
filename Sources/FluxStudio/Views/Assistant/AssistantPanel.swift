@@ -19,13 +19,13 @@ struct AssistantPanel: View {
             Rectangle().fill(Theme.border).frame(height: 1)
             composer
         }
-        .background(Theme.surface)
+        .background(Theme.sidebar)
         .overlay {
             if dropTargeted {
                 RoundedRectangle(cornerRadius: 12)
                     .strokeBorder(Theme.region, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
                     .background(Theme.region.opacity(0.08))
-                    .overlay(Text("Suelta para añadir al mensaje").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.region))
+                    .overlay(Text("Suelta para añadir al mensaje").font(.ui(size: 12, weight: .medium)).foregroundStyle(Theme.region))
                     .padding(6)
                     .allowsHitTesting(false)
             }
@@ -47,10 +47,9 @@ struct AssistantPanel: View {
 
     private var header: some View {
         HStack(spacing: 6) {
-            Image(systemName: "bubble.left.and.text.bubble.right")
-                .font(.system(size: 13))
+            Icon("bubble.left.and.text.bubble.right", size: 13)
             Text("Asistente")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.ui(size: 13, weight: .semibold))
             Menu {
                 ForEach(PromptAssistant.Model.allCases) { model in
                     Button {
@@ -65,7 +64,7 @@ struct AssistantPanel: View {
                 }
             } label: {
                 Text(store.model.displayName)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.ui(size: 11, weight: .medium))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
                     .background(Capsule().fill(Theme.border.opacity(0.6)))
@@ -91,8 +90,7 @@ struct AssistantPanel: View {
                 Divider()
                 Button("Notas propias para la guía de FLUX…") { store.revealFolder() }
             } label: {
-                Image(systemName: "clock.arrow.circlepath")
-                    .font(.system(size: 13))
+                Icon("clock.arrow.circlepath", size: 13)
                     .foregroundStyle(Theme.textPrimary)
                     .frame(width: 30, height: 28)
             }
@@ -125,12 +123,12 @@ struct AssistantPanel: View {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
                             Text("\(store.model.displayName) está mirando las imágenes y pensando…")
-                                .font(.system(size: 12))
+                                .font(.ui(size: 12))
                                 .foregroundStyle(Theme.textSecondary)
                             Spacer()
                             Button("Cancelar") { store.cancel() }
                                 .buttonStyle(.plain)
-                                .font(.system(size: 12, weight: .medium))
+                                .font(.ui(size: 12, weight: .medium))
                                 .foregroundStyle(Theme.danger)
                         }
                         .id("sending")
@@ -138,13 +136,13 @@ struct AssistantPanel: View {
                     if let error = store.error {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(error)
-                                .font(.system(size: 12))
+                                .font(.ui(size: 12))
                                 .foregroundStyle(Theme.danger)
                                 .textSelection(.enabled)
                             if store.conversation.turns.last?.role == .user && !store.isSending {
                                 Button("Reintentar") { store.retry() }
                                     .buttonStyle(.plain)
-                                    .font(.system(size: 12, weight: .semibold))
+                                    .font(.ui(size: 12, weight: .semibold))
                                     .underline()
                             }
                         }
@@ -167,11 +165,11 @@ struct AssistantPanel: View {
     private var intro: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Analiza imágenes y escribe prompts contigo, con la guía del modelo elegido (FLUX 3 o FLUX 3.1) en la cabeza. Los prompts que proponga llevan botones para usarlos en Editar o Generar.")
-                .font(.system(size: 12))
+                .font(.ui(size: 12))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             Text("Añade imágenes (la que tienes en grande, arrastrándolas desde la tira o el Finder) y elige su papel: imagen a transformar, referencia de estilo…")
-                .font(.system(size: 12))
+                .font(.ui(size: 12))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(AssistantStore.QuickAction.allCases) { action in
@@ -204,7 +202,7 @@ struct AssistantPanel: View {
             }
             TextField("Qué quieres conseguir… (↩ envía, ⌥↩ salto de línea)", text: $store.draft, axis: .vertical)
                 .textFieldStyle(.plain)
-                .font(.system(size: 13))
+                .font(.ui(size: 13))
                 .lineLimit(1...8)
                 .focused($composerFocused)
                 .onSubmit { send() }
@@ -222,14 +220,13 @@ struct AssistantPanel: View {
                 dictationButton
                 if dictation.isListening {
                     Text("Escuchando… pulsa el micrófono para terminar")
-                        .font(.system(size: 11))
+                        .font(.ui(size: 11))
                         .foregroundStyle(Theme.danger)
                         .lineLimit(1)
                 }
                 Spacer()
                 Button(action: send) {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 13, weight: .bold))
+                    Icon("arrow.up", size: 13, weight: .bold)
                         .foregroundStyle(Theme.onAction)
                         .frame(width: 30, height: 30)
                         .background(Circle().fill(Theme.action.opacity(store.canSend ? 1 : 0.3)))
@@ -251,8 +248,7 @@ struct AssistantPanel: View {
     /// Dictar en vez de escribir: lo dicho se añade a lo que ya hay en el campo.
     private var dictationButton: some View {
         Button(action: toggleDictation) {
-            Image(systemName: dictation.isListening ? "mic.fill" : "mic")
-                .font(.system(size: 13, weight: dictation.isListening ? .semibold : .regular))
+            Icon(dictation.isListening ? "mic.fill" : "mic", size: 13, weight: dictation.isListening ? .semibold : .regular)
                 .foregroundStyle(dictation.isListening ? Theme.onAction : Theme.textPrimary)
                 .frame(width: 28, height: 28)
                 .background(Circle().fill(dictation.isListening ? Theme.danger : Color.clear))
@@ -312,7 +308,7 @@ private struct TurnView: View {
                 }
                 if !turn.text.isEmpty {
                     Text(turn.text)
-                        .font(.system(size: 13))
+                        .font(.ui(size: 13))
                         .foregroundStyle(Theme.textPrimary)
                         .textSelection(.enabled)
                         .padding(.horizontal, 10)
@@ -328,7 +324,7 @@ private struct TurnView: View {
                     switch segment {
                     case .text(let text):
                         Text(Self.markdown(text))
-                            .font(.system(size: 13))
+                            .font(.ui(size: 13))
                             .foregroundStyle(Theme.textPrimary)
                             .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
@@ -338,7 +334,7 @@ private struct TurnView: View {
                 }
                 if let model = turn.model {
                     Text(model.contains("opus") ? "Opus" : (model.contains("sonnet") ? "Sonnet" : model))
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.ui(size: 10, weight: .medium))
                         .foregroundStyle(Theme.textSecondary)
                 }
             }
@@ -363,22 +359,22 @@ private struct PromptCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 5) {
                 Text(suggestion.target == .edit ? "EDICIÓN" : "IMAGEN NUEVA")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.ui(size: 10, weight: .bold))
                     .tracking(0.8)
                     .foregroundStyle(Theme.region)
                 ForEach(Array(suggestion.images.enumerated()), id: \.offset) { index, number in
                     Text("image \(index + 1) = #\(number)")
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.ui(size: 10, weight: .medium))
                         .foregroundStyle(Theme.textSecondary)
                 }
                 Spacer(minLength: 0)
                 Text([suggestion.aspectRatio, suggestion.resolution].compactMap { $0 }.joined(separator: " · "))
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.ui(size: 10, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(Theme.textSecondary)
             }
             Text(suggestion.prompt)
-                .font(.system(size: 12, design: .monospaced))
+                .font(.mono(size: 12))
                 .foregroundStyle(Theme.textPrimary)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
@@ -423,7 +419,7 @@ private struct AttachmentThumb: View {
             .frame(width: 56, height: 56)
             .clipShape(RoundedRectangle(cornerRadius: 7))
             Text("#\(attachment.number)")
-                .font(.system(size: 10, weight: .bold))
+                .font(.ui(size: 10, weight: .bold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 4)
                 .padding(.vertical, 1)
@@ -431,8 +427,7 @@ private struct AttachmentThumb: View {
                 .padding(3)
         }
         .overlay(alignment: .bottomTrailing) {
-            Image(systemName: attachment.role.icon)
-                .font(.system(size: 8, weight: .bold))
+            Icon(attachment.role.icon, size: 8, weight: .bold)
                 .foregroundStyle(Theme.onRegion)
                 .padding(3)
                 .background(Circle().fill(Theme.region))
@@ -455,8 +450,7 @@ private struct PendingAttachmentChip: View {
             AttachmentThumb(attachment: attachment)
                 .overlay(alignment: .topTrailing) {
                     Button { store.removePending(attachment.id) } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 13))
+                        Icon("xmark.circle.fill", size: 13)
                             .foregroundStyle(Color.white, Color.black.opacity(0.6))
                     }
                     .buttonStyle(.plain)
@@ -470,7 +464,7 @@ private struct PendingAttachmentChip: View {
                 }
             } label: {
                 Text(attachment.role.spanishName)
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.ui(size: 10, weight: .medium))
                     .lineLimit(1)
                     .frame(width: 56)
             }

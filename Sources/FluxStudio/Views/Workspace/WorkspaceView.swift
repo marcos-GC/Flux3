@@ -319,21 +319,21 @@ private struct ReadyToast: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "checkmark.circle.fill")
+            Icon("checkmark.circle.fill")
                 .foregroundStyle(Theme.anchorColor)
             Text("Listo: \(ToolNames.display(notice.label))")
-                .font(.system(size: 12, weight: .medium))
+                .font(.ui(size: 12, weight: .medium))
                 .foregroundStyle(Theme.textPrimary)
             Button("Ver") {
                 if state.tool == .collage { state.selectTool(.generate) }
                 state.focusedURL = notice.url
             }
                 .buttonStyle(.plain)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.ui(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.textPrimary)
                 .underline()
             Button { state.readyNotice = nil } label: {
-                Image(systemName: "xmark").font(.system(size: 10, weight: .semibold))
+                Icon("xmark", size: 10, weight: .semibold)
             }
             .buttonStyle(.plain)
             .foregroundStyle(Theme.textSecondary)
@@ -357,14 +357,14 @@ private struct CompareHintBar: View {
     var body: some View {
         ToolBarContainer {
             HStack {
-                Image(systemName: "rectangle.split.2x1").foregroundStyle(Theme.textSecondary)
+                Icon("rectangle.split.2x1").foregroundStyle(Theme.textSecondary)
                 Text("Comparando dos imágenes. Termina la comparación (Esc) para seguir editando.")
-                    .font(.system(size: 13))
+                    .font(.ui(size: 13))
                     .foregroundStyle(Theme.textSecondary)
                 Spacer()
                 Button("Terminar comparación") { state.compareURL = nil }
                     .buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.ui(size: 12, weight: .medium))
             }
         }
     }
@@ -374,9 +374,9 @@ private struct NeedsImageBar: View {
     var body: some View {
         ToolBarContainer {
             HStack {
-                Image(systemName: "photo").foregroundStyle(Theme.textSecondary)
+                Icon("photo").foregroundStyle(Theme.textSecondary)
                 Text("Elige una imagen de la tira de la derecha, arrastra una aquí o genera una nueva.")
-                    .font(.system(size: 13))
+                    .font(.ui(size: 13))
                     .foregroundStyle(Theme.textSecondary)
                 Spacer()
             }
@@ -396,14 +396,14 @@ private struct ImageCaption: View {
             let record = history.record(for: url)
             VStack(spacing: 1) {
                 Text(record?.prompt ?? url.lastPathComponent)
-                    .font(.system(size: 12))
+                    .font(.ui(size: 12))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .help(record?.prompt ?? url.path)
                 Text([record.map { ToolNames.display($0.model) }, record?.cost.map { "\(formatCredits($0)) créditos" }]
                     .compactMap { $0 }.joined(separator: " · "))
-                    .font(.system(size: 10))
+                    .font(.ui(size: 10))
                     .foregroundStyle(Theme.textSecondary)
             }
             .frame(maxWidth: .infinity)
@@ -485,8 +485,7 @@ private struct StudioToolbar: View {
                     NSWorkspace.shared.activateFileViewerSelecting([url])
                 }
                 Menu { ResultActions(fileURL: url, record: record) } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.system(size: 13))
+                    Icon.image("ellipsis.circle", size: 13)
                         .foregroundStyle(Theme.textPrimary)
                         .frame(width: 32, height: 32)
                         .contentShape(Rectangle())
@@ -766,13 +765,12 @@ private struct StudioDropOverlay: View {
     private func zoneView(_ zone: StudioDropZone, icon: String, title: String, detail: String) -> some View {
         let isActive = zone == active
         return VStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 34, weight: .light))
+            Icon(icon, size: 34, weight: .light)
             Text(title.uppercased())
-                .font(.system(size: 14, weight: .semibold))
+                .font(.ui(size: 14, weight: .semibold))
                 .tracking(1)
             Text(detail)
-                .font(.system(size: 12))
+                .font(.ui(size: 12))
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 280)
         }
@@ -798,28 +796,27 @@ private struct EmptyStage: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: settings.hasAPIKey ? "sparkles" : "key")
-                .font(.system(size: 30, weight: .light))
+            Icon(settings.hasAPIKey ? "sparkles" : "key", size: 30, weight: .light)
                 .foregroundStyle(Theme.textSecondary)
             if settings.hasAPIKey {
                 Text("Describe una imagen abajo para empezar")
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.ui(size: 15, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
                 Text("o arrastra aquí una imagen para editarla · ⌘↩ para generar")
-                    .font(.system(size: 12))
+                    .font(.ui(size: 12))
                     .foregroundStyle(Theme.textSecondary)
             } else {
                 Text("Falta un paso: tu API key de Black Forest Labs")
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.ui(size: 15, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
                 Text("Se crea en dashboard.bfl.ai → API Keys y se guarda en el Llavero de tu Mac. Sin ella no se puede generar.")
-                    .font(.system(size: 12))
+                    .font(.ui(size: 12))
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 380)
                 Button { state.mode = .settings } label: {
                     Text("Abrir Ajustes")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.ui(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.onAction)
                         .padding(.horizontal, 16)
                         .frame(height: 32)

@@ -21,7 +21,7 @@ struct EraseBar: View {
                     SectionLabel("Ampliar máscara")
                     Slider(value: $model.dilatePixels, in: 0...25, step: 1).frame(width: 120)
                     Text("\(Int(model.dilatePixels)) px")
-                        .font(.system(size: 11, design: .monospaced))
+                        .font(.mono(size: 11))
                         .frame(width: 40, alignment: .leading)
                 }
                 .help("dilate_pixels: agranda un poco la zona pintada para que el borde quede limpio (por defecto 10)")
@@ -29,7 +29,7 @@ struct EraseBar: View {
                     Text(model.isEraser
                          ? "«Desmarcar» solo quita pintura violeta. Usa «Marcar» para señalar lo que quieres borrar."
                          : "Pinta en violeta lo que quieres borrar y pulsa ↑.")
-                        .font(.system(size: 12))
+                        .font(.ui(size: 12))
                         .foregroundStyle(model.isEraser ? Theme.danger : Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -233,8 +233,8 @@ struct MaskBrushControls: View {
     var body: some View {
         HStack(spacing: 8) {
             Picker("", selection: $model.shape) {
-                Image(systemName: "paintbrush").tag(MaskToolModel.Shape.brush)
-                Image(systemName: "pentagon").tag(MaskToolModel.Shape.polygon)
+                Icon.image("paintbrush").tag(MaskToolModel.Shape.brush)
+                Icon.image("pentagon").tag(MaskToolModel.Shape.polygon)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -253,16 +253,16 @@ struct MaskBrushControls: View {
 
             if model.shape == .brush {
                 HStack(spacing: 6) {
-                    Image(systemName: "circle.fill").font(.system(size: 6))
+                    Icon("circle.fill", size: 6)
                     Slider(value: $model.brushRadius, in: 0.005...0.12)
                         .frame(width: 110)
-                    Image(systemName: "circle.fill").font(.system(size: 13))
+                    Icon("circle.fill", size: 13)
                 }
                 .foregroundStyle(Theme.textSecondary)
                 .help("Tamaño del pincel")
             } else if model.pendingPolygon.isEmpty {
                 Text("Haz clic en cada esquina")
-                    .font(.system(size: 11))
+                    .font(.ui(size: 11))
                     .foregroundStyle(Theme.textSecondary)
             } else {
                 Button { model.closePolygon() } label: { Chip(icon: "checkmark", text: "Cerrar forma") }
@@ -291,8 +291,7 @@ struct MaskBrushControls: View {
 
     private func iconButton(_ icon: String, _ help: String, disabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 13))
+            Icon(icon, size: 13)
                 .frame(width: 30, height: 28)
                 .background(Capsule().fill(Theme.control))
                 .overlay(Capsule().strokeBorder(Theme.border))

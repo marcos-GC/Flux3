@@ -66,23 +66,23 @@ struct HistoryView: View {
     private var header: some View {
         HStack(spacing: 10) {
             Text("Historial")
-                .font(.system(size: 24, weight: .semibold))
+                .font(.ui(size: 24, weight: .semibold))
                 .foregroundStyle(Theme.textPrimary)
             if history.isLoading {
                 ProgressView().controlSize(.small)
             } else {
                 Text("\(filtered.count)")
-                    .font(.system(size: 13))
+                    .font(.ui(size: 13))
                     .foregroundStyle(Theme.textSecondary)
             }
             Spacer()
             HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(Theme.textSecondary)
+                Icon("magnifyingglass").foregroundStyle(Theme.textSecondary)
                 TextField("Buscar en los prompts", text: $search)
                     .textFieldStyle(.plain)
                     .frame(width: 220)
                 if !search.isEmpty {
-                    Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    Button { search = "" } label: { Icon("xmark.circle.fill") }
                         .buttonStyle(.plain)
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -118,9 +118,9 @@ struct HistoryView: View {
 
     private func empty(icon: String, title: String, detail: String) -> some View {
         VStack(spacing: 10) {
-            Image(systemName: icon).font(.system(size: 30, weight: .light))
-            Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.textPrimary)
-            Text(detail).font(.system(size: 12)).multilineTextAlignment(.center)
+            Icon(icon, size: 30, weight: .light)
+            Text(title).font(.ui(size: 15, weight: .medium)).foregroundStyle(Theme.textPrimary)
+            Text(detail).font(.ui(size: 12)).multilineTextAlignment(.center)
         }
         .foregroundStyle(Theme.textSecondary)
         .frame(maxWidth: 420, maxHeight: .infinity)
@@ -150,8 +150,7 @@ private struct HistoryCell: View {
                 )
                 .overlay(alignment: .topLeading) {
                     if item.isVideo {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 10))
+                        Icon("play.fill", size: 10)
                             .foregroundStyle(.white)
                             .padding(6)
                             .background(Circle().fill(Color.black.opacity(0.6)))
@@ -165,11 +164,11 @@ private struct HistoryCell: View {
                 .onDrag { fileDragProvider(item.fileURL) }
 
             Text(item.record.prompt)
-                .font(.system(size: 12))
+                .font(.ui(size: 12))
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(2)
             Text("\(ToolNames.display(item.record.model)) · \(item.record.createdAt.formatted(date: .abbreviated, time: .shortened))")
-                .font(.system(size: 10))
+                .font(.ui(size: 10))
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
         }
@@ -213,12 +212,12 @@ private struct HistoryDetailView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     SectionLabel("Prompt")
                     Text(item.record.prompt)
-                        .font(.system(size: 13))
+                        .font(.ui(size: 13))
                         .textSelection(.enabled)
                     if let expanded = item.record.expandedPrompt, !expanded.isEmpty, expanded != item.record.prompt {
                         DisclosureGroup {
                             Text(expanded)
-                                .font(.system(size: 12))
+                                .font(.ui(size: 12))
                                 .foregroundStyle(Theme.textSecondary)
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -270,8 +269,7 @@ private struct HistoryDetailView: View {
         .frame(minWidth: 900, minHeight: 600)
         .overlay(alignment: .topTrailing) {
             Button { close() } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .bold))
+                Icon("xmark", size: 11, weight: .bold)
                     .frame(width: 26, height: 26)
                     .background(Circle().fill(Theme.surface))
                     .overlay(Circle().strokeBorder(Theme.border))
@@ -287,11 +285,11 @@ private struct HistoryDetailView: View {
     private func info(_ label: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(label)
-                .font(.system(size: 11))
+                .font(.ui(size: 11))
                 .foregroundStyle(Theme.textSecondary)
                 .frame(width: 80, alignment: .leading)
             Text(value)
-                .font(.system(size: 12))
+                .font(.ui(size: 12))
                 .foregroundStyle(Theme.textPrimary)
                 .textSelection(.enabled)
                 .lineLimit(2)

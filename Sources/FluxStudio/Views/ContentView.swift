@@ -56,7 +56,7 @@ struct ContentView: View {
         .overlay(alignment: .bottom) {
             if let notice = state.notice {
                 Text(notice)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.ui(size: 12, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
@@ -75,14 +75,14 @@ struct ContentView: View {
             if let undo = state.undoNotice {
                 HStack(spacing: 10) {
                     Text(undo.text)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.ui(size: 12, weight: .medium))
                         .foregroundStyle(Theme.textPrimary)
                     Button("Deshacer") {
                         undo.undo()
                         state.undoNotice = nil
                     }
                     .buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.ui(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .underline()
                 }

@@ -28,10 +28,10 @@ struct Chip: View {
         let showText = !(compactBars && compact == .iconOnly && icon != nil)
         HStack(spacing: 5) {
             if showIcon, let icon {
-                Image(systemName: icon).font(.system(size: 11, weight: .medium))
+                Icon(icon, size: 11, weight: .medium)
             }
             if showText {
-                Text(text).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                Text(text).font(.ui(size: 12, weight: .medium)).lineLimit(1)
             }
         }
         .frame(minHeight: 16)
@@ -61,9 +61,9 @@ struct SegmentedPills<Value: Hashable>: View {
                 Button { selection = option } label: {
                     HStack(spacing: 4) {
                         if let icon = icon(option) {
-                            Image(systemName: icon).font(.system(size: 11))
+                            Icon(icon, size: 11)
                         }
-                        Text(label(option)).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                        Text(label(option)).font(.ui(size: 12, weight: .medium)).lineLimit(1)
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
@@ -109,10 +109,10 @@ struct ChipPicker<Value: Hashable>: View {
                                 isOpen = false
                             } label: {
                                 HStack {
-                                    Text(label(option)).font(.system(size: 13))
+                                    Text(label(option)).font(.ui(size: 13))
                                     Spacer(minLength: 16)
                                     if option == selection {
-                                        Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold))
+                                        Icon("checkmark", size: 11, weight: .semibold)
                                     }
                                 }
                                 .padding(.horizontal, 10)

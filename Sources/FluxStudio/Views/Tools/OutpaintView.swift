@@ -16,7 +16,7 @@ struct OutpaintBar: View {
         ToolBarContainer {
             TextField("Qué debe aparecer en la zona nueva (opcional)", text: $model.prompt, axis: .vertical)
                 .textFieldStyle(.plain)
-                .font(.system(size: 14))
+                .font(.ui(size: 14))
                 .lineLimit(1...3)
                 .padding(.horizontal, 6)
 
@@ -73,10 +73,10 @@ private struct SizeField: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Text(label).font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.textSecondary)
+            Text(label).font(.ui(size: 10, weight: .medium)).foregroundStyle(Theme.textSecondary)
             TextField("", text: $text)
                 .textFieldStyle(.plain)
-                .font(.system(size: 12, design: .monospaced))
+                .font(.mono(size: 12))
                 .frame(width: 46)
                 .focused($focused)
                 .onSubmit(commit)
@@ -159,7 +159,7 @@ struct OutpaintCanvas: View {
 
                 Text("Lienzo \(Int(canvas.width)) × \(Int(canvas.height)) px · imagen \(Int(input.size.width)) × \(Int(input.size.height)) px"
                      + (model.offset == nil ? " · centrada" : " · posición \(Int(offset.x)), \(Int(offset.y))"))
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(.mono(size: 11))
                     .foregroundStyle(Theme.textSecondary)
                     .frame(width: geo.size.width)
                     .offset(y: min(origin.y + ch + 8, geo.size.height - 16))

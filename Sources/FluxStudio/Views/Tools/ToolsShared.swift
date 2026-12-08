@@ -37,7 +37,7 @@ struct CostHint: View {
         if let each = known ?? last {
             let total = each * Double(max(1, count))
             Text("≈ \(formatCredits(total)) créditos")
-                .font(.system(size: 11))
+                .font(.ui(size: 11))
                 .monospacedDigit()
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
@@ -67,16 +67,15 @@ struct ToolGenerateControls: View {
             if runner.isRunning {
                 ProgressView().controlSize(.small)
                 Text(runner.runningCount > 1 ? "\(runner.runningCount) en marcha" : runner.status)
-                    .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                    .font(.ui(size: 12)).foregroundStyle(Theme.textSecondary)
                 Button("Cancelar") { runner.cancel() }
                     .buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.ui(size: 12, weight: .medium))
                     .foregroundStyle(Theme.danger)
                     .help("Deja de esperar el resultado. BFL puede cobrar igualmente si ya había aceptado la petición.")
             }
             Button(action: action) {
-                Image(systemName: "arrow.up")
-                    .font(.system(size: 15, weight: .bold))
+                Icon("arrow.up", size: 15, weight: .bold)
                     .foregroundStyle(Theme.onAction)
                     .frame(width: 36, height: 36)
                     .background(Circle().fill(Theme.action.opacity(enabled ? 1 : 0.3)))
@@ -124,7 +123,7 @@ struct ToolSettingsChip<Extra: View>: View {
                             .frame(width: 140)
                     }
                     Text("Con la misma semilla y los mismos datos, el resultado se repite.")
-                        .font(.system(size: 11))
+                        .font(.ui(size: 11))
                         .foregroundStyle(Theme.textSecondary)
                 }
                 extra()
@@ -149,11 +148,11 @@ struct ToolLoadingView: View {
     var body: some View {
         VStack(spacing: 8) {
             if let error {
-                Image(systemName: "exclamationmark.triangle").font(.system(size: 22))
-                Text(error).font(.system(size: 12)).multilineTextAlignment(.center)
+                Icon("exclamationmark.triangle", size: 22)
+                Text(error).font(.ui(size: 12)).multilineTextAlignment(.center)
             } else {
                 ProgressView()
-                Text("Preparando la imagen…").font(.system(size: 12))
+                Text("Preparando la imagen…").font(.ui(size: 12))
             }
         }
         .foregroundStyle(error == nil ? Theme.textSecondary : Theme.danger)

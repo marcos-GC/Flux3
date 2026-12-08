@@ -28,28 +28,28 @@ struct GroundingControl: View {
         VStack(alignment: .leading, spacing: 6) {
             if !model.supportsGrounding {
                 Text("\(model.displayName) no consulta internet: si nombras un lugar o producto real, descríbelo o añade una foto de referencia.")
-                    .font(.system(size: 11))
+                    .font(.ui(size: 11))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else if model.supportsGroundingModes {
-                Text("Consultar referencias en internet").font(.system(size: 13))
+                Text("Consultar referencias en internet").font(.ui(size: 13))
                 Picker("", selection: $grounding) {
                     ForEach(GroundingMode.allCases) { Text($0.spanishName).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 Text(grounding.detail + " Útil con lugares, edificios, especies u objetos reales que nombres.")
-                    .font(.system(size: 11))
+                    .font(.ui(size: 11))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 Toggle(isOn: Binding(get: { grounding != .off }, set: { grounding = $0 ? .auto : .off })) {
-                    Text("Consultar referencias en internet").font(.system(size: 13))
+                    Text("Consultar referencias en internet").font(.ui(size: 13))
                 }
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 Text("El modelo busca en internet cómo son personas, lugares o productos reales que nombres.")
-                    .font(.system(size: 11))
+                    .font(.ui(size: 11))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -67,7 +67,7 @@ struct SeedControl: View {
         if model.supportsSeed {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text("Semilla").font(.system(size: 13))
+                    Text("Semilla").font(.ui(size: 13))
                     Spacer()
                     TextField("Aleatoria", text: Binding(
                         get: { seed.map(String.init) ?? "" },
@@ -80,16 +80,16 @@ struct SeedControl: View {
                     .frame(width: 120)
                     Button {
                         seed = Int.random(in: 0...999_999)
-                    } label: { Image(systemName: "dice") }
+                    } label: { Icon("dice") }
                         .buttonStyle(.borderless)
                         .help("Fijar una semilla al azar")
                 }
                 Stepper(value: $steps, in: Flux3KleinImageRequest.stepsRange) {
-                    Text("Pasos: \(steps)").font(.system(size: 13))
+                    Text("Pasos: \(steps)").font(.ui(size: 13))
                 }
                 .controlSize(.small)
                 Text("Menos pasos es más rápido pero con menos detalle (por defecto 16).")
-                    .font(.system(size: 11))
+                    .font(.ui(size: 11))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -106,19 +106,19 @@ struct ExactSizeControl: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Text("Tamaño exacto").font(.system(size: 13))
+                Text("Tamaño exacto").font(.ui(size: 13))
                 Spacer()
                 field("Ancho", $width)
                 Text("×").foregroundStyle(Theme.textSecondary)
                 field("Alto", $height)
                 if width != nil || height != nil {
-                    Button { width = nil; height = nil } label: { Image(systemName: "xmark.circle.fill") }
+                    Button { width = nil; height = nil } label: { Icon("xmark.circle.fill") }
                         .buttonStyle(.borderless)
                         .help("Usar proporción y resolución")
                 }
             }
             Text(note)
-                .font(.system(size: 11))
+                .font(.ui(size: 11))
                 .foregroundStyle(isInvalid ? Color.orange : Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -153,14 +153,14 @@ struct QualityModeControl: View {
     var body: some View {
         if model.supportsQualityMode {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Modo").font(.system(size: 13))
+                Text("Modo").font(.ui(size: 13))
                 Picker("", selection: $quality) {
                     ForEach(QualityMode.allCases) { Text($0.spanishName).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 Text(quality.detail)
-                    .font(.system(size: 11))
+                    .font(.ui(size: 11))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

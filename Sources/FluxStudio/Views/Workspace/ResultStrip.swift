@@ -15,8 +15,8 @@ struct ResultStrip: View {
             Button {
                 if let url = chooseImages(allowsMultiple: false).first { state.focus(url) }
             } label: {
-                Label("Abrir", systemImage: "folder.badge.plus")
-                    .font(.system(size: 12, weight: .medium))
+                Label { Text("Abrir") } icon: { Icon.image("folder.badge.plus", size: 12, weight: .medium) }
+                    .font(.ui(size: 12, weight: .medium))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 7)
                     .background(RoundedRectangle(cornerRadius: 8).fill(Theme.control))
@@ -34,8 +34,7 @@ struct ResultStrip: View {
                 ForEach(StripFilter.allCases) { filter in
                     let selected = state.stripFilter == filter
                     Button { state.stripFilter = filter } label: {
-                        Image(systemName: selected && filter == .favorites ? "star.fill" : filter.icon)
-                            .font(.system(size: 11, weight: .medium))
+                        Icon(selected && filter == .favorites ? "star.fill" : filter.icon, size: 11, weight: .medium)
                             .foregroundStyle(selected ? Theme.onAction : Theme.textPrimary)
                             .frame(maxWidth: .infinity)
                             .frame(height: 22)
@@ -88,11 +87,10 @@ struct ResultStrip: View {
                         }
                         if dayGroups.isEmpty && state.activeJobs.isEmpty && !state.isGenerating {
                             VStack(spacing: 6) {
-                                Image(systemName: state.stripFilter.icon)
-                                    .font(.system(size: 18, weight: .light))
+                                Icon(state.stripFilter.icon, size: 18, weight: .light)
                                 Text(history.isLoading ? "Cargando…" : state.stripFilter.emptyText)
                             }
-                            .font(.system(size: 11))
+                            .font(.ui(size: 11))
                             .multilineTextAlignment(.center)
                             .foregroundStyle(Theme.textSecondary)
                             .padding(.top, 24)
@@ -116,7 +114,7 @@ struct ResultStrip: View {
                 }
             }
         }
-        .background(Theme.surface)
+        .background(Theme.sidebar)
     }
 }
 
@@ -141,7 +139,7 @@ private struct DayHeader: View {
 
     var body: some View {
         Text(title.uppercased())
-            .font(.system(size: 10, weight: .semibold))
+            .font(.ui(size: 10, weight: .semibold))
             .tracking(0.6)
             .foregroundStyle(Theme.textSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -162,11 +160,10 @@ private struct StripThumb: View {
             if let thumbnail {
                 Image(nsImage: thumbnail).resizable().scaledToFit()
             } else if item.isVideo {
-                Image(systemName: "film").foregroundStyle(Theme.textSecondary)
+                Icon("film").foregroundStyle(Theme.textSecondary)
             }
             if item.isVideo {
-                Image(systemName: item.record.draftCaches?.isEmpty == false ? "hare.fill" : "play.fill")
-                    .font(.system(size: 9))
+                Icon(item.record.draftCaches?.isEmpty == false ? "hare.fill" : "play.fill", size: 9)
                     .foregroundStyle(.white)
                     .padding(5)
                     .background(Circle().fill(Color.black.opacity(0.55)))
@@ -175,7 +172,7 @@ private struct StripThumb: View {
             }
             if isNew {
                 Text("Nuevo")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.ui(size: 10, weight: .bold))
                     .foregroundStyle(Theme.onAction)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
@@ -231,8 +228,7 @@ private struct JobTile: View {
         .frame(height: 96)
         .overlay(alignment: .topTrailing) {
             Button { state.cancelJob(job.id) } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 8, weight: .bold))
+                Icon("xmark", size: 8, weight: .bold)
                     .foregroundStyle(.white)
                     .frame(width: 18, height: 18)
                     .background(Circle().fill(Color.black.opacity(0.6)))
@@ -249,8 +245,8 @@ private struct JobTile: View {
         ShimmerView(cornerRadius: 8)
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(ToolNames.display(job.label)).font(.system(size: 10, weight: .semibold)).lineLimit(1)
-                    Text(job.status).font(.system(size: 10)).lineLimit(1)
+                    Text(ToolNames.display(job.label)).font(.ui(size: 10, weight: .semibold)).lineLimit(1)
+                    Text(job.status).font(.ui(size: 10)).lineLimit(1)
                 }
                 .foregroundStyle(Theme.textPrimary)
                 .padding(5)
@@ -260,14 +256,13 @@ private struct JobTile: View {
     private var failed: some View {
         Button { showError = true } label: {
             VStack(spacing: 4) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 15))
+                Icon("exclamationmark.triangle.fill", size: 15)
                     .foregroundStyle(Theme.danger)
                 Text(ToolNames.display(job.label))
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.ui(size: 10, weight: .semibold))
                     .lineLimit(1)
                 Text("Ha fallado · ver")
-                    .font(.system(size: 10))
+                    .font(.ui(size: 10))
                     .foregroundStyle(Theme.textSecondary)
             }
             .foregroundStyle(Theme.textPrimary)
@@ -283,7 +278,7 @@ private struct JobTile: View {
             VStack(alignment: .leading, spacing: 10) {
                 SectionLabel("No se ha podido completar")
                 Text(job.error ?? "")
-                    .font(.system(size: 12))
+                    .font(.ui(size: 12))
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                 HStack {

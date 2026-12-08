@@ -11,7 +11,7 @@ struct SidebarView: View {
             Spacer().frame(height: 34)
 
             Text("F")
-                .font(.system(size: 15, weight: .bold))
+                .font(.ui(size: 15, weight: .bold))
                 .foregroundStyle(Theme.onAction)
                 .frame(width: 30, height: 30)
                 .background(Circle().fill(Theme.action))
@@ -50,23 +50,23 @@ struct SidebarView: View {
                 Divider().frame(width: 40)
                 VStack(spacing: 1) {
                     Text("GASTADO")
-                        .font(.system(size: 8, weight: .semibold))
+                        .font(.ui(size: 8, weight: .semibold))
                         .tracking(0.5)
                         .foregroundStyle(Theme.textSecondary)
                     if state.sessionCredits > 0 {
                         Text(formatCredits(state.sessionCredits))
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.ui(size: 11, weight: .semibold))
                             .monospacedDigit()
                         Text("créditos")
-                            .font(.system(size: 10))
+                            .font(.ui(size: 10))
                             .foregroundStyle(Theme.textSecondary)
                     }
                     if state.sessionFalDollars > 0 {
                         Text("≈ " + formatDollars(state.sessionFalDollars))
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(.ui(size: 10, weight: .semibold))
                             .monospacedDigit()
                         Text("fal.ai")
-                            .font(.system(size: 10))
+                            .font(.ui(size: 10))
                             .foregroundStyle(Theme.textSecondary)
                     }
                 }
@@ -87,7 +87,7 @@ struct SidebarView: View {
         .padding(.vertical, 14)
         .frame(width: 78)
         .frame(maxHeight: .infinity)
-        .background(Theme.surface)
+        .background(Theme.sidebar)
     }
 
     /// Por qué una herramienta no se puede usar ahora (nil = disponible).
@@ -125,7 +125,7 @@ private struct SidebarGroupLabel: View {
     init(_ text: String) { self.text = text }
     var body: some View {
         Text(text.uppercased())
-            .font(.system(size: 9, weight: .semibold))
+            .font(.ui(size: 9, weight: .semibold))
             .tracking(0.6)
             .foregroundStyle(Theme.textSecondary)
             .frame(width: 64, height: 16, alignment: .center)
@@ -146,19 +146,19 @@ private struct SidebarItem: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 3) {
-                Image(systemName: icon)
-                    .font(.system(size: 16, weight: isSelected ? .semibold : .regular))
+                Icon(icon, size: 16, weight: isSelected ? .medium : .regular)
                     .frame(height: 20)
                 Text(title)
-                    .font(.system(size: 10, weight: isSelected ? .semibold : .regular))
+                    .font(.ui(size: 10, weight: isSelected ? .medium : .regular))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(isSelected ? Theme.onAction : (disabled ? Theme.textSecondary.opacity(0.45) : Theme.textPrimary))
+            // Como en FLUX Studio de BFL: el elegido, sobre un crema algo más oscuro (no invertido).
+            .foregroundStyle(disabled ? Theme.textSecondary.opacity(0.45) : (isSelected ? Theme.textPrimary : Theme.textSecondary))
             .frame(width: 64, height: 46)
             .background(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(isSelected ? Theme.action : (hovering && !disabled ? Theme.hover : .clear))
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isSelected ? Theme.selection : (hovering && !disabled ? Theme.hover : .clear))
             )
             .contentShape(Rectangle())
         }
