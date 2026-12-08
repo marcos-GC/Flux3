@@ -249,9 +249,12 @@ final class AppState: ObservableObject {
         imageParams.adapt(to: model)
         preciseEdit.adapt(to: model)
         collage.adapt(to: model)
-        // Con Nano Banana no existen Vídeo, Borrar, Ampliar, Enfocar ni Probador: se vuelve a Generar
-        // (salvo que haya un vídeo abierto, que solo se puede ver en Vídeo).
-        if model.isGoogle, !tool.worksWithNanoBanana, !VideoModel.isVideo(focusedURL) { tool = .generate }
+        // Con Nano Banana no existen Vídeo, Borrar, Ampliar, Enfocar ni Probador: desde un modo de
+        // edición se pasa a Editar (misma imagen) y desde Vídeo, a Generar (salvo que haya un vídeo
+        // abierto, que solo se puede ver en Vídeo).
+        if model.isGoogle, !tool.worksWithNanoBanana, !VideoModel.isVideo(focusedURL) {
+            tool = WorkspaceTool.editModes.contains(tool) ? .edit : .generate
+        }
         if model.isGoogle, !settings.hasGoogleKey {
             alert = AppAlert(title: "Falta la API key de Google",
                              message: "Nano Banana 3 usa la API de Gemini, con su propia clave. Créala en Google AI Studio (aistudio.google.com/apikey) y pégala en Ajustes.",
@@ -496,6 +499,8 @@ final class AppState: ObservableObject {
             }
             jobRetries[jobID] = { [weak self] in
                 Task {
+                    // Con la clave y la región de ahora: puede que el fallo fuera la clave y ya esté cambiada.
+                    let client = (try? self?.settings.makeJobClient(for: endpoint)) ?? client
                     _ = try? await self?.runJob(
                         client: client, endpoint: endpoint, body: body, modelName: modelName, prefix: prefix,
                         index: index, prompt: prompt, sentPrompt: sentPrompt, parameters: parameters,
@@ -952,6 +957,16 @@ final class AppState: ObservableObject {
         case .tryOn: tool = .tryOn
         case .video: tool = .video
         default: tool = .generate
+        }
+        // Con Nano Banana, las herramientas que solo tiene FLUX están apagadas también desde «Enviar a».
+        if imageModel.isGoogle, !tool.worksWithNanoBanana {
+            notice = "\(tool.title) solo funciona con FLUX: cambia de motor arriba, en la barra lateral."
+            return
+        }
+        // «A vídeo» con otra imagen: el fotograma inicial es esta, no la que se envió antes.
+        if tool == .video, !VideoModel.isVideo(url), !video.keyframes.contains(where: { $0.url == url }) {
+            if video.keyframes.count == 1 { video.keyframes.removeAll() }
+            video.addKeyframes([url])
         }
         focus(url, tool: tool)
     }

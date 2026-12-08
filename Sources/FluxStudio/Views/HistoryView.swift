@@ -27,7 +27,8 @@ struct HistoryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            // Por encima de la rejilla, para que el menú del filtro no quede tapado.
+            header.zIndex(1)
             if history.items.isEmpty && !history.isLoading {
                 empty(icon: "clock", title: "Todavía no hay nada guardado",
                       detail: "Los resultados aparecerán aquí. Se guardan en \(settings.outputFolder.path).")
@@ -97,7 +98,8 @@ struct HistoryView: View {
                 options: [Self.allModels] + history.models,
                 selection: $model,
                 label: { $0 },
-                menuEdge: .bottom
+                menuEdge: .bottom,
+                labeled: true
             )
 
             Button { onlyFavorites.toggle() } label: {
@@ -244,8 +246,10 @@ private struct HistoryDetailView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Button("Abrir en el Estudio") { close(); state.focus(item.fileURL) }
                             .keyboardShortcut(.defaultAction)
-                        Button("Reutilizar prompt y parámetros") { close(); state.reuse(item.record) }
-                        Button("Usar como referencia") { close(); state.useAsReference(item.fileURL) }
+                        if !VideoModel.isVideo(item.fileURL) {
+                            Button("Reutilizar prompt y parámetros") { close(); state.reuse(item.record) }
+                            Button("Usar como referencia") { close(); state.useAsReference(item.fileURL) }
+                        }
                         Menu("Enviar a…") {
                             SendToButtons(fileURL: item.fileURL) { close() }
                         }

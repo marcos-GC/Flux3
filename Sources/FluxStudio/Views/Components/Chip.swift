@@ -70,9 +70,10 @@ struct Chip: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(tip ?? text)
-        .background(Capsule().fill(isActive ? Theme.selection : Theme.control))
-        .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1))
-        .foregroundStyle(Theme.textPrimary)
+        // Activo en oscuro: sin texto, el estado (sí/no) tiene que verse de un vistazo, también en modo oscuro.
+        .background(Capsule().fill(isActive ? Theme.action : Theme.control))
+        .overlay(Capsule().strokeBorder(isActive ? Color.clear : Theme.border, lineWidth: 1))
+        .foregroundStyle(isActive ? Theme.onAction : Theme.textPrimary)
         .contentShape(Capsule())
         .hoverTip(hasIcon && !hidesTip ? (tip ?? text) : "")
     }
@@ -131,6 +132,10 @@ struct ChipPicker<Value: Hashable>: View {
     var iconOnly: Bool
     var showsChevron: Bool
     var menuEdge: VerticalEdge
+    /// El chip se marca (oscuro) cuando el valor elegido «está encendido» (p. ej. internet activado).
+    var isOn: ((Value) -> Bool)?
+    /// Icono y valor elegido a la vista (fuera de las barras).
+    var labeled: Bool
     @State private var isOpen = false
 
     init(
@@ -147,7 +152,9 @@ struct ChipPicker<Value: Hashable>: View {
         columns: Int = 1,
         iconOnly: Bool = false,
         showsChevron: Bool = false,
-        menuEdge: VerticalEdge = .top
+        menuEdge: VerticalEdge = .top,
+        isOn: ((Value) -> Bool)? = nil,
+        labeled: Bool = false
     ) {
         self.icon = icon
         self.title = title
@@ -163,13 +170,15 @@ struct ChipPicker<Value: Hashable>: View {
         self.iconOnly = iconOnly
         self.showsChevron = showsChevron
         self.menuEdge = menuEdge
+        self.isOn = isOn
+        self.labeled = labeled
     }
 
     var body: some View {
         Button { isOpen.toggle() } label: {
-            Chip(icon: icon, text: (chipLabel ?? label)(selection), isActive: isOpen, compact: .textOnly,
-                 glyph: glyph?(selection), iconOnly: iconOnly, showsChevron: showsChevron,
-                 tip: "\(title): \(label(selection))", hidesTip: isOpen)
+            Chip(icon: icon, text: (chipLabel ?? label)(selection), isActive: isOpen || (isOn?(selection) ?? false),
+                 compact: .textOnly, glyph: glyph?(selection), iconOnly: iconOnly, showsChevron: showsChevron,
+                 tip: "\(title): \(label(selection))", hidesTip: isOpen, labeled: labeled)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(title): \(label(selection))")

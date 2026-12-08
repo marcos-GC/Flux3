@@ -35,7 +35,7 @@ struct SidebarView: View {
                         }
                     }
                     Divider().padding(.horizontal, 4).padding(.vertical, 6)
-                    AssistantSidebarItem(store: state.assistant)
+                    AssistantSidebarItem(store: state.assistant) { state.mode = .generate }
                 }
             }
 
@@ -120,11 +120,14 @@ func formatCredits(_ value: Double) -> String {
 /// Abre o cierra el panel del Asistente de prompts.
 private struct AssistantSidebarItem: View {
     @ObservedObject var store: AssistantStore
+    var onOpen: () -> Void = {}
 
     var body: some View {
         SidebarItem(icon: "bubble.left.and.text.bubble.right", title: "Asistente", isSelected: store.isOpen,
                     help: "Asistente de prompts con Claude: analiza imágenes y escribe prompts de FLUX contigo (⌘L)") {
             withAnimation(.easeOut(duration: 0.18)) { store.isOpen.toggle() }
+            // El panel vive en el Estudio: desde Historial, Prompts o Ajustes se vuelve a él.
+            if store.isOpen { onOpen() }
         }
     }
 }

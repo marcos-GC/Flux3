@@ -374,6 +374,10 @@ final class CollageModel: ObservableObject {
     func setBase(_ url: URL) {
         guard let cg = ImageEncoder.thumbnail(fileURL: url, maxPixelSize: Self.maxBaseSide) else { return }
         let newBase = CollageBase(url: url, cgImage: cg)
+        // Lo que estuviera separándose era de la foto anterior. La cámara leída también: si la foto nueva
+        // mide lo mismo se daría por buena (con otro tamaño ya deja de valer sola, y vuelve al deshacer).
+        cancelTextSplit()
+        if let base, base.cgImage.width == cg.width, base.cgImage.height == cg.height { forgetRoomCamera() }
         split = nil
         inpaint = nil
         expand = nil
@@ -418,8 +422,11 @@ final class CollageModel: ObservableObject {
     }
 
     /// Collage nuevo y vacío (el anterior queda guardado en «Collages guardados»).
-    func reset() {
-        flushSave()
+    func reset(save: Bool = true) {
+        // Tras mandarlo a la Papelera no se guarda: volvería a aparecer.
+        if save { flushSave() }
+        cancelTextSplit()
+        forgetRoomCamera()
         base = nil
         baseHistory = []
         layers = []
@@ -459,6 +466,8 @@ final class CollageModel: ObservableObject {
             resolution = newModel.convertResolution(resolution, forEdit: true)
         }
         safety = SafetyTolerance.clamp(safety, for: newModel.endpoint)
+        // Al volver a FLUX, separar vuelve a su motor (el de Nano Banana se eligió solo al abrir con ese modelo).
+        if !newModel.isGoogle, splitEngine.isGoogle { splitEngine = .sam3 }
     }
 
     // MARK: Capas
@@ -750,7 +759,7 @@ final class CollageModel: ObservableObject {
                 }.value
                 let camera = found?.0
                 // Si mientras tanto se ha cambiado la foto base, el resultado ya no vale.
-                guard self.base?.fileName == fileName || (self.base?.cgImage.width == image.width && self.base?.cgImage.height == image.height) else { return }
+                guard self.base?.fileName == fileName else { return }
                 guard let camera else {
                     state.alert = AppAlert(
                         title: "No se ha encontrado el suelo",
@@ -2681,6 +2690,8 @@ extension CollageModel {
     /// Abre un collage guardado (el actual queda guardado antes).
     func open(_ summary: CollageProjectSummary, state: AppState) {
         flushSave()
+        cancelTextSplit()
+        forgetRoomCamera()
         let folder = summary.url
         guard let data = try? Data(contentsOf: folder.appendingPathComponent(CollageProjectFile.fileName)),
               let file = try? CollageProjectFile.decode(data),

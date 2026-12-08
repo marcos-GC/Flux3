@@ -154,6 +154,8 @@ class BaseToolModel: ObservableObject {
 
     func load(_ url: URL) {
         willChangeInput()
+        // Fuera la imagen anterior ya: si no, mientras carga la nueva (o si falla) se enviaría la vieja.
+        input = nil
         isLoading = true
         loadingURL = url
         Task {
