@@ -101,13 +101,13 @@ struct HistoryView: View {
             )
 
             Button { onlyFavorites.toggle() } label: {
-                Chip(icon: onlyFavorites ? "star.fill" : "star", text: "Favoritas", isActive: onlyFavorites)
+                Chip(icon: onlyFavorites ? "star.fill" : "star", text: "Favoritas", isActive: onlyFavorites, labeled: true)
             }
             .buttonStyle(.plain)
             .help("Ver solo las imágenes marcadas con la estrella")
 
             Button { history.reload(force: true) } label: {
-                Chip(icon: "arrow.clockwise", text: "Actualizar")
+                Chip(icon: "arrow.clockwise", text: "Actualizar", labeled: true)
             }
             .buttonStyle(.plain)
             .help("Volver a leer la carpeta de salida")

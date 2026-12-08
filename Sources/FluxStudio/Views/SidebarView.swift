@@ -11,12 +11,13 @@ struct SidebarView: View {
             Spacer().frame(height: 34)
 
             EngineSwitch()
-                .padding(.bottom, 10)
+                .padding(.bottom, 8)
 
-            SidebarItem(icon: "plus.square", title: "Nuevo", isSelected: false,
+            SidebarItem(icon: "plus.square", title: "Nuevo", isSelected: false, shortcut: "⌘N", outlined: true,
                         help: "Empezar de cero: sin imagen, prompt ni referencias (⌘N)") {
                 state.requestNew()
             }
+            .padding(.bottom, 6)
             // Si la ventana es baja, las herramientas se desplazan en vez de salirse.
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(spacing: 4) {
@@ -33,48 +34,9 @@ struct SidebarView: View {
                             state.selectTool(tool)
                         }
                     }
-                    Divider().frame(width: 40).padding(.vertical, 4)
+                    Divider().padding(.horizontal, 4).padding(.vertical, 6)
                     AssistantSidebarItem(store: state.assistant)
                 }
-            }
-
-            if state.sessionCredits > 0 || state.sessionFalDollars > 0 || state.sessionGoogleDollars > 0 {
-                // Separado de las herramientas (que se desplazan si la ventana es baja) y con su título.
-                Divider().frame(width: 40)
-                VStack(spacing: 1) {
-                    Text("GASTADO")
-                        .font(.ui(size: 8, weight: .semibold))
-                        .tracking(0.5)
-                        .foregroundStyle(Theme.textSecondary)
-                    if state.sessionCredits > 0 {
-                        Text(formatCredits(state.sessionCredits))
-                            .font(.ui(size: 11, weight: .semibold))
-                            .monospacedDigit()
-                        Text("créditos")
-                            .font(.ui(size: 10))
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                    if state.sessionGoogleDollars > 0 {
-                        Text(formatDollars(state.sessionGoogleDollars))
-                            .font(.ui(size: 10, weight: .semibold))
-                            .monospacedDigit()
-                        Text("Google")
-                            .font(.ui(size: 10))
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                    if state.sessionFalDollars > 0 {
-                        Text("≈ " + formatDollars(state.sessionFalDollars))
-                            .font(.ui(size: 10, weight: .semibold))
-                            .monospacedDigit()
-                        Text("fal.ai")
-                            .font(.ui(size: 10))
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                }
-                .foregroundStyle(Theme.textPrimary)
-                .help("Gastado en esta sesión: créditos de BFL (1 crédito = 0,01 $); aparte, lo de Google por Nano Banana 3 (calculado con el consumo que devuelve su API) y lo estimado en fal.ai (fal no devuelve el importe exacto).")
-                .accessibilityElement(children: .combine)
-                .padding(.vertical, 4)
             }
 
             SidebarGroupLabel("Biblioteca")
@@ -84,11 +46,46 @@ struct SidebarView: View {
                         isSelected: state.mode == .library, help: "Prompts guardados con su título y explicación (⇧⌘P)") { state.mode = .library }
             SidebarItem(icon: AppMode.settings.icon, title: AppMode.settings.title,
                         isSelected: state.mode == .settings, help: "Ajustes: API key, región, carpeta y apariencia (⌘,)") { state.mode = .settings }
+
+            if state.sessionCredits > 0 || state.sessionFalDollars > 0 || state.sessionGoogleDollars > 0 {
+                Divider().padding(.horizontal, 4).padding(.top, 6)
+                VStack(spacing: 3) {
+                    if state.sessionCredits > 0 {
+                        spentRow("Gastado", "\(formatCredits(state.sessionCredits)) créditos")
+                    }
+                    if state.sessionGoogleDollars > 0 {
+                        spentRow("Google", formatDollars(state.sessionGoogleDollars))
+                    }
+                    if state.sessionFalDollars > 0 {
+                        spentRow("fal.ai", "≈ " + formatDollars(state.sessionFalDollars))
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 8)
+                .help("Gastado en esta sesión: créditos de BFL (1 crédito = 0,01 $); aparte, lo de Google por Nano Banana 3 (calculado con el consumo que devuelve su API) y lo estimado en fal.ai (fal no devuelve el importe exacto).")
+                .accessibilityElement(children: .combine)
+            }
         }
         .padding(.vertical, 14)
-        .frame(width: 78)
+        .padding(.horizontal, 12)
+        .frame(width: Theme.sidebarWidth)
         .frame(maxHeight: .infinity)
         .background(Theme.sidebar)
+    }
+
+    /// Una línea del gasto de la sesión: etiqueta a la izquierda, importe en monoespaciada a la derecha.
+    private func spentRow(_ label: String, _ value: String) -> some View {
+        HStack(spacing: 6) {
+            Text(label.uppercased())
+                .font(.mono(size: 10, weight: .medium))
+                .tracking(0.8)
+                .foregroundStyle(Theme.textSecondary)
+            Spacer(minLength: 4)
+            Text(value)
+                .font(.mono(size: 11))
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+        }
     }
 
     /// Por qué una herramienta no se puede usar ahora (nil = disponible).
@@ -139,37 +136,33 @@ private struct EngineSwitch: View {
     @EnvironmentObject private var settings: SettingsStore
 
     var body: some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 4) {
-                ForEach(ImageModel.Provider.allCases) { provider in
-                    let selected = settings.provider == provider
-                    Button { state.selectProvider(provider) } label: {
-                        Group {
-                            if provider == .flux {
-                                Text("F").font(.ui(size: 14, weight: .bold))
-                            } else {
-                                AppIcon(name: AppIcon.nanoBanana, size: 15, weight: .semibold)
-                            }
+        // Dos píldoras con icono y nombre; la elegida, en oscuro.
+        HStack(spacing: 5) {
+            ForEach(ImageModel.Provider.allCases) { provider in
+                let selected = settings.provider == provider
+                Button { state.selectProvider(provider) } label: {
+                    HStack(spacing: 4) {
+                        if provider == .nanoBanana {
+                            AppIcon(name: AppIcon.nanoBanana, size: 12, weight: .medium)
                         }
-                        .foregroundStyle(selected ? Theme.onAction : Theme.textPrimary)
-                        .frame(width: 30, height: 30)
-                        .background(Circle().fill(selected ? Theme.action : Theme.control))
-                        .overlay(Circle().strokeBorder(selected ? Color.clear : Theme.border, lineWidth: 1))
-                        .contentShape(Circle())
+                        Text(provider.displayName)
+                            .font(.ui(size: 12, weight: selected ? .medium : .regular))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
-                    .buttonStyle(.plain)
-                    .help(help(provider))
-                    .accessibilityLabel("Motor \(provider.displayName)")
-                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .foregroundStyle(selected ? Theme.onAction : Theme.textSecondary)
+                    .padding(.horizontal, provider == .flux ? 12 : 9)
+                    .frame(height: 30)
+                    .background(Capsule().fill(selected ? Theme.action : Theme.control))
+                    .overlay(Capsule().strokeBorder(selected ? Color.clear : Theme.border, lineWidth: 1))
+                    .contentShape(Capsule())
                 }
+                .buttonStyle(.plain)
+                .help(help(provider))
+                .accessibilityLabel("Motor \(provider.displayName)")
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
-            Text(settings.provider.displayName)
-                .font(.ui(size: 9, weight: .semibold))
-                .tracking(0.3)
-                .foregroundStyle(Theme.textSecondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(width: 70)
+            Spacer(minLength: 0)
         }
     }
 
@@ -191,40 +184,62 @@ private struct SidebarGroupLabel: View {
     init(_ text: String) { self.text = text }
     var body: some View {
         Text(text.uppercased())
-            .font(.ui(size: 9, weight: .semibold))
-            .tracking(0.6)
+            .font(.mono(size: 10, weight: .medium))
+            .tracking(0.8)
             .foregroundStyle(Theme.textSecondary)
-            .frame(width: 64, height: 16, alignment: .center)
-            .padding(.top, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.top, 8)
+            .padding(.bottom, 2)
             .accessibilityAddTraits(.isHeader)
     }
 }
 
+/// Fila de la barra lateral, como en FLUX Studio de BFL: icono y nombre en línea.
 private struct SidebarItem: View {
     let icon: String
     let title: String
     let isSelected: Bool
     var disabled = false
+    /// Atajo que se enseña a la derecha («⌘N»).
+    var shortcut: String?
+    /// Con borde y fondo claro (el botón «Nuevo»).
+    var outlined = false
     var help = ""
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 3) {
-                Icon(icon, size: 16, weight: isSelected ? .medium : .regular)
-                    .frame(height: 20)
+            HStack(spacing: 11) {
+                Icon(icon, size: 15, weight: isSelected ? .medium : .regular)
+                    .frame(width: 20)
                 Text(title)
-                    .font(.ui(size: 10, weight: isSelected ? .medium : .regular))
+                    .font(.ui(size: 14, weight: isSelected ? .medium : .regular))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 4)
+                if let shortcut {
+                    Text(shortcut)
+                        .font(.mono(size: 10))
+                        .foregroundStyle(Theme.textSecondary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Theme.hover))
+                }
             }
-            // Como en FLUX Studio de BFL: el elegido, sobre un crema algo más oscuro (no invertido).
-            .foregroundStyle(disabled ? Theme.textSecondary.opacity(0.45) : (isSelected ? Theme.textPrimary : Theme.textSecondary))
-            .frame(width: 64, height: 46)
+            // El elegido, sobre un crema algo más oscuro (no invertido).
+            .foregroundStyle(disabled ? Theme.textSecondary.opacity(0.45)
+                             : (isSelected || outlined ? Theme.textPrimary : Theme.textSecondary))
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(isSelected ? Theme.selection : (hovering && !disabled ? Theme.hover : .clear))
+                    .fill(isSelected ? Theme.selection
+                          : (hovering && !disabled ? Theme.hover : (outlined ? Theme.control : .clear)))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(outlined ? Theme.border : .clear, lineWidth: 1)
             )
             .contentShape(Rectangle())
         }

@@ -12,52 +12,69 @@ extension EnvironmentValues {
     }
 }
 
-/// Chip de la barra de prompt (icono + texto), en píldora fina como en FLUX Studio de BFL.
+/// Chip de la barra de prompt, como en FLUX Studio de BFL: un botón redondo con solo el icono.
+/// Su nombre (o el valor elegido) sale en una nube oscura al pasar el ratón. Sin icono ni
+/// dibujo propio, queda como píldora con el texto; con `labeled`, icono y texto.
 struct Chip: View {
     enum Compact { case iconOnly, textOnly }
 
     let icon: String?
     let text: String
     var isActive = false
-    /// Qué se conserva cuando falta sitio: el icono (acciones) o el texto (valores elegidos).
+    /// Se conserva para el código que lo indica; todos los chips con icono van ya sin texto.
     var compact: Compact = .iconOnly
     /// Dibujo propio en vez del icono (rejilla de cantidad, forma de la proporción…).
     var glyph: MenuGlyph?
-    /// Solo el icono (el texto queda para la accesibilidad y la ayuda).
+    /// Se conserva para el código que lo indica (ver `compact`).
     var iconOnly = false
-    /// Flecha hacia abajo tras el texto (el selector de modelo).
+    /// Flecha hacia abajo tras el texto (solo en chips sin icono).
     var showsChevron = false
-    @Environment(\.compactBars) private var compactBars
+    /// Texto de la nube; por defecto, `text`.
+    var tip: String?
+    /// Sin nube (p. ej. mientras su menú está abierto, que lo taparía).
+    var hidesTip = false
+    /// Icono y texto juntos: para botones fuera de las barras (Historial, Prompts, pantallas vacías),
+    /// donde no hay que ahorrar sitio.
+    var labeled = false
 
     var body: some View {
-        let hasIcon = icon != nil || glyph != nil
-        let showIcon = hasIcon && !(compactBars && compact == .textOnly && !iconOnly)
-        let showText = !iconOnly && !(compactBars && compact == .iconOnly && hasIcon)
-        HStack(spacing: 5) {
-            if showIcon {
-                if let glyph {
-                    GlyphView(glyph: glyph, size: 12)
-                } else if let icon {
+        let hasIcon = (icon != nil || glyph != nil) && !labeled
+        Group {
+            if labeled, let icon {
+                HStack(spacing: 6) {
                     Icon(icon, size: 12)
+                    Text(text).font(.ui(size: 12)).lineLimit(1)
                 }
-            }
-            if showText {
-                Text(text).font(.ui(size: 12)).lineLimit(1)
-                if showsChevron {
-                    Icon("chevron.down", size: 9)
-                        .foregroundStyle(Theme.textSecondary)
+                .padding(.horizontal, 11)
+                .frame(height: 30)
+            } else if hasIcon {
+                Group {
+                    if let glyph {
+                        GlyphView(glyph: glyph, size: 13)
+                    } else if let icon {
+                        Icon(icon, size: 13)
+                    }
                 }
+                .frame(width: 30, height: 30)
+            } else {
+                HStack(spacing: 5) {
+                    Text(text).font(.ui(size: 12)).lineLimit(1)
+                    if showsChevron {
+                        Icon("chevron.down", size: 9)
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 30)
             }
         }
-        .frame(minWidth: showText ? nil : 14, minHeight: 16)
-        .padding(.horizontal, showText ? 9 : 6)
-        .padding(.vertical, 5)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(text)
+        .accessibilityLabel(tip ?? text)
         .background(Capsule().fill(isActive ? Theme.selection : Theme.control))
         .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1))
         .foregroundStyle(Theme.textPrimary)
         .contentShape(Capsule())
+        .hoverTip(hasIcon && !hidesTip ? (tip ?? text) : "")
     }
 }
 
@@ -151,10 +168,10 @@ struct ChipPicker<Value: Hashable>: View {
     var body: some View {
         Button { isOpen.toggle() } label: {
             Chip(icon: icon, text: (chipLabel ?? label)(selection), isActive: isOpen, compact: .textOnly,
-                 glyph: glyph?(selection), iconOnly: iconOnly, showsChevron: showsChevron)
+                 glyph: glyph?(selection), iconOnly: iconOnly, showsChevron: showsChevron,
+                 tip: "\(title): \(label(selection))", hidesTip: isOpen)
         }
         .buttonStyle(.plain)
-        .help(title)
         .accessibilityLabel("\(title): \(label(selection))")
         .floatingMenu(isPresented: $isOpen, edge: menuEdge) {
             MenuOptionList(

@@ -88,7 +88,7 @@ private struct PromptBarContent: View {
                 )
 
                 ChipPicker(
-                    icon: nil,
+                    icon: "viewfinder",
                     title: "Resolución",
                     options: settings.imageModel.resolutions,
                     selection: $state.imageParams.resolution,
@@ -173,7 +173,7 @@ private struct PromptBarContent: View {
         Button { state.requestGenerate() } label: {
             Icon("arrow.up", size: 14, weight: .medium)
                 .foregroundStyle(state.canGenerate ? Theme.onAction : Theme.textSecondary)
-                .frame(width: 32, height: 32)
+                .frame(width: 36, height: 36)
                 .background(Circle().fill(state.canGenerate ? Theme.action : Theme.hover))
         }
         .buttonStyle(.plain)

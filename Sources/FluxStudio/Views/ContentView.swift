@@ -22,7 +22,7 @@ struct ContentView: View {
         }
         .background(Theme.background)
         .ignoresSafeArea()
-        .frame(minWidth: 1000, minHeight: 720)
+        .frame(minWidth: 1100, minHeight: 720)
         .tint(Theme.textPrimary)
         .confirmationDialog("¿Empezar de cero?", isPresented: $state.confirmNew) {
             Button("Empezar de cero", role: .destructive) { state.startFresh() }
