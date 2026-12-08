@@ -426,6 +426,11 @@ private struct StudioToolbar: View {
             if let url = state.focusedURL {
                 let record = history.record(for: url)
                 let isVideo = VideoModel.isVideo(url)
+                // En Borrar, Ampliar y Enfocar: los modos de Editar, para cambiar de uno a otro.
+                if !isVideo, state.compareURL == nil, WorkspaceTool.editModes.contains(state.tool) {
+                    EditModeSwitcher()
+                    divider
+                }
                 if state.compareURL != nil {
                     ToolIconButton(icon: "arrow.left.arrow.right", help: "Intercambiar: cambiar de lado las dos imágenes") {
                         state.swapCompare()

@@ -24,11 +24,35 @@ enum WorkspaceTool: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// Grupos de la barra lateral: lo que crea algo nuevo y lo que retoca la imagen seleccionada.
+    /// Grupos del menú Herramientas (todas, con su atajo ⌘1…⌘8).
     static let groups: [ToolGroup] = [
         ToolGroup(title: "Crear", tools: [.generate, .collage, .video]),
         ToolGroup(title: "Retocar", tools: [.edit, .erase, .outpaint, .deblur, .tryOn]),
     ]
+
+    /// Grupos de la barra lateral, más corta: Borrar, Ampliar y Enfocar viven dentro de Editar.
+    static let sidebarGroups: [ToolGroup] = [
+        ToolGroup(title: "Crear", tools: [.generate, .collage, .video]),
+        ToolGroup(title: "Retocar", tools: [.edit, .tryOn]),
+    ]
+
+    /// Modos de Editar, en la barra estrecha de encima de la caja. Cada uno usa su propia API
+    /// de BFL (Borrar, Ampliar y Enfocar son más baratas que editar con el modelo de imagen).
+    static let editModes: [WorkspaceTool] = [.edit, .erase, .outpaint, .deblur]
+
+    /// Herramienta que se marca en la barra lateral (los modos de Editar marcan «Editar»).
+    var sidebarTool: WorkspaceTool { Self.editModes.contains(self) ? .edit : self }
+
+    /// Ayuda de cada modo de Editar.
+    var editModeHelp: String {
+        switch self {
+        case .edit: return "Editar: describe un cambio, marca regiones con cajas o pinta la zona que debe cambiar"
+        case .erase: return "Borrar: pinta encima de un objeto para quitarlo (API de borrado, más barata que editar)"
+        case .outpaint: return "Ampliar: extender la imagen más allá de sus bordes o cambiar su proporción"
+        case .deblur: return "Enfocar: quitar el desenfoque de la imagen (de un clic, sin prompt)"
+        default: return help
+        }
+    }
 
     /// Número del atajo ⌘1…⌘9.
     var shortcutNumber: Int { (Self.allCases.firstIndex(of: self) ?? 0) + 1 }

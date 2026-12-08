@@ -26,6 +26,8 @@ struct EditToolbar: View {
 
     var body: some View {
         HStack(spacing: 0) {
+            EditModeSwitcher()
+            divider
             if canGoToOriginal {
                 ToolIconButton(icon: "backward.end", label: "Original",
                                help: "Original: volver a la imagen antes de editarla (⌘↑). Las ediciones siguen en la tira.") {
