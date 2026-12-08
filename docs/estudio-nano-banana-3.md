@@ -86,6 +86,42 @@ Api-Revision: 2026-05-20
 - La interacción trae `id`, para encadenar la siguiente, y `status` (`completed` o un error de contenido).
 - ⚠️ 🔬 La documentación no muestra una respuesta JSON completa. No queda claro cómo viene el uso de tokens, que permitiría calcular el coste exacto, ni cuánto tiempo guarda Google las interacciones para `previous_interaction_id`. Hay que comprobarlo con una petición real antes de escribir el decodificador definitivo.
 
+### 2.2.1 Comprobado con una petición real (8-12-2026)
+
+Petición: `POST /v1beta/interactions` con la clave en `x-goog-api-key` y `Api-Revision: 2026-05-20`. Generó 1K en 3:2 con `thinking_level: minimal` y `response_format` como objeto `{"type":"image", …}`.
+
+- **Acceso:**
+  - la clave de AI Studio da acceso a `gemini-nano-banana-3` y la facturación funciona (`service_tier: "standard"`);
+  - el listado de modelos (`GET /v1beta/models`) lo muestra como «Nano Banana 3», versión 3.0, con `thinking: true`;
+  - en `supportedGenerationMethods` solo anuncia `generateContent`, `countTokens` y `batchGenerateContent`, pero Interactions funciona igual.
+- **Tiempo:** **8 s** en total en 1K.
+- **Resultado:** PNG RGB de **1248×832** (3:2), de unos 2 MB.
+- **Respuesta (JSON):**
+
+  ```
+  { "id": "v1_…", "object": "interaction", "model": "gemini-nano-banana-3",
+    "status": "completed", "service_tier": "standard", "created": "…", "updated": "…",
+    "usage": { "total_input_tokens": 69, "total_output_tokens": 1120,
+               "output_tokens_by_modality": [{"modality":"image","tokens":1120}],
+               "total_thought_tokens": 361, "total_cached_tokens": 0,
+               "total_tool_use_tokens": 0, "total_tokens": 1550, … },
+    "steps": [
+      { "type": "thought", "signature": "<base64>" },
+      { "type": "model_output",
+        "content": [ { "type": "image", "mime_type": "image/png", "data": "<base64>" } ] } ] }
+  ```
+
+- **El coste exacto se puede calcular** con `usage`:
+  - entrada × 1,50 $/M;
+  - (`total_thought_tokens` + salida de texto) × 7,50 $/M;
+  - salida de imagen × 30 $/M.
+
+  Esta prueba costó ≈ 0,0001 + 0,0027 + 0,0336 = **0,036 $**. El razonamiento añade un 8 % aunque sea `minimal`.
+- ⚠️ **La firma del razonamiento (`steps[0].signature`) pesa unos 4,9 MB**, casi el doble que la propia imagen: la respuesta entera fueron 7,6 MB. Consecuencias para la app:
+  - decodificar en streaming o, como mínimo, fuera del hilo principal;
+  - **no guardar la firma** en el `.json` del historial;
+  - para encadenar ediciones, usar `previous_interaction_id`, que no requiere reenviar la firma.
+
 ### 2.3 Límites
 
 - **Referencias:** hasta **14**: 10 de objeto y 4 de personaje. La app ahora mismo limita a 10.
