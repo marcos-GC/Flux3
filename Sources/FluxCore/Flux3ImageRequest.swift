@@ -257,6 +257,8 @@ public struct FluxImageOptions: Sendable, Equatable {
     /// Solo Klein: semilla para repetir un resultado y pasos (1–16, menos = más rápido).
     public var seed: Int?
     public var steps: Int?
+    /// Solo Nano Banana 3: fondo transparente (PNG con canal alfa).
+    public var transparentBackground = false
 
     public init(aspectRatio: String = "auto", resolution: String = "1k",
                 safetyTolerance: Int = SafetyTolerance.defaultValue, grounding: GroundingMode = .auto,
@@ -280,6 +282,7 @@ public enum FluxImageRequest: Encodable, Sendable, Equatable {
     case flux3(Flux3ImageRequest)
     case flux31(Flux31ImageRequest)
     case klein(Flux3KleinImageRequest)
+    case nanoBanana(NanoBananaRequest)
 
     public var endpoint: BFLEndpoint { model.endpoint }
 
@@ -288,6 +291,7 @@ public enum FluxImageRequest: Encodable, Sendable, Equatable {
         case .flux3: return .flux3
         case .flux31: return .flux31
         case .klein: return .klein
+        case .nanoBanana: return .nanoBanana3
         }
     }
 
@@ -296,6 +300,7 @@ public enum FluxImageRequest: Encodable, Sendable, Equatable {
         case .flux3(let r): try r.encode(to: encoder)
         case .flux31(let r): try r.encode(to: encoder)
         case .klein(let r): try r.encode(to: encoder)
+        case .nanoBanana(let r): try r.encode(to: encoder)
         }
     }
 }
@@ -329,6 +334,16 @@ extension ImageModel {
                 safetyTolerance: options.safetyTolerance, seed: options.seed, steps: options.steps,
                 outputFormat: options.outputFormat, width: options.width, height: options.height
             ))
+        case .nanoBanana3:
+            // Las cajas de Editar van dentro del prompt (como en FLUX 3), con la leyenda de coordenadas.
+            let ratio = convertAspectRatio(options.aspectRatio)
+            return .nanoBanana(NanoBananaRequest(
+                prompt: NanoBanana.promptWithBoxLegend(prompt), images: images, mask: mask,
+                aspectRatio: ratio == "auto" ? nil : ratio,
+                imageSize: NanoBanana.imageSize(convertResolution(options.resolution, forEdit: !images.isEmpty)),
+                outputFormat: options.outputFormat, transparentBackground: options.transparentBackground,
+                thinkingLevel: NanoBanana.thinkingLevel(options.quality), searches: options.grounding != .off
+            ))
         }
     }
 }
@@ -346,6 +361,8 @@ public struct Flux3ImageSettings: Equatable, Sendable {
     /// Solo Klein.
     public var seed: Int?
     public var steps: Int?
+    /// Solo Nano Banana 3.
+    public var transparentBackground = false
 
     public init() {}
 
@@ -353,6 +370,10 @@ public struct Flux3ImageSettings: Equatable, Sendable {
     /// `grounding: off` y `mode: quality`). Sin modelo se asume FLUX 3.
     public init(parameters: JSONValue, model: ImageModel = .flux3) {
         let isFlux31 = model == .flux31
+        if model == .nanoBanana3 {
+            self = Flux3ImageSettings(nanoBanana: parameters)
+            return
+        }
         aspectRatio = parameters["aspect_ratio"]?.stringValue ?? "auto"
         resolution = parameters["resolution"]?.stringValue ?? (isFlux31 ? "auto" : "1k")
         if let n = parameters["safety_tolerance"]?.numberValue {
@@ -379,5 +400,19 @@ public struct Flux3ImageSettings: Equatable, Sendable {
             seed = parameters["seed"]?.numberValue.map { Int($0) }
             steps = parameters["steps"]?.numberValue.map { Int($0) }
         }
+    }
+
+    /// Lee los parámetros guardados de una petición a Nano Banana 3 (van anidados en `response_format`).
+    private init(nanoBanana parameters: JSONValue) {
+        var format = parameters["response_format"]
+        if case .array(let entries)? = format {
+            format = entries.first { $0["type"]?.stringValue == "image" }
+        }
+        aspectRatio = format?["aspect_ratio"]?.stringValue ?? "auto"
+        resolution = format?["image_size"]?.stringValue?.lowercased() ?? "1k"
+        transparentBackground = format?["background"]?.stringValue == "transparent"
+        grounding = parameters["tools"] != nil
+        groundingMode = grounding ? .auto : .off
+        quality = parameters["generation_config"]?["thinking_level"]?.stringValue == "minimal" ? .fast : .quality
     }
 }

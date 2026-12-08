@@ -258,11 +258,19 @@ public enum SeparationEngine: String, CaseIterable, Identifiable, Codable, Senda
     /// Qwen Image Layered: encuentra los objetos sin texto y devuelve una capa por cada uno; se usa
     /// su alfa como máscara, así que (como SAM 3) las capas conservan los píxeles originales.
     case qwenLayered
+    /// Nano Banana 3 de Google: encuentra los objetos solo y devuelve el fondo reconstruido y una
+    /// capa RGBA por objeto, alineadas con la original. No usa fal.ai: va con la clave de Google.
+    case nanoBanana
 
     public var id: String { rawValue }
 
-    public var endpoint: FalEndpoint {
+    /// Lo sirve Google (API de Gemini) en vez de fal.ai.
+    public var isGoogle: Bool { self == .nanoBanana }
+
+    /// Modelo de fal.ai, o nil si el motor no es de fal (Nano Banana 3).
+    public var endpoint: FalEndpoint? {
         switch self {
+        case .nanoBanana: return nil
         case .sam3: return .sam3Image
         case .seedreamPro: return .seedreamLayerizePro
         case .seedream55: return .seedreamLayerize55
@@ -276,11 +284,12 @@ public enum SeparationEngine: String, CaseIterable, Identifiable, Codable, Senda
         case .seedreamPro: return "Seedream 5 Pro"
         case .seedream55: return "Seedream 5.5"
         case .qwenLayered: return "Qwen Layered"
+        case .nanoBanana: return "Nano Banana 3"
         }
     }
 
     /// Las capas y el fondo salen del modelo (pueden no coincidir con la foto original).
-    public var regenerates: Bool { self == .seedreamPro || self == .seedream55 }
+    public var regenerates: Bool { self == .seedreamPro || self == .seedream55 || self == .nanoBanana }
 
     /// Hay que escribir qué buscar (SAM 3). Los demás separan solos; el texto es opcional.
     public var needsPrompts: Bool { self == .sam3 }
@@ -397,6 +406,14 @@ public enum LayerSeparation {
         case .qwenLayered:
             let total = Double(clampedQwenLayers(objectCount)) * qwenPerImage
             return Cost(min: total, max: total)
+        case .nanoBanana:
+            // Cada capa es una imagen de salida (1K o 2K) más el razonamiento: de 2 a 8 objetos.
+            let resolution = basePixels > 1_600_000 ? "2k" : "1k"
+            return Cost(
+                min: NanoBanana.estimatedCost(resolution: resolution, inputImages: 1, outputImages: 3, thoughtTokens: 5_000),
+                max: NanoBanana.estimatedCost(resolution: resolution, inputImages: 1,
+                                              outputImages: NanoBananaLayers.maxLayers + 1, thoughtTokens: 18_000)
+            )
         }
     }
 
@@ -414,6 +431,10 @@ public enum LayerSeparation {
             return seedream55Input + (basePixels > seedream55AreaLimit ? seedream55PerImage.large : seedream55PerImage.small) * images
         case .qwenLayered:
             return Double(Swift.max(1, returnedLayers)) * qwenPerImage
+        case .nanoBanana:
+            // El importe real sale del consumo que devuelve Google; esto es solo una aproximación.
+            return NanoBanana.estimatedCost(resolution: basePixels > 1_600_000 ? "2k" : "1k", inputImages: 1,
+                                            outputImages: Int(images), thoughtTokens: 12_000)
         }
     }
 
