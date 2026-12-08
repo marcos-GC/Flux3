@@ -72,8 +72,7 @@ private struct PromptBarContent: View {
                         label: { $0.spanishName },
                         glyph: { .symbol($0 == .fast ? "bolt" : "diamond") },
                         subtitle: { Self.qualityDetail($0, model: settings.imageModel) },
-                        iconOnly: true,
-                        isOn: { $0 != .off }
+                        iconOnly: true
                     )
                 }
 
@@ -110,7 +109,8 @@ private struct PromptBarContent: View {
                         note: settings.imageModel.isGoogle
                             ? "Nano Banana 3 busca en Google (texto e imágenes) cómo son los lugares, edificios o productos reales que nombres. Tarda unos segundos más."
                             : "Busca cómo son lugares, edificios, productos o personas reales que nombres.",
-                        iconOnly: true
+                        iconOnly: true,
+                        isOn: { $0 != .off }
                     )
                 }
 
