@@ -86,45 +86,96 @@ enum Theme {
     static let cornerPromptBar: CGFloat = 28
 }
 
-/// Botón de las barras de herramientas: icono y, en las acciones principales, también su
-/// nombre (que se esconde si falta sitio). El resto se explica al pasar el ratón.
+/// Botón de las barras de herramientas: solo el icono. Al pasar el ratón aparece una nube
+/// pequeña con su nombre (`label`, o el principio de `help`); `help` completo queda para
+/// VoiceOver.
 struct ToolIconButton: View {
     let icon: String
     var label: String?
     let help: String
     var isActive = false
+    /// Dónde sale la nube: encima (barras de abajo) o debajo (controles de arriba).
+    var tipEdge: VerticalEdge = .top
     let action: () -> Void
-    @Environment(\.compactBars) private var compactBars
     @Environment(\.isEnabled) private var isEnabled
 
-    init(icon: String, label: String? = nil, help: String, isActive: Bool = false, action: @escaping () -> Void) {
+    init(icon: String, label: String? = nil, help: String, isActive: Bool = false,
+         tipEdge: VerticalEdge = .top, action: @escaping () -> Void) {
         self.icon = icon
         self.label = label
         self.help = help
         self.isActive = isActive
+        self.tipEdge = tipEdge
         self.action = action
     }
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 5) {
-                Icon(icon, size: 13)
-                if let label, !compactBars {
-                    Text(label)
-                        .font(.ui(size: 12, weight: .medium))
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-            }
-            .foregroundStyle(Theme.textPrimary.opacity(isEnabled ? 1 : 0.35))
-            .padding(.horizontal, label != nil && !compactBars ? 8 : 0)
-            .frame(minWidth: 32, minHeight: 32)
-            .background(RoundedRectangle(cornerRadius: 6).fill(isActive ? Theme.hover : .clear))
-            .contentShape(Rectangle())
+            Icon(icon, size: 13)
+                .foregroundStyle(Theme.textPrimary.opacity(isEnabled ? 1 : 0.35))
+                .frame(width: 32, height: 32)
+                .background(RoundedRectangle(cornerRadius: 6).fill(isActive ? Theme.hover : .clear))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(help)
-        .accessibilityLabel(label ?? help)
+        .hoverTip(label ?? Self.shortName(help), edge: tipEdge)
+        .accessibilityLabel(label ?? Self.shortName(help))
+        .accessibilityHint(help)
+    }
+
+    /// «Recortar: el recorte se guarda…» → «Recortar»; «Rehacer (⇧⌘Z)» → «Rehacer».
+    static func shortName(_ help: String) -> String {
+        var name = help
+        if let colon = name.range(of: ": ") { name = String(name[..<colon.lowerBound]) }
+        if let paren = name.range(of: " (") { name = String(name[..<paren.lowerBound]) }
+        return name
+    }
+}
+
+/// Nube oscura pequeña con un nombre, encima o debajo de la vista, al pasar el ratón.
+private struct HoverTip: ViewModifier {
+    let text: String
+    let edge: VerticalEdge
+    @State private var hovering = false
+    @State private var visible = false
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { inside in
+                hovering = inside
+                if !inside { visible = false; return }
+                // Un instante de espera, para que no parpadee al cruzar la barra con el ratón.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    if hovering { visible = true }
+                }
+            }
+            .overlay(alignment: edge == .top ? .top : .bottom) {
+                if visible && !text.isEmpty {
+                    Text(text)
+                        .font(.ui(size: 11, weight: .medium))
+                        .foregroundStyle(Color.white)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color(light: 0x07130E, dark: 0x2B2B2B)))
+                        .alignmentGuide(.top) { d in d[.bottom] + 6 }
+                        .alignmentGuide(.bottom) { d in d[.top] - 6 }
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.12), value: visible)
+            .zIndex(visible ? 50 : 0)
+    }
+}
+
+extension View {
+    /// Nube con el nombre del control al pasar el ratón (sustituye al tooltip de macOS).
+    func hoverTip(_ text: String, edge: VerticalEdge = .top) -> some View {
+        modifier(HoverTip(text: text, edge: edge))
     }
 }
 

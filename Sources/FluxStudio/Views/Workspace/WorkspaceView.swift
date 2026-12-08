@@ -435,7 +435,7 @@ private struct StudioToolbar: View {
                     ToolIconButton(icon: "arrow.left.arrow.right", help: "Intercambiar: cambiar de lado las dos imágenes") {
                         state.swapCompare()
                     }
-                    ToolIconButton(icon: "xmark.rectangle", help: "Terminar la comparación de las dos imágenes (Esc)", isActive: true) {
+                    ToolIconButton(icon: "xmark.rectangle", label: "Terminar comparación", help: "Terminar la comparación de las dos imágenes (Esc)", isActive: true) {
                         state.compareURL = nil
                     }
                     .keyboardShortcut(.escape, modifiers: [])
@@ -498,7 +498,7 @@ private struct StudioToolbar: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .help("Más acciones")
+                .hoverTip("Más acciones")
                 .accessibilityLabel("Más acciones")
                 Spacer(minLength: 8)
             }
@@ -658,7 +658,7 @@ private struct StageViewerControls: View {
                 Rectangle().fill(Theme.border).frame(width: 1, height: 18).padding(.horizontal, 4)
                 ToolIconButton(icon: "crop", help: canCrop
                     ? "Recortar: el recorte se guarda como imagen nueva en la tira; la original no cambia"
-                    : "Termina la comparación para recortar") {
+                    : "Termina la comparación para recortar", tipEdge: .bottom) {
                     viewer.startCrop()
                 }
                 .disabled(!canCrop)

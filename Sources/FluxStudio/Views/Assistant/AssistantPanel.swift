@@ -73,7 +73,7 @@ struct AssistantPanel: View {
             .fixedSize()
             .help("Modelo de Claude: Sonnet para el día a día, Opus para los casos difíciles")
             Spacer()
-            ToolIconButton(icon: "square.and.pencil", help: "Conversación nueva") { store.newConversation() }
+            ToolIconButton(icon: "square.and.pencil", help: "Conversación nueva", tipEdge: .bottom) { store.newConversation() }
                 .disabled(store.conversation.turns.isEmpty && store.pending.isEmpty)
             Menu {
                 if store.recent.isEmpty {
@@ -98,7 +98,7 @@ struct AssistantPanel: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .help("Conversaciones guardadas y notas propias para la guía")
-            ToolIconButton(icon: "xmark", help: "Cerrar el asistente (⌘L)") { store.isOpen = false }
+            ToolIconButton(icon: "xmark", help: "Cerrar el asistente (⌘L)", tipEdge: .bottom) { store.isOpen = false }
         }
         .foregroundStyle(Theme.textPrimary)
         .padding(.leading, 12)

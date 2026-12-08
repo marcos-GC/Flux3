@@ -1087,10 +1087,10 @@ private struct CollageToolbar: View {
             }
             .disabled(model.split != nil || model.inpaint != nil || model.expand != nil)
             if viewer.isCropping {
-                CropActionButtons(viewer: viewer, imageAspect: canvasAspect) { applyCrop() }
+                CropActionButtons(viewer: viewer, imageAspect: canvasAspect, tipEdge: .top) { applyCrop() }
             }
             Spacer(minLength: 8)
-            ZoomButtons(zoom: $viewer.zoom, pan: $viewer.pan, minZoom: viewer.minZoom, maxZoom: viewer.maxZoom)
+            ZoomButtons(zoom: $viewer.zoom, pan: $viewer.pan, minZoom: viewer.minZoom, maxZoom: viewer.maxZoom, tipEdge: .top)
             divider
             Icon("questionmark.circle", size: 13)
                 .foregroundStyle(Theme.textSecondary)

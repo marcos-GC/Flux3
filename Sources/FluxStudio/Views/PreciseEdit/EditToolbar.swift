@@ -36,7 +36,7 @@ struct EditToolbar: View {
                 .keyboardShortcut(.upArrow, modifiers: .command)
                 divider
             }
-            ToolIconButton(icon: "arrow.uturn.backward", help: "Deshacer el último cambio en las regiones o en lo pintado (⌘Z)") { model.undo() }
+            ToolIconButton(icon: "arrow.uturn.backward", label: "Deshacer", help: "Deshacer el último cambio en las regiones o en lo pintado (⌘Z)") { model.undo() }
                 .disabled(!model.canUndo && model.pendingPolygon.isEmpty)
             ToolIconButton(icon: "arrow.uturn.forward", help: "Rehacer (⇧⌘Z)") { model.redo() }
                 .disabled(!model.canRedo)
@@ -56,7 +56,7 @@ struct EditToolbar: View {
             .disabled(model.compareMode || viewer.isCropping)
             if !model.isPainting {
                 divider
-                ToolIconButton(icon: "plus.viewfinder", help: "Añadir una región en el centro (o arrastra sobre la imagen para dibujarla)") { model.addDefaultRegion() }
+                ToolIconButton(icon: "plus.viewfinder", label: "Añadir región", help: "Añadir una región en el centro (o arrastra sobre la imagen para dibujarla)") { model.addDefaultRegion() }
                     .disabled(model.compareMode || viewer.isCropping)
                 ToolIconButton(icon: model.showRegions ? "square.dashed" : "eye.slash",
                                help: model.showRegions ? "Ocultar regiones" : "Mostrar regiones",
@@ -107,7 +107,8 @@ struct EditToolbar: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .help(model.currentIndex == 0 ? "Versiones: estás en la original" : "Versiones: estás en la \(model.currentIndex + 1) de \(model.versions.count)")
+                .hoverTip("Versiones")
+                .accessibilityHint(model.currentIndex == 0 ? "Versiones: estás en la original" : "Versiones: estás en la \(model.currentIndex + 1) de \(model.versions.count)")
                 ToolIconButton(icon: "chevron.right", help: "Versión siguiente") {
                     model.goToVersion(model.currentIndex + 1)
                 }
@@ -160,7 +161,8 @@ struct EditViewerControls: View {
                 Rectangle().fill(Theme.border).frame(width: 1, height: 18).padding(.horizontal, 4)
                 ToolIconButton(icon: "crop", help: model.compareMode
                     ? "Termina la comparación para recortar"
-                    : "Recortar: el recorte se guarda como imagen nueva en la tira; la original no cambia") {
+                    : "Recortar: el recorte se guarda como imagen nueva en la tira; la original no cambia",
+                    tipEdge: .bottom) {
                     model.selectedRegionID = nil
                     viewer.startCrop()
                 }
