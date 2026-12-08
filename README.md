@@ -119,6 +119,7 @@ Lo que cambia con Nano Banana 3:
 | Fondo transparente | Sí (en «Ajustes» de Generar): devuelve un PNG con el objeto recortado, listo para el Collage |
 | Editar pintando | Envía la máscara y, del resultado, pega solo lo pintado sobre tu foto: fuera no cambia ni un píxel |
 | Editar con cajas | Las cajas van dentro del prompt, como en FLUX 3 |
+| Escalar | En la barra de **Editar**: sube la imagen abierta a 2K, 4K u 8K sin cambiar lo que se ve (unos 0,05 $, 0,12 $ y 0,34 $). El 8K pide partir de unos 2K; el resultado queda como una versión más, con Antes / Después |
 | Separar en capas | En el Collage: fondo reconstruido y una capa por objeto, en su sitio |
 | No tiene | Semilla, tolerancia de seguridad ni tamaño exacto (los controles se esconden) |
 | Precio | Se paga a Google: unos 0,03 $ por imagen a 1K, 0,05 $ a 2K y 0,11 $ a 4K. El gasto aparece en dólares bajo «Gastado» |

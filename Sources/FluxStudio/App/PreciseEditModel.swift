@@ -866,6 +866,83 @@ final class PreciseEditModel: ObservableObject {
         generationTasks[requestID] = (mySession, task)
     }
 
+    // MARK: - Escalar (Nano Banana 3)
+
+    /// Tamaños a los que se puede escalar la imagen abierta (vacío si no se puede o el motor no escala).
+    var upscaleSizes: [String] {
+        guard model.supportsUpscale, let size = current?.pixelSize else { return [] }
+        return NanoBananaUpscale.availableSizes(width: Int(size.width), height: Int(size.height))
+    }
+
+    /// Por qué «Escalar» está desactivado, o nil si se puede usar.
+    var upscaleDisabledReason: String? {
+        guard model.supportsUpscale else { return "Escalar funciona con Nano Banana 3: cambia de motor arriba a la izquierda." }
+        guard let size = current?.pixelSize else { return "Abre una imagen para escalarla." }
+        return NanoBananaUpscale.unavailableReason(width: Int(size.width), height: Int(size.height))
+    }
+
+    /// Sube la imagen abierta a 2K, 4K u 8K sin cambiar su contenido. El resultado es una versión más.
+    func upscale(to size: String, using state: AppState) {
+        guard let version = current, model.supportsUpscale else { return }
+        let account = state.settings.keyAccount(for: model.endpoint)
+        guard state.settings.keyLoaded(account) else {
+            state.settings.loadKey(account) { [weak self] in self?.upscale(to: size, using: state) }
+            return
+        }
+        let client: SettingsStore.JobClient
+        do {
+            client = try state.settings.makeJobClient(for: model.endpoint)
+        } catch {
+            state.alert = AppAlert(title: "Falta la API key", message: error.localizedDescription, opensSettings: true)
+            return
+        }
+        let endpoint = model.endpoint
+        let format = state.settings.imageOutputFormat
+        let parentIndex = currentIndex
+        let sourceURL = version.fileURL
+        let requestID = UUID()
+        let mySession = session
+        let title = "Escalar a \(size)"
+
+        runningCount += 1
+        statusText = "Preparando imagen"
+        let task = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                self.generationTasks[requestID] = nil
+                if self.session == mySession {
+                    self.runningCount = max(0, self.runningCount - 1)
+                    if self.runningCount == 0 { self.statusText = "" }
+                }
+            }
+            do {
+                let base = try await Task.detached(priority: .userInitiated) {
+                    try ImageEncoder.encode(fileURL: sourceURL, maxDimension: NanoBananaUpscale.maxInputDimension)
+                }.value
+                let body = FluxImageRequest.nanoBanana(.upscale(image: base.base64, imageSize: size, outputFormat: format))
+                let parameters = (try? JSONValue(encoding: body))?.strippingLargeStrings() ?? .null
+                if self.session == mySession { self.statusText = "Escalando a \(size)" }
+                let output = try await state.runJob(
+                    client: client, endpoint: endpoint, body: body,
+                    modelName: "Escalar", prefix: "upscale", index: 0,
+                    prompt: title, sentPrompt: "", parameters: parameters, referenceCount: 0,
+                    source: sourceURL, group: requestID, transform: nil
+                ) { [weak self] phase, _, _ in
+                    guard let self, self.session == mySession, case .downloading = phase else { return }
+                    self.statusText = "Guardando"
+                }
+                guard self.session == mySession else { return }
+                self.appendVersion(from: output, parent: parentIndex,
+                                   select: state.focusedURL == output.stored.fileURL)
+            } catch is CancellationError {
+            } catch is ReportedJobError {
+            } catch {
+                state.alert = AppAlert(title: "No se ha podido escalar", message: error.localizedDescription)
+            }
+        }
+        generationTasks[requestID] = (mySession, task)
+    }
+
     private static func maskBase64(strokes: [MaskStroke], inverted: Bool, width: Int, height: Int,
                                    grow: Int, feather: Int) async throws -> String {
         try await Task.detached(priority: .userInitiated) { () throws -> String in

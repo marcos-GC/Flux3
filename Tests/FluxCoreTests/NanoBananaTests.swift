@@ -234,4 +234,20 @@ final class NanoBananaTests: XCTestCase {
         XCTAssertTrue(PromptEnhancer.systemPrompt(for: .edit, model: .nanoBanana3).contains("Nano Banana 3"))
         XCTAssertEqual(SafetyTolerance.range(for: .nanoBanana3), 0...4)
     }
+
+    func testUpscaleSizesAndCost() {
+        XCTAssertTrue(ImageModel.nanoBanana3.supportsUpscale)
+        XCTAssertFalse(ImageModel.flux31.supportsUpscale)
+        XCTAssertEqual(NanoBananaUpscale.availableSizes(width: 1248, height: 832), ["2K", "4K"], "el 8K pide partir de unos 2K")
+        XCTAssertEqual(NanoBananaUpscale.availableSizes(width: 2048, height: 1366), ["4K", "8K"])
+        XCTAssertEqual(NanoBananaUpscale.availableSizes(width: 4096, height: 4096), ["8K"])
+        XCTAssertEqual(NanoBananaUpscale.availableSizes(width: 8192, height: 4096), [])
+        XCTAssertEqual(NanoBananaUpscale.availableSizes(width: 1800, height: 100), [], "más alargada que 8:1")
+        XCTAssertNil(NanoBananaUpscale.unavailableReason(width: 1024, height: 1024))
+        XCTAssertNotNil(NanoBananaUpscale.unavailableReason(width: 8192, height: 8192))
+        XCTAssertNotNil(NanoBananaUpscale.unavailableReason(width: 10, height: 10))
+        let cost2K: Double = (1120.0 * 1.5 + 1680.0 * 30.0) / 1_000_000.0
+        XCTAssertEqual(NanoBananaUpscale.estimatedCost(size: "2K"), cost2K, accuracy: 1e-9)
+        XCTAssertGreaterThan(NanoBananaUpscale.estimatedCost(size: "8K"), NanoBananaUpscale.estimatedCost(size: "4K"))
+    }
 }

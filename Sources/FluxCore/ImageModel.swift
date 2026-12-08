@@ -310,6 +310,8 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
     public var supportsTransparentBackground: Bool { isGoogle }
     /// Separa una imagen en capas alineadas (fondo reconstruido + un PNG por objeto).
     public var supportsLayerSeparation: Bool { isGoogle }
+    /// Escala una imagen a 2K, 4K u 8K sin cambiar su contenido.
+    public var supportsUpscale: Bool { isGoogle }
     /// Lado largo máximo de la imagen que se envía para editar con máscara.
     public var maxMaskedImageDimension: Int {
         isGoogle ? NanoBanana.maxMaskDimension : ImageEncoder.defaultMaxDimension

@@ -384,3 +384,48 @@ public enum NanoBananaLayers {
         }
     }
 }
+
+/// «Escalar» con Nano Banana 3 (`image_config.task: upscale`): sube la imagen a 2K, 4K u 8K
+/// sin prompt y sin cambiar el contenido.
+public enum NanoBananaUpscale {
+    public static let sizes = ["2K", "4K", "8K"]
+    /// Lado mayor al que se envía la imagen como mucho (la API admite hasta 8192 px).
+    public static let maxInputDimension = 4096
+    /// Para llegar a 8K hay que partir de unos 2K o más.
+    public static let minLongSideFor8K = 2000
+
+    /// Lado mayor aproximado del resultado.
+    public static func longSide(_ size: String) -> Int {
+        switch size.uppercased() {
+        case "2K": return 2048
+        case "4K": return 4096
+        case "8K": return 8192
+        default: return 1024
+        }
+    }
+
+    /// Por qué no se puede escalar una imagen de ese tamaño, o nil si se puede.
+    public static func unavailableReason(width: Int, height: Int) -> String? {
+        let long = max(width, height), short = min(width, height)
+        guard short >= 16 else { return "La imagen es demasiado pequeña para escalarla (mínimo 16 px por lado)." }
+        guard long <= short * 8 else { return "La imagen es demasiado alargada para escalarla (máximo 8:1)." }
+        if availableSizes(width: width, height: height).isEmpty { return "La imagen ya mide 8K o más." }
+        return nil
+    }
+
+    /// Tamaños que de verdad agrandan una imagen de esas medidas.
+    public static func availableSizes(width: Int, height: Int) -> [String] {
+        let long = max(width, height), short = min(width, height)
+        guard short >= 16, long <= short * 8 else { return [] }
+        return sizes.filter { size in
+            // Un margen del 5 %: escalar una imagen de 2000 px «a 2K» no aporta nada.
+            guard Double(longSide(size)) > Double(long) * 1.05 else { return false }
+            return size != "8K" || long >= minLongSideFor8K
+        }
+    }
+
+    /// Estimación en dólares: la imagen de entrada más la de salida (no hay razonamiento).
+    public static func estimatedCost(size: String) -> Double {
+        NanoBanana.estimatedCost(resolution: size, inputImages: 1, outputImages: 1, thoughtTokens: 0)
+    }
+}
