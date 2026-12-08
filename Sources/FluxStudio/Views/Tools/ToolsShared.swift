@@ -37,7 +37,7 @@ struct CostHint: View {
         if let each = known ?? last {
             let total = each * Double(max(1, count))
             Text("≈ \(formatCredits(total)) créditos")
-                .font(.ui(size: 11))
+                .font(.mono(size: 11))
                 .monospacedDigit()
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)

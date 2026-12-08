@@ -13,7 +13,9 @@ struct ImageModelChip: View {
             title: "Modelo de imagen",
             options: ImageModel.allCases,
             selection: $settings.imageModel,
-            label: { $0.displayName }
+            label: { $0.displayName },
+            detail: { $0.detail },
+            showsChevron: true
         )
     }
 }

@@ -96,7 +96,8 @@ struct HistoryView: View {
                 title: "Filtrar por modo",
                 options: [Self.allModels] + history.models,
                 selection: $model,
-                label: { $0 }
+                label: { $0 },
+                menuEdge: .bottom
             )
 
             Button { onlyFavorites.toggle() } label: {

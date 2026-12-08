@@ -262,11 +262,11 @@ struct PromptLibraryMenu: View {
             Divider()
             Button("Ver todos los prompts guardados") { state.mode = .library }
         } label: {
-            Icon.image("books.vertical", size: 12, weight: .medium)
+            Icon.image("books.vertical", size: 12)
                 .foregroundStyle(Theme.textPrimary)
-                .frame(width: 30, height: 28)
-                .background(Capsule().fill(Theme.control))
-                .overlay(Capsule().strokeBorder(Theme.border))
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(Theme.control))
+                .overlay(Circle().strokeBorder(Theme.border))
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)

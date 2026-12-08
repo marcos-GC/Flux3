@@ -28,6 +28,7 @@ public enum LucideData {
         "arrow.uturn.forward": LucideSymbol(name: "redo-2", filled: false),
         "aspectratio": LucideSymbol(name: "ratio", filled: false),
         "backward.end": LucideSymbol(name: "skip-back", filled: false),
+        "bolt": LucideSymbol(name: "zap", filled: false),
         "books.vertical": LucideSymbol(name: "library", filled: false),
         "bubble.left.and.text.bubble.right": LucideSymbol(name: "messages-square", filled: false),
         "camera.aperture": LucideSymbol(name: "aperture", filled: false),
@@ -49,6 +50,7 @@ public enum LucideData {
         "clock.arrow.circlepath": LucideSymbol(name: "history", filled: false),
         "cpu": LucideSymbol(name: "cpu", filled: false),
         "crop": LucideSymbol(name: "crop", filled: false),
+        "diamond": LucideSymbol(name: "gem", filled: false),
         "dice": LucideSymbol(name: "dices", filled: false),
         "doc.on.doc": LucideSymbol(name: "copy", filled: false),
         "ellipsis.circle": LucideSymbol(name: "ellipsis", filled: false),
@@ -63,6 +65,7 @@ public enum LucideData {
         "folder.badge.plus": LucideSymbol(name: "folder-plus", filled: false),
         "forward.end": LucideSymbol(name: "skip-forward", filled: false),
         "gearshape": LucideSymbol(name: "settings", filled: false),
+        "globe": LucideSymbol(name: "globe", filled: false),
         "hand.point.up.left": LucideSymbol(name: "mouse-pointer-2", filled: false),
         "hare": LucideSymbol(name: "rabbit", filled: false),
         "hare.fill": LucideSymbol(name: "rabbit", filled: false),
@@ -83,6 +86,7 @@ public enum LucideData {
         "pencil.and.outline": LucideSymbol(name: "pencil-line", filled: false),
         "pentagon": LucideSymbol(name: "pentagon", filled: false),
         "photo": LucideSymbol(name: "image", filled: false),
+        "photo.badge.arrow.up": LucideSymbol(name: "image-up", filled: false),
         "photo.badge.plus": LucideSymbol(name: "image-plus", filled: false),
         "photo.on.rectangle": LucideSymbol(name: "images", filled: false),
         "play.fill": LucideSymbol(name: "play", filled: true),
@@ -92,7 +96,9 @@ public enum LucideData {
         "plus.square.on.square": LucideSymbol(name: "copy-plus", filled: false),
         "plus.viewfinder": LucideSymbol(name: "scan", filled: false),
         "questionmark.circle": LucideSymbol(name: "circle-question-mark", filled: false),
+        "rectangle": LucideSymbol(name: "rectangle-horizontal", filled: false),
         "rectangle.dashed": LucideSymbol(name: "square-dashed", filled: false),
+        "rectangle.portrait": LucideSymbol(name: "rectangle-vertical", filled: false),
         "rectangle.split.2x1": LucideSymbol(name: "columns-2", filled: false),
         "repeat": LucideSymbol(name: "repeat", filled: false),
         "rotate.3d": LucideSymbol(name: "rotate-3d", filled: false),
@@ -103,6 +109,7 @@ public enum LucideData {
         "speaker.slash": LucideSymbol(name: "volume-x", filled: false),
         "speaker.wave.2": LucideSymbol(name: "volume-2", filled: false),
         "speedometer": LucideSymbol(name: "gauge", filled: false),
+        "square": LucideSymbol(name: "square", filled: false),
         "square.2.layers.3d.bottom.filled": LucideSymbol(name: "layers-2", filled: false),
         "square.2.layers.3d.top.filled": LucideSymbol(name: "layers-2", filled: false),
         "square.3.layers.3d": LucideSymbol(name: "layers", filled: false),
@@ -364,6 +371,11 @@ public enum LucideData {
             "M17 3C17.63 3 18.222 3.296 18.6 3.8L21.6 7.8C22.128 8.505 22.134 9.472 21.613 10.182L13.623 21.168C13.247 21.69 12.643 22 12 22C11.356 22 10.752 21.69 10.376 21.168L2.386 10.182C1.866 9.472 1.871 8.504 2.4 7.8L5.398 3.803C5.776 3.298 6.369 3 7 3Z",
             "M2 9L22 9",
         ],
+        "globe": [
+            "M2 12C2 17.523 6.477 22 12 22C17.523 22 22 17.523 22 12C22 6.477 17.523 2 12 2C6.477 2 2 6.477 2 12Z",
+            "M12 2C6.667 7.6 6.667 16.4 12 22C17.333 16.4 17.333 7.6 12 2",
+            "M2 12L22 12",
+        ],
         "grid-3x3": [
             "M5 3L19 3C20.105 3 21 3.895 21 5L21 19C21 20.105 20.105 21 19 21L5 21C3.895 21 3 20.105 3 19L3 5C3 3.895 3.895 3 5 3Z",
             "M3 9L21 9",
@@ -512,6 +524,12 @@ public enum LucideData {
             "M8 2L16 2C17.105 2 18 2.895 18 4L18 20C18 21.105 17.105 22 16 22L8 22C6.895 22 6 21.105 6 20L6 4C6 2.895 6.895 2 8 2Z",
             "M4 6L20 6C21.105 6 22 6.895 22 8L22 16C22 17.105 21.105 18 20 18L4 18C2.895 18 2 17.105 2 16L2 8C2 6.895 2.895 6 4 6Z",
         ],
+        "rectangle-horizontal": [
+            "M4 5L20 5C21.105 5 22 5.895 22 7L22 17C22 18.105 21.105 19 20 19L4 19C2.895 19 2 18.105 2 17L2 7C2 5.895 2.895 5 4 5Z",
+        ],
+        "rectangle-vertical": [
+            "M7 2L17 2C18.105 2 19 2.895 19 4L19 20C19 21.105 18.105 22 17 22L7 22C5.895 22 5 21.105 5 20L5 4C5 2.895 5.895 2 7 2Z",
+        ],
         "redo-2": [
             "M15 14L20 9L15 4",
             "M20 9L9.5 9C6.462 9 4 11.462 4 14.5C4 17.538 6.462 20 9.5 20L13 20",
@@ -587,6 +605,9 @@ public enum LucideData {
             "M20 2L20 6",
             "M22 4L18 4",
             "M2 20C2 21.105 2.895 22 4 22C5.105 22 6 21.105 6 20C6 18.895 5.105 18 4 18C2.895 18 2 18.895 2 20Z",
+        ],
+        "square": [
+            "M5 3L19 3C20.105 3 21 3.895 21 5L21 19C21 20.105 20.105 21 19 21L5 21C3.895 21 3 20.105 3 19L3 5C3 3.895 3.895 3 5 3Z",
         ],
         "square-check": [
             "M5 3L19 3C20.105 3 21 3.895 21 5L21 19C21 20.105 20.105 21 19 21L5 21C3.895 21 3 20.105 3 19L3 5C3 3.895 3.895 3 5 3Z",
@@ -695,6 +716,9 @@ public enum LucideData {
         "x": [
             "M18 6L6 18",
             "M6 6L18 18",
+        ],
+        "zap": [
+            "M15.914 4C16.147 3.34 15.892 2.606 15.3 2.232C14.708 1.859 13.936 1.944 13.44 2.439L4.44 11.439C4.011 11.868 3.882 12.513 4.114 13.074C4.346 13.634 4.893 14 5.5 14L9.502 14C9.664 14 9.816 14.079 9.91 14.211C10.003 14.344 10.027 14.513 9.973 14.666L8.086 20C7.853 20.661 8.108 21.395 8.701 21.768C9.293 22.142 10.066 22.055 10.561 21.56L19.561 12.56C19.99 12.131 20.118 11.486 19.885 10.926C19.653 10.365 19.106 10 18.5 10L14.503 10C14.34 10 14.188 9.921 14.094 9.789C14 9.656 13.977 9.486 14.031 9.333Z",
         ],
         "zoom-in": [
             "M3 11C3 15.418 6.582 19 11 19C15.418 19 19 15.418 19 11C19 6.582 15.418 3 11 3C6.582 3 3 6.582 3 11Z",
