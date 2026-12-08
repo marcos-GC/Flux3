@@ -122,7 +122,9 @@ struct PreciseEditBar: View {
                 .popover(isPresented: $showSettings, arrowEdge: .bottom) {
                     VStack(alignment: .leading, spacing: 14) {
                         QualityModeControl(model: model.model, quality: $model.quality)
-                        SafetyToleranceControl(value: $model.safety, range: SafetyTolerance.range(for: model.model.endpoint))
+                        if model.model.supportsSafetyTolerance {
+                            SafetyToleranceControl(value: $model.safety, range: SafetyTolerance.range(for: model.model.endpoint))
+                        }
                         GroundingControl(model: model.model, grounding: $model.grounding)
                         if model.isPainting {
                             Divider()
@@ -151,7 +153,7 @@ struct PreciseEditBar: View {
 
                 if !model.isGenerating {
                     CostHint(tool: "Editar", count: model.count,
-                             known: state.imageModel.kleinPrice(resolution: model.resolution).map { $0 * 100 },
+                             known: state.imageModel.knownPrice(resolution: model.resolution).map { $0 * 100 },
                              usesImageModel: true)
                 }
                 if model.isGenerating {

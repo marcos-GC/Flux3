@@ -8,13 +8,17 @@ struct ImageModelChip: View {
     @EnvironmentObject private var settings: SettingsStore
 
     var body: some View {
+        // Solo los modelos del motor elegido en la barra lateral (FLUX o Nano Banana).
         ChipPicker(
-            icon: "photo",
+            icon: settings.provider == .nanoBanana ? AppIcon.nanoBanana : "photo",
             title: "Modelo de imagen",
-            options: ImageModel.allCases,
+            options: settings.provider.models,
             selection: $settings.imageModel,
             label: { $0.displayName }
         )
+        .help(settings.provider == .nanoBanana
+              ? "Nano Banana 3 de Google. Para usar FLUX, cambia de motor arriba en la barra lateral."
+              : "Modelo de FLUX. Para usar Nano Banana, cambia de motor arriba en la barra lateral.")
     }
 }
 
@@ -48,7 +52,9 @@ struct GroundingControl: View {
                 }
                 .toggleStyle(.switch)
                 .controlSize(.small)
-                Text("El modelo busca en internet cómo son personas, lugares o productos reales que nombres.")
+                Text(model.isGoogle
+                     ? "Nano Banana 3 busca en Google (texto e imágenes) cómo son los lugares, edificios o productos reales que nombres. Tarda unos segundos más."
+                     : "El modelo busca en internet cómo son personas, lugares o productos reales que nombres.")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -159,7 +165,33 @@ struct QualityModeControl: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                Text(quality.detail)
+                Text(model.isGoogle
+                     ? (quality == .fast
+                        ? "Casi sin razonar: lo más rápido y barato, para probar ideas."
+                        : "El modelo planifica antes de dibujar: mejor para texto, varias referencias y composiciones difíciles.")
+                     : quality.detail)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+/// Fondo transparente (solo Nano Banana 3): devuelve un PNG con el objeto recortado.
+struct TransparentBackgroundControl: View {
+    let model: ImageModel
+    @Binding var isOn: Bool
+
+    var body: some View {
+        if model.supportsTransparentBackground {
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle(isOn: $isOn) {
+                    Text("Fondo transparente").font(.system(size: 13))
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                Text("Devuelve un PNG con el objeto recortado, listo para añadirlo como capa en el Collage. Describe solo el objeto, sin escenario.")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

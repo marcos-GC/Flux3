@@ -8,6 +8,7 @@ struct EditToolbar: View {
     @EnvironmentObject private var state: AppState
     @ObservedObject var viewer: ViewerZoom
     @Binding var confirmReset: Bool
+    @Environment(\.compactBars) private var compactBars
 
     /// Hay una imagen anterior a la que volver: la primera versión de esta sesión
     /// o, si la imagen abierta ya era un resultado, su original guardado.
@@ -64,6 +65,7 @@ struct EditToolbar: View {
             }
             divider
             ToolIconButton(icon: "arrow.down.to.line", help: "Descargar esta versión") { download() }
+            upscaleMenu
             ToolIconButton(icon: "arrow.counterclockwise",
                            help: "Empezar de nuevo: quita regiones y versiones y vuelve a la imagen original") {
                 confirmReset = true
@@ -122,6 +124,39 @@ struct EditToolbar: View {
         // Mismo ancho que la caja de abajo.
         .frame(maxWidth: Theme.barWidth)
         .padding(.horizontal, 28)
+    }
+
+    /// «Escalar»: sube la imagen abierta a 2K, 4K u 8K con Nano Banana 3, sin cambiar su contenido.
+    private var upscaleMenu: some View {
+        let sizes = model.upscaleSizes
+        let reason = model.upscaleDisabledReason
+        return Menu {
+            ForEach(sizes, id: \.self) { size in
+                Button("\(size) · unos \(formatDollars(NanoBananaUpscale.estimatedCost(size: size)))") {
+                    model.upscale(to: size, using: state)
+                }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "4k.tv")
+                    .font(.system(size: 13))
+                if !compactBars {
+                    Text("Escalar")
+                        .font(.system(size: 12, weight: .medium))
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+            .foregroundStyle(Theme.textPrimary.opacity(reason == nil ? 1 : 0.35))
+            .frame(height: 32)
+            .padding(.horizontal, compactBars ? 4 : 8)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(reason != nil || model.compareMode || viewer.isCropping)
+        .help(reason ?? "Escalar: sube esta imagen a más resolución (2K, 4K u 8K) sin cambiar lo que se ve. El resultado queda como una versión más, con Antes / Después")
+        .accessibilityLabel("Escalar")
     }
 
     private var divider: some View {

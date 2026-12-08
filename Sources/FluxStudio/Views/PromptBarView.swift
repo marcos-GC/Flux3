@@ -60,8 +60,8 @@ private struct PromptBarContent: View {
                     )
                 }
                 .buttonStyle(.plain)
-                .disabled(state.references.count >= 10)
-                .help("Añade hasta 10 imágenes de referencia (o arrástralas desde el Finder a la zona «Usar como referencia»)")
+                .disabled(state.references.count >= settings.imageModel.maxReferences)
+                .help("Añade hasta \(settings.imageModel.maxReferences) imágenes de referencia (o arrástralas desde el Finder a la zona «Usar como referencia»)")
 
                 ChipPicker(
                     icon: "aspectratio",
@@ -91,7 +91,9 @@ private struct PromptBarContent: View {
                     Chip(icon: "slider.horizontal.3", text: "Ajustes", isActive: showSettings)
                 }
                 .buttonStyle(.plain)
-                .help(settings.imageModel.supportsQualityMode
+                .help(settings.imageModel.isGoogle
+                      ? "Modo rápido o calidad, consulta en internet y fondo transparente"
+                      : settings.imageModel.supportsQualityMode
                       ? "Modo rápido o calidad, tolerancia de seguridad y consulta en internet"
                       : "Tolerancia de seguridad y consulta en internet")
                 .popover(isPresented: $showSettings, arrowEdge: .bottom) {
@@ -114,7 +116,7 @@ private struct PromptBarContent: View {
 
                 if !state.isGenerating {
                     CostHint(count: state.imageParams.count,
-                             known: state.imageModel.kleinPrice(resolution: state.imageParams.resolution).map { $0 * 100 })
+                             known: state.imageModel.knownPrice(resolution: state.imageParams.resolution).map { $0 * 100 })
                 }
                 if state.isGenerating {
                     ProgressView().controlSize(.small)
@@ -122,7 +124,7 @@ private struct PromptBarContent: View {
                         .buttonStyle(.plain)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Theme.danger)
-                        .help("Deja de esperar los resultados. BFL puede cobrar igualmente si ya habían empezado.")
+                        .help("Deja de esperar los resultados. \(settings.imageModel.isGoogle ? "Google" : "BFL") puede cobrar igualmente si ya habían empezado.")
                 }
 
                 Button { state.requestGenerate() } label: {
@@ -164,18 +166,26 @@ private struct ImageSettingsPopover: View {
         VStack(alignment: .leading, spacing: 16) {
             QualityModeControl(model: model, quality: $state.imageParams.quality)
 
-            SafetyToleranceControl(
-                value: $state.imageParams.safety,
-                range: SafetyTolerance.range(for: model.endpoint)
-            )
+            if model.supportsSafetyTolerance {
+                SafetyToleranceControl(
+                    value: $state.imageParams.safety,
+                    range: SafetyTolerance.range(for: model.endpoint)
+                )
+            }
 
             GroundingControl(model: model, grounding: $state.imageParams.grounding)
 
+            TransparentBackgroundControl(model: model, isOn: $state.imageParams.transparentBackground)
+
             SeedControl(model: model, seed: $state.imageParams.seed, steps: $state.imageParams.steps)
 
-            ExactSizeControl(model: model, width: $state.imageParams.width, height: $state.imageParams.height)
+            if model.supportsExactSize {
+                ExactSizeControl(model: model, width: $state.imageParams.width, height: $state.imageParams.height)
+            }
 
-            Text(model.seedNote)
+            Text(model.isGoogle
+                 ? "Nano Banana 3 no tiene semilla, tolerancia de seguridad ni tamaño exacto: cada petición da un resultado distinto y Google aplica sus propios filtros. Todas las imágenes llevan la marca invisible SynthID."
+                 : model.seedNote)
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)

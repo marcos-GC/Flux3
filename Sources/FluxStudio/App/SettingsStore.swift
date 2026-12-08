@@ -65,11 +65,28 @@ final class SettingsStore: ObservableObject {
     /// Modelo de imagen (FLUX 3 o FLUX 3.1). Al cambiarlo se reajustan las opciones de todas las
     /// herramientas, el mejorador de prompts y el asistente.
     @Published var imageModel: ImageModel {
-        didSet { defaults.set(imageModel.rawValue, forKey: Keys.imageModel) }
+        didSet {
+            defaults.set(imageModel.rawValue, forKey: Keys.imageModel)
+            // Se recuerda el último modelo de FLUX para volver a él desde Nano Banana.
+            if imageModel.provider == .flux, lastFluxModel != imageModel { lastFluxModel = imageModel }
+        }
+    }
+    /// Último modelo de FLUX usado: al pasar de Nano Banana a FLUX se vuelve a este.
+    @Published private(set) var lastFluxModel: ImageModel {
+        didSet { defaults.set(lastFluxModel.rawValue, forKey: Keys.lastFluxModel) }
+    }
+    /// Motor de imagen elegido en la barra lateral: FLUX (BFL) o Nano Banana (Google).
+    var provider: ImageModel.Provider {
+        get { imageModel.provider }
+        set {
+            guard newValue != imageModel.provider else { return }
+            imageModel = newValue == .flux ? lastFluxModel : .nanoBanana3
+        }
     }
     @Published private(set) var hasAPIKey: Bool
     @Published private(set) var hasAnthropicKey: Bool
     @Published private(set) var hasFalKey: Bool
+    @Published private(set) var hasGoogleKey: Bool
 
     private enum Keys {
         static let region = "region"
@@ -79,6 +96,7 @@ final class SettingsStore: ObservableObject {
         static let count = "defaultImageCount"
         static let appearance = "appearance"
         static let imageModel = "imageModel"
+        static let lastFluxModel = "lastFluxModel"
     }
 
     static var standardOutputFolder: URL {
@@ -102,24 +120,29 @@ final class SettingsStore: ObservableObject {
         let appearance = AppAppearance(rawValue: defaults.string(forKey: Keys.appearance) ?? "") ?? .light
         self.appearance = appearance
         NSApplication.shared.appearance = appearance.nsAppearance
-        imageModel = ImageModel(rawValue: defaults.string(forKey: Keys.imageModel) ?? "") ?? .default
+        let model = ImageModel(rawValue: defaults.string(forKey: Keys.imageModel) ?? "") ?? .default
+        imageModel = model
+        let lastFlux = ImageModel(rawValue: defaults.string(forKey: Keys.lastFluxModel) ?? "")
+        lastFluxModel = model.provider == .flux ? model : (lastFlux?.provider == .flux ? lastFlux! : .default)
         // Al abrir la app solo se comprueba que exista la clave, sin leerla:
         // así macOS no pide la contraseña del Llavero al arrancar.
         hasAPIKey = KeychainService.hasAPIKey()
         hasAnthropicKey = KeychainService.hasAPIKey(account: KeychainService.anthropicAccount)
         hasFalKey = KeychainService.hasAPIKey(account: KeychainService.falAccount)
+        hasGoogleKey = KeychainService.hasAPIKey(account: KeychainService.googleAccount)
     }
 
     // MARK: Claves (Llavero)
 
-    /// Las tres claves que guarda la app.
+    /// Las claves que guarda la app.
     enum KeyAccount: Hashable {
-        case bfl, anthropic, fal
+        case bfl, anthropic, fal, google
         var keychainAccount: String {
             switch self {
             case .bfl: return KeychainService.bflAccount
             case .anthropic: return KeychainService.anthropicAccount
             case .fal: return KeychainService.falAccount
+            case .google: return KeychainService.googleAccount
             }
         }
     }
@@ -134,6 +157,7 @@ final class SettingsStore: ObservableObject {
         case .bfl: return hasAPIKey
         case .anthropic: return hasAnthropicKey
         case .fal: return hasFalKey
+        case .google: return hasGoogleKey
         }
     }
 
@@ -183,6 +207,45 @@ final class SettingsStore: ObservableObject {
         let value = KeychainService.loadAPIKey(account: account.keychainAccount)
         if let value, !value.isEmpty { loadedKeys[account] = .some(value) }
         return value
+    }
+
+    // MARK: API key de Google (Gemini) para Nano Banana 3
+
+    func saveGoogleKey(_ key: String) throws {
+        let clean = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        try KeychainService.saveAPIKey(clean, account: KeychainService.googleAccount)
+        loadedKeys[.google] = .some(clean)
+        hasGoogleKey = true
+    }
+
+    func deleteGoogleKey() {
+        KeychainService.deleteAPIKey(account: KeychainService.googleAccount)
+        loadedKeys[.google] = nil
+        hasGoogleKey = false
+    }
+
+    /// Cliente de la API de Gemini listo para usar, o error si falta la clave.
+    func makeGoogleClient() throws -> GoogleClient {
+        guard let key = key(.google), !key.isEmpty else { throw GoogleError.missingAPIKey }
+        return GoogleClient(apiKey: key)
+    }
+
+    // MARK: Cliente según quién sirve el endpoint
+
+    /// Con qué se envía un trabajo: BFL (envío + sondeo + descarga) o Google (una llamada).
+    enum JobClient: @unchecked Sendable {
+        case bfl(BFLClient)
+        case google(GoogleClient)
+    }
+
+    /// La clave que hace falta para ese endpoint.
+    func keyAccount(for endpoint: BFLEndpoint) -> KeyAccount { endpoint.isGoogle ? .google : .bfl }
+
+    /// `true` si hay clave guardada para el modelo de imagen elegido.
+    var hasImageKey: Bool { imageModel.isGoogle ? hasGoogleKey : hasAPIKey }
+
+    func makeJobClient(for endpoint: BFLEndpoint) throws -> JobClient {
+        endpoint.isGoogle ? .google(try makeGoogleClient()) : .bfl(try makeClient())
     }
 
     // MARK: API key de fal.ai (para separar en capas por texto en el Collage)
