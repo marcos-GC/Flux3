@@ -13,8 +13,9 @@ extension EnvironmentValues {
 }
 
 /// Chip de la barra de prompt, como en FLUX Studio de BFL: un botón redondo con solo el icono.
-/// Su nombre (o el valor elegido) sale en una nube oscura al pasar el ratón. Sin icono ni
-/// dibujo propio, queda como píldora con el texto; con `labeled`, icono y texto.
+/// Su nombre sale en una nube oscura al pasar el ratón. Con `value`, el chip enseña además el
+/// valor elegido («2K», «16:9»…) mientras haya sitio, para no tener que abrirlo para saberlo.
+/// Sin icono ni dibujo propio, queda como píldora con el texto; con `labeled`, icono y texto.
 struct Chip: View {
     enum Compact { case iconOnly, textOnly }
 
@@ -36,9 +37,13 @@ struct Chip: View {
     /// Icono y texto juntos: para botones fuera de las barras (Historial, Prompts, pantallas vacías),
     /// donde no hay que ahorrar sitio.
     var labeled = false
+    /// Valor elegido, que se enseña junto al icono (salvo con poco ancho: `compactBars`).
+    var value: String?
+    @Environment(\.compactBars) private var compactBars
 
     var body: some View {
         let hasIcon = (icon != nil || glyph != nil) && !labeled
+        let shownValue = hasIcon && !compactBars ? value : nil
         Group {
             if labeled, let icon {
                 HStack(spacing: 6) {
@@ -47,15 +52,20 @@ struct Chip: View {
                 }
                 .padding(.horizontal, 11)
                 .frame(height: 30)
-            } else if hasIcon {
-                Group {
-                    if let glyph {
-                        GlyphView(glyph: glyph, size: 13)
-                    } else if let icon {
-                        Icon(icon, size: 13)
+            } else if hasIcon, let shownValue {
+                // Si no cabe el valor entero, el chip vuelve a ser solo el icono (nunca texto cortado).
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 5) {
+                        mark
+                        Text(shownValue).font(.ui(size: 12)).lineLimit(1).fixedSize()
                     }
+                    .padding(.leading, 9)
+                    .padding(.trailing, 11)
+                    .frame(height: 30)
+                    mark.frame(width: 30, height: 30)
                 }
-                .frame(width: 30, height: 30)
+            } else if hasIcon {
+                mark.frame(width: 30, height: 30)
             } else {
                 HStack(spacing: 5) {
                     Text(text).font(.ui(size: 12)).lineLimit(1)
@@ -75,6 +85,16 @@ struct Chip: View {
         .foregroundStyle(Theme.textPrimary)
         .contentShape(Capsule())
         .hoverTip(hasIcon && !hidesTip ? (tip ?? text) : "")
+    }
+
+    /// El icono o el dibujo propio del chip.
+    @ViewBuilder
+    private var mark: some View {
+        if let glyph {
+            GlyphView(glyph: glyph, size: 13)
+        } else if let icon {
+            Icon(icon, size: 13)
+        }
     }
 }
 
@@ -128,6 +148,7 @@ struct ChipPicker<Value: Hashable>: View {
     var detail: ((Value) -> String?)?
     var note: String?
     var columns: Int
+    /// Sin el valor junto al icono (cuando el propio dibujo ya lo dice o el texto sería largo).
     var iconOnly: Bool
     var showsChevron: Bool
     var menuEdge: VerticalEdge
@@ -169,7 +190,8 @@ struct ChipPicker<Value: Hashable>: View {
         Button { isOpen.toggle() } label: {
             Chip(icon: icon, text: (chipLabel ?? label)(selection), isActive: isOpen, compact: .textOnly,
                  glyph: glyph?(selection), iconOnly: iconOnly, showsChevron: showsChevron,
-                 tip: "\(title): \(label(selection))", hidesTip: isOpen)
+                 tip: "\(title): \(label(selection))", hidesTip: isOpen,
+                 value: iconOnly ? nil : (chipLabel ?? label)(selection))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(title): \(label(selection))")

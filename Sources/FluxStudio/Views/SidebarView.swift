@@ -118,14 +118,32 @@ func formatCredits(_ value: Double) -> String {
 }
 
 /// Abre o cierra el panel del Asistente de prompts.
+/// No es un modo: es un panel que se abre al lado. Por eso no se resalta como la herramienta
+/// elegida; lleva un punto mientras el panel está a la vista.
 private struct AssistantSidebarItem: View {
+    @EnvironmentObject private var state: AppState
     @ObservedObject var store: AssistantStore
 
+    /// El panel solo existe en el Estudio (no en Historial, Prompts ni Ajustes).
+    private var isVisible: Bool {
+        store.isOpen && ![AppMode.history, .library, .settings].contains(state.mode)
+    }
+
     var body: some View {
-        SidebarItem(icon: "bubble.left.and.text.bubble.right", title: "Asistente", isSelected: store.isOpen,
+        SidebarItem(icon: "bubble.left.and.text.bubble.right", title: "Asistente", isSelected: false,
+                    shortcut: "⌘L", indicator: isVisible,
                     help: "Asistente de prompts con Claude: analiza imágenes y escribe prompts de FLUX contigo (⌘L)") {
-            withAnimation(.easeOut(duration: 0.18)) { store.isOpen.toggle() }
+            withAnimation(.easeOut(duration: 0.18)) {
+                // Desde Historial, Prompts o Ajustes, el clic vuelve al Estudio con el panel abierto.
+                if store.isOpen && !isVisible {
+                    state.mode = .generate
+                } else {
+                    store.isOpen.toggle()
+                    if store.isOpen { state.mode = .generate }
+                }
+            }
         }
+        .accessibilityValue(isVisible ? "Panel abierto" : "Panel cerrado")
     }
 }
 
@@ -205,6 +223,8 @@ private struct SidebarItem: View {
     var shortcut: String?
     /// Con borde y fondo claro (el botón «Nuevo»).
     var outlined = false
+    /// Punto a la derecha: algo que está abierto sin ser el modo elegido (el panel del Asistente).
+    var indicator = false
     var help = ""
     let action: () -> Void
     @State private var hovering = false
@@ -218,7 +238,9 @@ private struct SidebarItem: View {
                     .font(.ui(size: 14, weight: isSelected ? .medium : .regular))
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                if let shortcut {
+                if indicator {
+                    Circle().fill(Theme.textPrimary).frame(width: 6, height: 6)
+                } else if let shortcut {
                     Text(shortcut)
                         .font(.mono(size: 10))
                         .foregroundStyle(Theme.textSecondary)
@@ -229,7 +251,7 @@ private struct SidebarItem: View {
             }
             // El elegido, sobre un crema algo más oscuro (no invertido).
             .foregroundStyle(disabled ? Theme.textSecondary.opacity(0.45)
-                             : (isSelected || outlined ? Theme.textPrimary : Theme.textSecondary))
+                             : (isSelected || outlined || indicator ? Theme.textPrimary : Theme.textSecondary))
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
             .background(

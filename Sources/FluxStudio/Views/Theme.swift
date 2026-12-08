@@ -195,17 +195,21 @@ private struct HoverTip: ViewModifier {
             }
             .overlay(alignment: edge == .top ? .top : .bottom) {
                 if visible && !text.isEmpty {
-                    Text(text)
-                        .font(.ui(size: 11, weight: .medium))
-                        .foregroundStyle(Color.white)
-                        .lineLimit(1)
-                        .fixedSize()
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(Color(light: 0x07130E, dark: 0x2B2B2B)))
-                        .alignmentGuide(.top) { d in d[.bottom] + 6 }
-                        .alignmentGuide(.bottom) { d in d[.top] - 6 }
+                    // Anclada al borde del control, hacia fuera (ver `floatingMenu`).
+                    Color.clear
+                        .frame(width: 0, height: 0)
+                        .overlay(alignment: edge == .top ? .bottom : .top) {
+                            Text(text)
+                                .font(.ui(size: 11, weight: .medium))
+                                .foregroundStyle(Color.white)
+                                .lineLimit(1)
+                                .fixedSize()
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(Color(light: 0x07130E, dark: 0x2B2B2B)))
+                                .offset(y: edge == .top ? -6 : 6)
+                        }
                         .allowsHitTesting(false)
                         .transition(.opacity)
                 }

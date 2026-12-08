@@ -14,10 +14,18 @@ extension View {
     }
 }
 
+/// Cuál es el menú flotante abierto: al abrir uno se cierran los demás (nunca dos a la vez).
+final class FloatingMenuCoordinator: ObservableObject {
+    static let shared = FloatingMenuCoordinator()
+    @Published var openID: UUID?
+}
+
 private struct FloatingMenuModifier<Menu: View>: ViewModifier {
     @Binding var isPresented: Bool
     let edge: VerticalEdge
     let menu: () -> Menu
+    @State private var id = UUID()
+    @ObservedObject private var coordinator = FloatingMenuCoordinator.shared
 
     func body(content: Content) -> some View {
         content
@@ -32,27 +40,50 @@ private struct FloatingMenuModifier<Menu: View>: ViewModifier {
             }
             .overlay(alignment: edge == .top ? .topLeading : .bottomLeading) {
                 if isPresented {
-                    menu()
-                        .fixedSize()
-                        .padding(4)
-                        .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(Theme.surface)
-                                .shadow(color: Color(hex: 0x07130E).opacity(0.08), radius: 14, x: 0, y: 6)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(Theme.border, lineWidth: 1)
-                        )
-                        // Encima (o debajo) del chip, a 6 pt.
-                        .alignmentGuide(.top) { d in d[.bottom] + 6 }
-                        .alignmentGuide(.bottom) { d in d[.top] - 6 }
-                        .onExitCommand { isPresented = false }
-                        .transition(.opacity.combined(with: .offset(y: 4)))
+                    // Punto de anclaje sin tamaño en la esquina del chip: la tarjeta cuelga de él
+                    // hacia arriba (o hacia abajo), a 6 pt. Así no depende de guías de alineación,
+                    // que se perdían y dejaban el menú encima del chip, cortado por la ventana.
+                    Color.clear
+                        .frame(width: 0, height: 0)
+                        .overlay(alignment: edge == .top ? .bottomLeading : .topLeading) {
+                            menu()
+                                .fixedSize()
+                                .padding(4)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(Theme.surface)
+                                        .shadow(color: Color(hex: 0x07130E).opacity(0.08), radius: 14, x: 0, y: 6)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .strokeBorder(Theme.border, lineWidth: 1)
+                                )
+                                .offset(y: edge == .top ? -6 : 6)
+                                .onExitCommand { isPresented = false }
+                        }
+                        // Esc cierra el menú aunque el foco siga en la caja del prompt.
+                        .background {
+                            Button("Cerrar el menú") { isPresented = false }
+                                .keyboardShortcut(.cancelAction)
+                                .opacity(0)
+                                .frame(width: 0, height: 0)
+                                .accessibilityHidden(true)
+                        }
+                        .transition(.opacity)
                 }
             }
             .animation(.easeOut(duration: 0.12), value: isPresented)
             .zIndex(isPresented ? 100 : 0)
+            .onChange(of: isPresented) { _, open in
+                if open {
+                    coordinator.openID = id
+                } else if coordinator.openID == id {
+                    coordinator.openID = nil
+                }
+            }
+            .onChange(of: coordinator.openID) { _, openID in
+                if isPresented && openID != id { isPresented = false }
+            }
     }
 }
 
@@ -251,9 +282,13 @@ struct MenuOptionList<Value: Hashable>: View {
         }
         .overlay(alignment: cloudOnLeading ? .leading : .trailing) {
             if hovered == option, let explanation = detail?(option) {
-                DetailCloud(title: label(option), text: explanation)
-                    .alignmentGuide(.leading) { d in d[.trailing] + 12 }
-                    .alignmentGuide(.trailing) { d in d[.leading] - 12 }
+                // Anclada al borde de la opción, hacia fuera (ver `floatingMenu`).
+                Color.clear
+                    .frame(width: 0, height: 0)
+                    .overlay(alignment: cloudOnLeading ? .trailing : .leading) {
+                        DetailCloud(title: label(option), text: explanation)
+                            .offset(x: cloudOnLeading ? -12 : 12)
+                    }
                     .transition(.opacity)
             }
         }

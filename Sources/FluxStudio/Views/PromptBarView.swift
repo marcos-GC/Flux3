@@ -71,8 +71,7 @@ private struct PromptBarContent: View {
                         selection: $state.imageParams.quality,
                         label: { $0.spanishName },
                         glyph: { .symbol($0 == .fast ? "bolt" : "diamond") },
-                        subtitle: { Self.qualityDetail($0, model: settings.imageModel) },
-                        iconOnly: true
+                        subtitle: { Self.qualityDetail($0, model: settings.imageModel) }
                     )
                 }
 
@@ -119,7 +118,8 @@ private struct PromptBarContent: View {
                     options: [1, 2, 3, 4],
                     selection: $state.imageParams.count,
                     label: { "\($0)" },
-                    glyph: { .count($0) }
+                    glyph: { .count($0) },
+                    iconOnly: true
                 )
 
                 Button { showSettings.toggle() } label: {
