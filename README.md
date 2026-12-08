@@ -1,6 +1,6 @@
 # FLUX Studio
 
-App para Mac (macOS 14 o superior) que usa la API de Black Forest Labs (**FLUX 3.1**, **FLUX 3** y **Klein**) para generar y editar imágenes y vídeos. Pensada para el estudio: se trabaja en una sola pantalla, con la imagen en grande, las herramientas a la izquierda y los resultados en una tira a la derecha.
+App para Mac (macOS 14 o superior) que usa la API de Black Forest Labs (**FLUX 3.1**, **FLUX 3** y **Klein**) para generar y editar imágenes y vídeos, y, como segundo motor, **Nano Banana 3** de Google para generar, editar y separar imágenes en capas. Pensada para el estudio: se trabaja en una sola pantalla, con la imagen en grande, las herramientas a la izquierda y los resultados en una tira a la derecha.
 
 ## Instalar y actualizar
 
@@ -99,6 +99,32 @@ El **tamaño exacto** (en «Ajustes» de la barra de Generar) manda sobre propor
 
 Las opciones que no existen en el modelo nuevo pasan a su equivalente más cercano (p. ej. 1,5K → 2 MP; «Como la original» se mantiene). El botón **Mejorar** y el **Asistente** usan la guía de prompting del modelo elegido. **Reutilizar** recupera también el modelo con el que se hizo la imagen.
 
+### Motor: FLUX o Nano Banana
+
+Arriba del todo, en la barra lateral, hay dos botones redondos: **F** (FLUX, de Black Forest Labs) y el **plátano** (Nano Banana 3, de Google). Eligen el motor de toda la app:
+
+- **Con FLUX** todo funciona como siempre, con el modelo de FLUX que tuvieras (3.1, 3 o Klein).
+- **Con Nano Banana** funcionan **Generar**, **Editar** y **Collage**. Las herramientas que solo existen en FLUX (Vídeo, Borrar, Ampliar, Enfocar y Probador) quedan apagadas, y al pasar el ratón dicen por qué. Al volver a FLUX se recupera el modelo y los ajustes que había.
+
+Lo que cambia con Nano Banana 3:
+
+| | Nano Banana 3 |
+|---|---|
+| Clave | La suya, de Google (Gemini): **Ajustes → Nano Banana 3 de Google**. Se crea en aistudio.google.com/apikey, con facturación activada |
+| Resolución | 1K, 2K o 4K |
+| Proporción | Auto, 1:1, 3:2, 2:3, 4:3, 3:4, 5:4, 4:5, 16:9, 9:16, 21:9, 4:1, 1:4, 8:1 y 1:8 |
+| Referencias | Hasta 14 |
+| Modo | Rápido (casi sin razonar) o Calidad (planifica antes de dibujar) |
+| Consulta en internet | Interruptor: busca en Google texto e imágenes. Empieza apagada |
+| Fondo transparente | Sí (en «Ajustes» de Generar): devuelve un PNG con el objeto recortado, listo para el Collage |
+| Editar pintando | Envía la máscara y, del resultado, pega solo lo pintado sobre tu foto: fuera no cambia ni un píxel |
+| Editar con cajas | Las cajas van dentro del prompt, como en FLUX 3 |
+| Separar en capas | En el Collage: fondo reconstruido y una capa por objeto, en su sitio |
+| No tiene | Semilla, tolerancia de seguridad ni tamaño exacto (los controles se esconden) |
+| Precio | Se paga a Google: unos 0,03 $ por imagen a 1K, 0,05 $ a 2K y 0,11 $ a 4K. El gasto aparece en dólares bajo «Gastado» |
+
+El botón **Mejorar** y el **Asistente** usan la guía de prompts de Nano Banana 3 mientras esté elegido (escenas contadas con frases completas, decir qué se conserva al editar).
+
 ### Herramientas
 
 | Herramienta | Para qué | Qué haces |
@@ -163,6 +189,7 @@ Una capa propia de la app, por encima de FLUX: un pequeño Photoshop para montar
    - cada objeto pasa a ser una capa («Objeto 1», «Objeto 2»…) **en su mismo sitio**, con su máscara como recorte: admite **Borde**, **Suavizar**, **Goma** y **Recuperar** igual que «Quitar fondo»;
    - la base se envía una sola vez a **Borrar** de BFL (`flux-tools/erase-v1`, unos 0,03 $) con la unión de las máscaras y, al volver, **la base queda limpia**: solo cambia la zona de los objetos; el resto es la foto original píxel a píxel. Mientras tanto se ve «Limpiando la base…» en el panel de capas y puedes seguir moviendo los objetos;
    - si la petición falla o la cancelas, **las capas se conservan** y la base se queda como estaba, con un aviso; «Limpiar la base», en el panel de capas, lo reintenta;
+   - **Capas con Nano Banana (lo más fácil):** con el motor Nano Banana elegido aparece en la barra del Collage el botón **Capas** (el plátano). Abre «Separar en capas» ya preparado: pulsa **Separar en capas** (⌘↩) y, en 1 o 2 minutos, la foto queda dividida en un **fondo reconstruido** (sin los objetos) y **una capa por objeto**, cada una en su sitio, con su nombre y con lo que quedaba tapado redibujado. Si quieres capas concretas, escríbelas antes separadas por comas («sofá, alfombra, mesa de centro»); sin texto elige los objetos principales (hasta 8). Después cada capa se mueve, se escala, se oculta o se retoca con **Inpaint** por separado, y ⌘Z deshace la separación entera. Tu foto original queda guardada como fondo oculto. Antes de enviar se ve el coste aproximado (de 0,15 a 0,45 $ según las capas, a 1K) y al terminar, el importe real.
    - **Texto (fal.ai, opcional):** en vez de marcar, **escribe** lo que quieres separar («la mesa y la lámpara») y elige el motor. Necesita una API key de fal.ai guardada en **Ajustes**; sin ella esta parte aparece desactivada, con la explicación y un botón para ir a Ajustes, y lo demás funciona igual. Antes de lanzar se ve el **coste aproximado**.
      - **SAM 3** (por defecto, unos 0,005 $ por objeto escrito): pulsa **Buscar** y lo encontrado aparece resaltado y ya elegido; quita con un clic lo que sobre y pulsa **Separar**. Las capas conservan los **píxeles originales** y la base se limpia con Borrar, como al marcar a mano. Funciona mejor con nombres cortos, y a veces mejor en inglés («lamp»).
      - **Seedream 5 Pro** o **Seedream 5.5** (Layerize): **Separar con Seedream** devuelve de una vez la base ya limpia y hasta 16 capas, cada una en su sitio (con su nombre en Seedream 5 Pro; «Capa N» en 5.5); no hace falta Borrar. **Aviso:** las capas y el fondo los **regenera el modelo**, así que pueden cambiar detalles respecto a la foto. Se cobra por capa generada: el coste se enseña como intervalo (de unos 0,07 $ a 0,57–1,15 $ según el tamaño) porque no se sabe cuántas saldrán.
@@ -215,7 +242,9 @@ El **Historial** (barra lateral) muestra todo lo guardado, con búsqueda por pro
 
 ## Cambiar o borrar las API keys
 
-En **Ajustes**, pega la nueva clave y pulsa **Guardar en el Llavero**: sustituye a la anterior. **Borrar clave** la elimina. Las claves (BFL, Anthropic y fal.ai) se guardan solo en el Llavero de macOS, en las entradas «FLUX Studio · API key de BFL», «FLUX Studio · API key de Anthropic» y «FLUX Studio · API key de fal.ai». Nunca se guardan en archivos ni en el código.
+En **Ajustes**, pega la nueva clave y pulsa **Guardar en el Llavero**: sustituye a la anterior. **Borrar clave** la elimina. Las claves (BFL, Google, Anthropic y fal.ai) se guardan solo en el Llavero de macOS, en las entradas «FLUX Studio · API key de BFL», «FLUX Studio · API key de Google (Gemini)», «FLUX Studio · API key de Anthropic» y «FLUX Studio · API key de fal.ai». Nunca se guardan en archivos ni en el código.
+
+La clave de **Google** es opcional: solo hace falta para el motor Nano Banana. **Probar conexión** comprueba, sin gastar nada, que Google la acepta y que ve el modelo.
 
 La clave de **fal.ai** es opcional: solo la usa la selección por texto de «Separar en capas» del Collage. Se crea en fal.ai/dashboard/keys. **Probar** comprueba que fal la acepta sin gastar nada (no comprueba el saldo).
 
@@ -241,6 +270,7 @@ Si una clave queda expuesta (por ejemplo, en una captura), bórrala en dashboard
   - `FluxCore`: cliente de la API (`BFLClient`, polling con timeout y cancelación), `ImageModel` (FLUX 3, 3.1 y Klein: opciones, conversiones entre modelos y petición de cada uno), peticiones `Codable` de cada endpoint, construcción del prompt de Editar con precisión, máscara de Borrar y de Pintar y rellenar (pincel y polígono, borde suavizado y pegado sobre el original), geometría de Outpainting, guardado e historial, `PromptEnhancer` para Claude Haiku, y las guías de FLUX del Asistente. Todo con tests.
   - `FluxStudio`: interfaz SwiftUI (MVVM sencillo, `async/await`). `AppState.runJob` es el mecanismo común de todas las herramientas: cada trabajo tiene su hueco en la tira, se puede cancelar y, si falla, reintentar; `JobNotifier` avisa al terminar con la app en segundo plano.
 - `docs/estudio-documentacion-bfl.md` resume la documentación de BFL usada para FLUX 3 y 3.1.
+- `docs/estudio-nano-banana-3.md` es el estudio de Nano Banana 3 y lo comprobado con peticiones reales. En el código: `NanoBanana.swift` (petición, respuesta, coste por tokens y separación en capas), `GoogleClient.swift` (una llamada síncrona a `POST /v1beta/interactions`) e `ImageModel.nanoBanana3`. Los trabajos pasan por el mismo `runJob` que los de BFL, que elige el cliente según el endpoint.
 - `docs/estudio-documentacion-fal.md` resume la de fal.ai usada en la selección por texto del Collage (`FalClient`: cola con sondeo y cancelación; `LayerSeparation`: peticiones de SAM 3 y Seedream Layerize, coste y geometría de las capas).
 - `CollageCompositor.swift` (FluxCore) reúne las cuentas del compositor por capas: `CollageInpaint` (pegar solo la zona pintada) y `CollageExpand` (lienzo pedido, posición del fondo y desplazamiento de las capas al ampliar).
 - `swift build` y `swift test` compilan y prueban el proyecto.

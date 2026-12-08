@@ -288,3 +288,19 @@ Esto tiene que ir a una guía propia, como `FluxGuide`, para que el asistente y 
 5. Calidad frente a FLUX 3.1 en 5 o 6 casos reales del estudio: retapizado, cambio de materiales, encaje de producto con máscara, texto en paneles y escalado.
 
 Con una clave de Google, estas comprobaciones se pueden hacer en minutos con `curl`, antes de tocar la app.
+
+
+## 7. Lo que se ha integrado en la app (8-12-2026)
+
+La integración está hecha siguiendo la propuesta del punto 6, con estos ajustes tras más pruebas reales:
+
+- **Motor Flux / Nano Banana** en la barra lateral. Con Nano Banana funcionan Generar, Editar y Collage; las herramientas propias de FLUX se apagan.
+- **Generar:** 1K, 2K y 4K, proporciones de Nano Banana, hasta 14 referencias, modo Rápido (`thinking_level: minimal`) o Calidad (`medium`), búsqueda en Google opcional y fondo transparente.
+- **Editar con cajas:** se usa el mismo prompt con filas JSON de FLUX 3 más una frase que explica el orden de las coordenadas (`[ymin, xmin, ymax, xmax]` de 0 a 1000). Comprobado: coloca el objeto en la caja y conserva el resto.
+- **Editar pintando:** se envía la máscara (`base_image` + `mask`) y, como fuera de la máscara la imagen no vuelve idéntica píxel a píxel, la app pega solo la zona pintada sobre la foto original.
+- **Límite de la máscara, comprobado:** con una imagen de 2560 px la API responde 400; con 2048 px funciona. También da 400 si con máscara se pide `image_size`. Por eso, con máscara, la imagen se envía con el lado largo ≤ 2048 px y sin tamaño ni proporción.
+- **Separar en capas (Collage):** una sola petición con `thinking_level: high`, respuesta de texto + imagen y un prompt estricto. Sin la proporción de la imagen y sin el «no centrar ni agrandar», los objetos vuelven recentrados y ampliados (primera prueba, inservible); con ellos, vuelven alineados en el lienzo completo (segunda prueba: fondo + 4 capas RGBA, 114 s, 0,30 $). El modelo devuelve además una lista JSON con el nombre en español de cada capa. La foto se estira a la proporción admitida más parecida antes de enviarla y las capas se estiran de vuelta, para que caigan exactamente en su sitio.
+- **Coste:** se calcula con el consumo de tokens que devuelve cada respuesta y se muestra en dólares, aparte de los créditos de BFL.
+- **Escalar a 2K** (`image_config.task: upscale`) y **búsqueda con imágenes** están comprobados con la API (13,5 s y 0,05 $; 12,6 s), pero «Escalar» no tiene todavía herramienta propia en la app.
+
+Queda para más adelante: herramienta «Escalar» (2K, 4K, 8K), seguir editando con `previous_interaction_id`, capas en SVG, peticiones por lotes a mitad de precio y acceso por Vertex AI.
