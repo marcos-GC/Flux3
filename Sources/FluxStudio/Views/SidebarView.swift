@@ -20,20 +20,17 @@ struct SidebarView: View {
             // Si la ventana es baja, las herramientas se desplazan en vez de salirse.
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(spacing: 4) {
-                    ForEach(WorkspaceTool.groups) { group in
-                        SidebarGroupLabel(group.title)
-                        ForEach(group.tools) { tool in
-                            let reason = disabledReason(tool)
-                            SidebarItem(
-                                icon: tool.icon,
-                                title: tool.title,
-                                isSelected: state.mode == .generate && state.tool == tool,
-                                disabled: reason != nil,
-                                help: reason.map { "\(tool.help(for: state.imageModel)). \($0)" }
-                                    ?? "\(tool.help(for: state.imageModel)) (⌘\(tool.shortcutNumber))"
-                            ) {
-                                state.selectTool(tool)
-                            }
+                    ForEach(WorkspaceTool.sidebarTools) { tool in
+                        let reason = disabledReason(tool)
+                        SidebarItem(
+                            icon: tool.icon,
+                            title: tool.title,
+                            isSelected: state.mode == .generate && state.tool.sidebarTool == tool,
+                            disabled: reason != nil,
+                            help: reason.map { "\(tool.help(for: state.imageModel)). \($0)" }
+                                ?? "\(tool.help(for: state.imageModel)) (⌘\(tool.shortcutNumber))"
+                        ) {
+                            state.selectTool(tool)
                         }
                     }
                     Divider().frame(width: 40).padding(.vertical, 4)
@@ -46,31 +43,31 @@ struct SidebarView: View {
                 Divider().frame(width: 40)
                 VStack(spacing: 1) {
                     Text("GASTADO")
-                        .font(.system(size: 8, weight: .semibold))
+                        .font(.ui(size: 8, weight: .semibold))
                         .tracking(0.5)
                         .foregroundStyle(Theme.textSecondary)
                     if state.sessionCredits > 0 {
                         Text(formatCredits(state.sessionCredits))
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.ui(size: 11, weight: .semibold))
                             .monospacedDigit()
                         Text("créditos")
-                            .font(.system(size: 10))
+                            .font(.ui(size: 10))
                             .foregroundStyle(Theme.textSecondary)
                     }
                     if state.sessionGoogleDollars > 0 {
                         Text(formatDollars(state.sessionGoogleDollars))
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(.ui(size: 10, weight: .semibold))
                             .monospacedDigit()
                         Text("Google")
-                            .font(.system(size: 10))
+                            .font(.ui(size: 10))
                             .foregroundStyle(Theme.textSecondary)
                     }
                     if state.sessionFalDollars > 0 {
                         Text("≈ " + formatDollars(state.sessionFalDollars))
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(.ui(size: 10, weight: .semibold))
                             .monospacedDigit()
                         Text("fal.ai")
-                            .font(.system(size: 10))
+                            .font(.ui(size: 10))
                             .foregroundStyle(Theme.textSecondary)
                     }
                 }
@@ -91,7 +88,7 @@ struct SidebarView: View {
         .padding(.vertical, 14)
         .frame(width: 78)
         .frame(maxHeight: .infinity)
-        .background(Theme.surface)
+        .background(Theme.sidebar)
     }
 
     /// Por qué una herramienta no se puede usar ahora (nil = disponible).
@@ -149,7 +146,7 @@ private struct EngineSwitch: View {
                     Button { state.selectProvider(provider) } label: {
                         Group {
                             if provider == .flux {
-                                Text("F").font(.system(size: 14, weight: .bold))
+                                Text("F").font(.ui(size: 14, weight: .bold))
                             } else {
                                 AppIcon(name: AppIcon.nanoBanana, size: 15, weight: .semibold)
                             }
@@ -167,7 +164,7 @@ private struct EngineSwitch: View {
                 }
             }
             Text(settings.provider.displayName)
-                .font(.system(size: 9, weight: .semibold))
+                .font(.ui(size: 9, weight: .semibold))
                 .tracking(0.3)
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
@@ -194,7 +191,7 @@ private struct SidebarGroupLabel: View {
     init(_ text: String) { self.text = text }
     var body: some View {
         Text(text.uppercased())
-            .font(.system(size: 9, weight: .semibold))
+            .font(.ui(size: 9, weight: .semibold))
             .tracking(0.6)
             .foregroundStyle(Theme.textSecondary)
             .frame(width: 64, height: 16, alignment: .center)
@@ -215,18 +212,19 @@ private struct SidebarItem: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 3) {
-                AppIcon(name: icon, size: 16, weight: isSelected ? .semibold : .regular)
+                Icon(icon, size: 16, weight: isSelected ? .medium : .regular)
                     .frame(height: 20)
                 Text(title)
-                    .font(.system(size: 10, weight: isSelected ? .semibold : .regular))
+                    .font(.ui(size: 10, weight: isSelected ? .medium : .regular))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(isSelected ? Theme.onAction : (disabled ? Theme.textSecondary.opacity(0.45) : Theme.textPrimary))
+            // Como en FLUX Studio de BFL: el elegido, sobre un crema algo más oscuro (no invertido).
+            .foregroundStyle(disabled ? Theme.textSecondary.opacity(0.45) : (isSelected ? Theme.textPrimary : Theme.textSecondary))
             .frame(width: 64, height: 46)
             .background(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(isSelected ? Theme.action : (hovering && !disabled ? Theme.hover : .clear))
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isSelected ? Theme.selection : (hovering && !disabled ? Theme.hover : .clear))
             )
             .contentShape(Rectangle())
         }

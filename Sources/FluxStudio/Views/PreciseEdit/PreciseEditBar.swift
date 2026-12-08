@@ -20,16 +20,16 @@ struct PreciseEditBar: View {
                             Button { model.selectedRegionID = region.id; model.showRegions = true } label: {
                                 HStack(spacing: 6) {
                                     Text("\(index + 1)")
-                                        .font(.system(size: 10, weight: .bold))
+                                        .font(.ui(size: 10, weight: .bold))
                                         .foregroundStyle(Theme.onRegion)
                                         .frame(width: 16, height: 16)
                                         .background(Circle().fill(Theme.regionColor(index, kind: region.kind)))
                                     Text(region.displayText)
-                                        .font(.system(size: 12))
+                                        .font(.ui(size: 12))
                                         .lineLimit(1)
                                         .frame(maxWidth: 180, alignment: .leading)
                                     if region.reference != nil {
-                                        Image(systemName: "photo").font(.system(size: 10))
+                                        Icon("photo", size: 10)
                                     }
                                 }
                                 .padding(.horizontal, 8)
@@ -53,7 +53,7 @@ struct PreciseEditBar: View {
                           : "Cambio en toda la imagen (opcional)",
                           text: $model.globalInstruction, axis: .vertical)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 14))
+                    .font(.ui(size: 14))
                     .lineLimit(1...4)
                     .padding(.horizontal, 6)
                     .padding(.top, 5)
@@ -75,7 +75,7 @@ struct PreciseEditBar: View {
                 HStack(spacing: 8) {
                     if model.isPainting {
                         Text(paintHint)
-                            .font(.system(size: 12))
+                            .font(.ui(size: 12))
                             .foregroundStyle(paintHintIsWarning ? Theme.danger : Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -135,7 +135,7 @@ struct PreciseEditBar: View {
                                           ? "Franja gris del borde de la máscara. Mejor estrecha: una franja ancha deja «fantasmas»"
                                           : "Anchura de la transición entre el resultado y tu foto. Si se nota la costura, súbelo")
                             Text("Medidas para una foto de unos 2000 px; se ajustan al tamaño real.")
-                                .font(.system(size: 11))
+                                .font(.ui(size: 11))
                                 .foregroundStyle(Theme.textSecondary)
                         }
                     }
@@ -160,17 +160,16 @@ struct PreciseEditBar: View {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.small)
                         Text(model.runningCount > 1 ? "\(model.runningCount) ediciones en marcha" : model.statusText)
-                            .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                            .font(.ui(size: 12)).foregroundStyle(Theme.textSecondary)
                     }
                     Button("Cancelar") { model.cancelGeneration() }
                         .buttonStyle(.plain)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.ui(size: 12, weight: .medium))
                         .foregroundStyle(Theme.danger)
                 }
 
                 Button { model.generate(using: state) } label: {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 15, weight: .bold))
+                    Icon("arrow.up", size: 15, weight: .bold)
                         .foregroundStyle(Theme.onAction)
                         .frame(width: 36, height: 36)
                         .background(Circle().fill(Theme.action.opacity(canGenerate ? 1 : 0.3)))
@@ -214,16 +213,16 @@ struct PreciseEditBar: View {
 
                 if model.markTool == .brush {
                     HStack(spacing: 6) {
-                        Image(systemName: "circle.fill").font(.system(size: 6))
+                        Icon("circle.fill", size: 6)
                         Slider(value: $model.brushRadius, in: 0.005...0.12)
                             .frame(width: 110)
-                        Image(systemName: "circle.fill").font(.system(size: 13))
+                        Icon("circle.fill", size: 13)
                     }
                     .foregroundStyle(Theme.textSecondary)
                     .help("Tamaño del pincel")
                 } else if model.pendingPolygon.isEmpty {
                     Text("Haz clic en cada esquina")
-                        .font(.system(size: 11))
+                        .font(.ui(size: 11))
                         .foregroundStyle(Theme.textSecondary)
                 } else {
                     Button { model.closePolygon() } label: { Chip(icon: "checkmark", text: "Cerrar forma") }
@@ -286,7 +285,7 @@ struct PreciseEditBar: View {
             Spacer()
             Slider(value: value, in: range, step: 1).frame(width: 130)
             Text("\(Int(value.wrappedValue)) px")
-                .font(.system(size: 11, design: .monospaced))
+                .font(.mono(size: 11))
                 .frame(width: 40, alignment: .leading)
         }
         .help(help)
@@ -305,11 +304,11 @@ private struct ExtraReferenceChip: View {
             }
             .frame(width: 20, height: 20)
             .clipShape(RoundedRectangle(cornerRadius: 4))
-            Text("Ref. extra").font(.system(size: 11))
+            Text("Ref. extra").font(.ui(size: 11))
             Button {
                 model.extraReferences.removeAll { $0.id == reference.id }
             } label: {
-                Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
+                Icon("xmark", size: 8, weight: .bold)
             }
             .buttonStyle(.plain)
         }
@@ -331,8 +330,7 @@ struct PromptPanel: View {
             HStack(spacing: 6) {
                 tabButton("Resumen", 0)
                 tabButton("Prompt del modelo", 1)
-                Image(systemName: "info.circle")
-                    .font(.system(size: 12))
+                Icon("info.circle", size: 12)
                     .foregroundStyle(Theme.textSecondary)
                     .help(model.isPainting && model.model.supportsMask
                       ? "El prompt del modelo es el texto exacto que se envía (puedes editarlo a mano). La zona pintada va aparte, como máscara."
@@ -342,14 +340,14 @@ struct PromptPanel: View {
                 Spacer()
                 if tab == 1 {
                     if model.manualPrompt != nil {
-                        Text("Editado a mano").font(.system(size: 11)).foregroundStyle(Theme.danger)
+                        Text("Editado a mano").font(.ui(size: 11)).foregroundStyle(Theme.danger)
                         Button("Volver al automático") { model.manualPrompt = nil }
                             .buttonStyle(.plain)
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.ui(size: 11, weight: .medium))
                     }
                     Button("Copiar") { copyText(model.effectivePrompt) }
                         .buttonStyle(.plain)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.ui(size: 11, weight: .medium))
                 }
             }
 
@@ -370,7 +368,7 @@ struct PromptPanel: View {
     private func tabButton(_ title: String, _ index: Int) -> some View {
         Button { tab = index } label: {
             Text(title.uppercased())
-                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .font(.mono(size: 11, weight: .medium))
                 .tracking(1)
                 .foregroundStyle(tab == index ? Theme.textPrimary : Theme.textSecondary)
                 .padding(.horizontal, 12)
@@ -388,7 +386,7 @@ struct PromptPanel: View {
                     Text(model.globalInstruction.isEmpty
                          ? (model.isPainting ? "Falta describir qué poner en la zona pintada" : "Sin cambio para toda la imagen")
                          : model.globalInstruction)
-                        .font(.system(size: 13))
+                        .font(.ui(size: 13))
                         .foregroundStyle(model.globalInstruction.isEmpty ? Theme.textSecondary : Theme.textPrimary)
                 }
                 let specs = model.specs
@@ -397,18 +395,18 @@ struct PromptPanel: View {
                     HStack(spacing: 10) {
                         pill(HStack(spacing: 5) {
                             Text("\(index + 1)")
-                                .font(.system(size: 10, weight: .bold))
+                                .font(.ui(size: 10, weight: .bold))
                                 .foregroundStyle(Theme.onRegion)
                                 .frame(width: 16, height: 16)
                                 .background(Circle().fill(Theme.regionColor(index, kind: region.kind)))
                             Text(region.kind == .edit ? "REGIÓN" : region.kind.spanishName.uppercased())
                         })
-                        Text(region.displayText).font(.system(size: 13))
+                        Text(region.displayText).font(.ui(size: 13))
                         if region.reference != nil {
-                            Image(systemName: "photo").font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                            Icon("photo", size: 11).foregroundStyle(Theme.textSecondary)
                         }
                         if !specs[index].isUsable {
-                            Text("no se enviará").font(.system(size: 11)).foregroundStyle(Theme.danger)
+                            Text("no se enviará").font(.ui(size: 11)).foregroundStyle(Theme.danger)
                         }
                     }
                 }
@@ -419,7 +417,7 @@ struct PromptPanel: View {
 
     private func pill<Content: View>(_ content: Content) -> some View {
         content
-            .font(.system(size: 10, weight: .medium, design: .monospaced))
+            .font(.mono(size: 10, weight: .medium))
             .tracking(1)
             .foregroundStyle(Theme.textSecondary)
             .padding(.horizontal, 8)
@@ -433,7 +431,7 @@ struct PromptPanel: View {
                 get: { model.effectivePrompt },
                 set: { model.manualPrompt = $0 == model.automaticPrompt ? nil : $0 }
             ))
-            .font(.system(size: 12, design: .monospaced))
+            .font(.mono(size: 12))
             .scrollContentBackground(.hidden)
             // En FLUX 3.1 las cajas no van en el texto: se enseñan aparte (solo lectura).
             if !model.model.boxesInPrompt && !model.isPainting {
@@ -444,16 +442,16 @@ struct PromptPanel: View {
                         SectionLabel("bounding_boxes · \(edit.boxes.count)")
                         if edit.droppedBoxes > 0 {
                             Text("sobran \(edit.droppedBoxes) (máximo \(ImageModel.maxBoundingBoxes))")
-                                .font(.system(size: 11)).foregroundStyle(Theme.danger)
+                                .font(.ui(size: 11)).foregroundStyle(Theme.danger)
                         }
                         Spacer()
                         Button("Copiar cajas") { copyText(PreciseEdit.describe(edit.boxes)) }
                             .buttonStyle(.plain)
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.ui(size: 11, weight: .medium))
                     }
                     ScrollView {
                         Text(PreciseEdit.describe(edit.boxes))
-                            .font(.system(size: 11, design: .monospaced))
+                            .font(.mono(size: 11))
                             .foregroundStyle(Theme.textSecondary)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)

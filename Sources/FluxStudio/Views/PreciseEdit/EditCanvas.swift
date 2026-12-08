@@ -473,20 +473,19 @@ struct BoxEditor: View {
             // Etiqueta numerada encima de la caja.
             HStack(spacing: 5) {
                 Text(label)
-                    .font(.system(size: 11, weight: .bold))
+                    .font(.ui(size: 11, weight: .bold))
                     .foregroundStyle(Theme.onRegion)
                     .padding(.horizontal, 6)
                     .frame(minWidth: 18, minHeight: 18)
                     .background(Capsule().fill(tint))
                 Text(caption)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.ui(size: 11, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                     .frame(maxWidth: 220, alignment: .leading)
                 if selected, let onDelete {
                     Button(action: onDelete) {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 9, weight: .bold))
+                        Icon("xmark", size: 9, weight: .bold)
                             .foregroundStyle(Theme.textSecondary)
                     }
                     .buttonStyle(.plain)
@@ -618,7 +617,7 @@ struct CompareView: View {
                 Circle()
                     .fill(Color.white)
                     .frame(width: 30, height: 30)
-                    .overlay(Image(systemName: "arrow.left.and.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.black))
+                    .overlay(Icon("arrow.left.and.right", size: 12, weight: .bold).foregroundStyle(Color.black))
                     .shadow(radius: 3)
                     .offset(x: geo.size.width * fraction - 15, y: geo.size.height / 2 - 15)
                 label(beforeLabel).offset(x: 10, y: 10)
@@ -634,7 +633,7 @@ struct CompareView: View {
 
     private func label(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 10, weight: .bold))
+            .font(.ui(size: 10, weight: .bold))
             .tracking(0.8)
             .foregroundStyle(.white)
             .padding(.horizontal, 8)

@@ -10,13 +10,12 @@ struct SafetyToleranceControl: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
                 SectionLabel("Tolerancia de seguridad")
-                Image(systemName: "info.circle")
-                    .font(.system(size: 10))
+                Icon("info.circle", size: 10)
                     .foregroundStyle(Theme.textSecondary)
                     .help(SafetyTolerance.tooltip)
                 Spacer()
                 Text("\(value) · \(SafetyTolerance.label(for: value, maximum: range.upperBound))")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.ui(size: 12, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
                     .monospacedDigit()
             }
@@ -30,9 +29,9 @@ struct SafetyToleranceControl: View {
             ) {
                 EmptyView()
             } minimumValueLabel: {
-                Text("Estricto").font(.system(size: 10)).foregroundStyle(Theme.textSecondary)
+                Text("Estricto").font(.ui(size: 10)).foregroundStyle(Theme.textSecondary)
             } maximumValueLabel: {
-                Text("Permisivo").font(.system(size: 10)).foregroundStyle(Theme.textSecondary)
+                Text("Permisivo").font(.ui(size: 10)).foregroundStyle(Theme.textSecondary)
             }
             .help(SafetyTolerance.tooltip)
         }

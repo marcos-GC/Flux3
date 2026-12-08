@@ -32,6 +32,12 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/FluxStudio"
 
+# Tipografía de la interfaz (Geist, licencia OFL): se registra al arrancar.
+if [ -d Resources/Fonts ]; then
+    mkdir -p "$APP/Contents/Resources/Fonts"
+    cp Resources/Fonts/*.ttf Resources/Fonts/*.txt "$APP/Contents/Resources/Fonts/"
+fi
+
 # Icono: se genera el .icns a partir de Resources/AppIcon.png (1024×1024).
 if [ -f Resources/AppIcon.png ] && command -v iconutil >/dev/null 2>&1; then
     ICONSET="$(mktemp -d)/AppIcon.iconset"

@@ -1,0 +1,7 @@
+{
+  "name": "flux-studio-lucide",
+  "private": true,
+  "description": "Genera Sources/FluxCore/LucideData.swift a partir de los iconos de Lucide.",
+  "scripts": { "gen": "node gen.js" },
+  "dependencies": { "lucide-static": "1.89.0", "svgpath": "^2.6.0" }
+}

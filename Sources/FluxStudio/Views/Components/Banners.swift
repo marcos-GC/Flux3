@@ -24,17 +24,16 @@ private struct BannerCard: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 14))
+            Icon("exclamationmark.triangle.fill", size: 14)
                 .foregroundStyle(Theme.danger)
                 .padding(.top, 1)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(banner.title)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.ui(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.textPrimary)
                 Text(banner.message)
-                    .font(.system(size: 12))
+                    .font(.ui(size: 12))
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(8)
                     .fixedSize(horizontal: false, vertical: true)
@@ -51,14 +50,13 @@ private struct BannerCard: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.ui(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.textPrimary)
                 .underline()
             }
             Spacer(minLength: 4)
             Button { state.dismissBanner(banner.id) } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .semibold))
+                Icon("xmark", size: 10, weight: .semibold)
                     .frame(width: 22, height: 22)
                     .contentShape(Rectangle())
             }

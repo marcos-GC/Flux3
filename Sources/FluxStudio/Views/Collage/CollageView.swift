@@ -558,7 +558,7 @@ private struct CollageSelection: View {
             Circle()
                 .fill(Color.white)
                 .overlay(Circle().strokeBorder(Theme.region, lineWidth: 1.5))
-                .overlay(Image(systemName: "arrow.clockwise").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.region))
+                .overlay(Icon("arrow.clockwise", size: 8, weight: .bold).foregroundStyle(Theme.region))
                 .frame(width: 18, height: 18)
                 .offset(x: rotate.x - 9, y: rotate.y - 9)
 
@@ -613,7 +613,7 @@ private struct CollageLayersPanel: View {
                 SectionLabel("Capas")
                 Spacer()
                 Button { model.add(chooseImages()) } label: {
-                    Image(systemName: "plus").font(.system(size: 12, weight: .semibold))
+                    Icon("plus", size: 12, weight: .semibold)
                 }
                 .buttonStyle(.plain)
                 .help("Añadir objetos (PNG recortados o fotos)")
@@ -629,7 +629,7 @@ private struct CollageLayersPanel: View {
                     }
                     if model.layers.isEmpty {
                         Text("Añade objetos con + , arrastrándolos aquí o con ⌘V.")
-                            .font(.system(size: 11))
+                            .font(.ui(size: 11))
                             .foregroundStyle(Theme.textSecondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.vertical, 6)
@@ -672,14 +672,14 @@ private struct CollageLayersPanel: View {
             if renamingID == layer.id {
                 TextField("Nombre de la capa", text: $renameText)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.ui(size: 11, weight: .semibold))
                     .focused($renameFocused)
                     .onSubmit { commitRename(layer.id) }
                     .onExitCommand { renamingID = nil }
                     .onChange(of: renameFocused) { if !renameFocused, renamingID == layer.id { commitRename(layer.id) } }
             } else {
                 Text(layer.name)
-                    .font(.system(size: 11, weight: selected ? .semibold : .regular))
+                    .font(.ui(size: 11, weight: selected ? .semibold : .regular))
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -688,8 +688,7 @@ private struct CollageLayersPanel: View {
                 ProgressView().controlSize(.mini)
             }
             Button { model.edit(layer.id) { $0.isVisible.toggle() } } label: {
-                Image(systemName: layer.isVisible ? "eye" : "eye.slash")
-                    .font(.system(size: 11))
+                Icon(layer.isVisible ? "eye" : "eye.slash", size: 11)
                     .foregroundStyle(layer.isVisible ? Theme.textPrimary : Theme.textSecondary)
                     .frame(width: 22, height: 20)
                     .contentShape(Rectangle())
@@ -740,7 +739,7 @@ private struct CollageLayersPanel: View {
     private var baseRow: some View {
         HStack(spacing: 8) {
             if let base = model.base { thumb(base.image) }
-            Text(model.base?.name ?? "Fondo").font(.system(size: 11, weight: .medium))
+            Text(model.base?.name ?? "Fondo").font(.ui(size: 11, weight: .medium))
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 .truncationMode(.tail)
@@ -756,7 +755,7 @@ private struct CollageLayersPanel: View {
                 Divider()
                 Button("Empezar un collage nuevo", role: .destructive) { model.reset() }
             } label: {
-                Text("Cambiar").font(.system(size: 11))
+                Text("Cambiar").font(.ui(size: 11))
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
@@ -770,14 +769,13 @@ private struct CollageLayersPanel: View {
         HStack(spacing: 8) {
             thumb(version.base.image).opacity(0.6)
             Text(version.base.name)
-                .font(.system(size: 11))
+                .font(.ui(size: 11))
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 4)
             Button { model.showBaseVersion(version.id) } label: {
-                Image(systemName: "arrow.uturn.backward.circle")
-                    .font(.system(size: 12))
+                Icon("arrow.uturn.backward.circle", size: 12)
                     .foregroundStyle(Theme.textSecondary)
                     .frame(width: 22, height: 20)
                     .contentShape(Rectangle())
@@ -812,7 +810,7 @@ private struct CollageLayersPanel: View {
         HStack(spacing: 6) {
             ProgressView().controlSize(.mini)
             Text(text)
-                .font(.system(size: 11))
+                .font(.ui(size: 11))
                 .foregroundStyle(Theme.textSecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -827,7 +825,7 @@ private struct CollageLayersPanel: View {
             HStack(spacing: 6) {
                 ProgressView().controlSize(.mini)
                 Text("Limpiando la base (Borrar)…")
-                    .font(.system(size: 11))
+                    .font(.ui(size: 11))
                     .foregroundStyle(Theme.textSecondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -835,8 +833,8 @@ private struct CollageLayersPanel: View {
             .help("Se está pidiendo a BFL la base sin los objetos separados. Mientras tanto puedes seguir moviendo las capas.")
         } else if model.canRetryClean {
             Button { model.retryCleanBase(state: state) } label: {
-                Label("Limpiar la base", systemImage: "eraser")
-                    .font(.system(size: 11, weight: .medium))
+                Label { Text("Limpiar la base") } icon: { Icon.image("eraser", size: 11, weight: .medium) }
+                    .font(.ui(size: 11, weight: .medium))
                     .foregroundStyle(Theme.danger)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -875,7 +873,7 @@ private struct CollageLayersPanel: View {
             }
 
             HStack(spacing: 6) {
-                Text("Opacidad").font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                Text("Opacidad").font(.ui(size: 11)).foregroundStyle(Theme.textSecondary)
                 Slider(value: Binding(
                     get: { layer.opacity },
                     set: { value in model.update(layer.id) { $0.opacity = value } }
@@ -934,15 +932,15 @@ private struct CollageLayersPanel: View {
                 .help("Dentro: solo lo que rodea el lazo · Fuera: todo lo demás (para quedarte solo con un objeto, rodéalo y «Borrar fuera»).")
                 Text(model.pendingLasso.isEmpty ? "Clic en cada esquina; clic en el primer punto o ↩ para cerrar."
                                                 : "\(model.pendingLasso.count) puntos · ↩ cierra · ⌫ quita el último · Esc descarta")
-                    .font(.system(size: 10))
+                    .font(.ui(size: 10))
                     .foregroundStyle(Theme.textSecondary)
             }
             if model.brushMode != nil, model.brushShape == .brush {
                 HStack(spacing: 6) {
-                    Text("Tamaño").font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                    Text("Tamaño").font(.ui(size: 11)).foregroundStyle(Theme.textSecondary)
                     Slider(value: $model.brushSize, in: 4...400)
                         .controlSize(.mini)
-                    Text("\(Int(model.brushSize))").font(.system(size: 10)).monospacedDigit()
+                    Text("\(Int(model.brushSize))").font(.ui(size: 10)).monospacedDigit()
                         .foregroundStyle(Theme.textSecondary)
                         .frame(width: 26, alignment: .trailing)
                 }
@@ -951,7 +949,7 @@ private struct CollageLayersPanel: View {
             if layer.mask != nil {
                 Button("Recuperar todo lo borrado") { model.clearMask(layer.id) }
                     .buttonStyle(.plain)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.ui(size: 11, weight: .medium))
                     .foregroundStyle(Theme.region)
             }
         }
@@ -960,8 +958,7 @@ private struct CollageLayersPanel: View {
     private func iconButton(_ icon: String, _ help: String, color: Color = Theme.textPrimary,
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 12))
+            Icon(icon, size: 12)
                 .foregroundStyle(color)
                 .frame(maxWidth: .infinity, minHeight: 26)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Theme.control))
@@ -1004,15 +1001,14 @@ private struct CollageToolbar: View {
                 }
             } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: "square.3.layers.3d")
-                        .font(.system(size: 13))
+                    Icon("square.3.layers.3d", size: 13)
                     // El nombre del collage, a la vista (se guarda solo).
                     Text(model.projectName.isEmpty ? "Sin guardar" : model.projectName)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.ui(size: 11, weight: .medium))
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .frame(maxWidth: 150, alignment: .leading)
-                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
+                    Icon("chevron.down", size: 8, weight: .semibold)
                         .foregroundStyle(Theme.textSecondary)
                 }
                 .foregroundStyle(Theme.textPrimary)
@@ -1108,13 +1104,12 @@ private struct CollageToolbar: View {
             }
             .disabled(model.split != nil || model.inpaint != nil || model.expand != nil)
             if viewer.isCropping {
-                CropActionButtons(viewer: viewer, imageAspect: canvasAspect) { applyCrop() }
+                CropActionButtons(viewer: viewer, imageAspect: canvasAspect, tipEdge: .top) { applyCrop() }
             }
             Spacer(minLength: 8)
-            ZoomButtons(zoom: $viewer.zoom, pan: $viewer.pan, minZoom: viewer.minZoom, maxZoom: viewer.maxZoom)
+            ZoomButtons(zoom: $viewer.zoom, pan: $viewer.pan, minZoom: viewer.minZoom, maxZoom: viewer.maxZoom, tipEdge: .top)
             divider
-            Image(systemName: "questionmark.circle")
-                .font(.system(size: 13))
+            Icon("questionmark.circle", size: 13)
                 .foregroundStyle(Theme.textSecondary)
                 .padding(.horizontal, 8)
                 .help("""
@@ -1220,7 +1215,7 @@ private struct CollageBar: View {
                 TextField("Indicaciones extra (opcional): luz de tarde, más ordenado, estilo nórdico…",
                           text: $model.extraPrompt, axis: .vertical)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 14))
+                    .font(.ui(size: 14))
                     .lineLimit(1...3)
                     .padding(.horizontal, 6)
                     .padding(.top, 5)
@@ -1259,18 +1254,18 @@ private struct CollageBar: View {
                 if runner.isRunning {
                     ProgressView().controlSize(.small)
                     Text(runner.runningCount > 1 ? "\(runner.runningCount) en marcha" : runner.status)
-                        .font(.system(size: 12))
+                        .font(.ui(size: 12))
                         .foregroundStyle(Theme.textSecondary)
                     Button("Cancelar") { runner.cancel() }
                         .buttonStyle(.plain)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.ui(size: 12, weight: .medium))
                         .foregroundStyle(Theme.danger)
                 }
 
                 Button { model.generate(state: state) } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "sparkles").font(.system(size: 13, weight: .semibold))
-                        Text("Hacer realista").font(.system(size: 13, weight: .semibold))
+                        Icon("sparkles", size: 13, weight: .semibold)
+                        Text("Hacer realista").font(.ui(size: 13, weight: .semibold))
                     }
                     .foregroundStyle(Theme.onAction)
                     .padding(.horizontal, 16)
@@ -1346,7 +1341,7 @@ private struct CollageSplitOverlay: View {
             if session?.isDetecting == true {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Buscando objetos…").font(.system(size: 12, weight: .medium))
+                    Text("Buscando objetos…").font(.ui(size: 12, weight: .medium))
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -1470,11 +1465,10 @@ private struct CollageSplitBar: View {
                 case .text:
                     textControls(busy: busy)
                 case .pick:
-                    Image(systemName: "hand.point.up.left")
-                        .font(.system(size: 13))
+                    Icon("hand.point.up.left", size: 13)
                         .foregroundStyle(Theme.textSecondary)
                     Text(pickHint(session, clicks: settings.hasFalKey))
-                        .font(.system(size: 12))
+                        .font(.ui(size: 12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1487,13 +1481,13 @@ private struct CollageSplitBar: View {
                 if model.splitEngine.isGoogle {
                     Label("Nano Banana 3 devuelve el fondo ya reconstruido y cada objeto en su capa, colocado en su sitio y con lo que quedaba tapado redibujado. Como lo vuelve a dibujar, texturas, textos pequeños o caras pueden variar un poco; tu foto original queda guardada como fondo oculto.",
                           systemImage: "info.circle")
-                        .font(.system(size: 11))
+                        .font(.ui(size: 11))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Label("\(model.splitEngine.displayName) regenera las capas y el fondo: pueden no coincidir con tu foto original (texturas, textos, caras). SAM 3 conserva los píxeles originales.",
                           systemImage: "exclamationmark.triangle")
-                        .font(.system(size: 11))
+                        .font(.ui(size: 11))
                         .foregroundStyle(Theme.danger)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1528,7 +1522,7 @@ private struct CollageSplitBar: View {
                     Text(model.hasPaintedObject && session.selectedCount > 0
                          ? (session.selectedCount == 1 ? "1 objeto elegido + lo pintado" : "\(session.selectedCount) objetos elegidos + lo pintado")
                          : (ready == 0 ? "Ningún objeto elegido" : (ready == 1 ? "1 objeto elegido" : "\(ready) objetos elegidos")))
-                        .font(.system(size: 12))
+                        .font(.ui(size: 12))
                         .foregroundStyle(Theme.textSecondary)
                 }
 
@@ -1537,20 +1531,20 @@ private struct CollageSplitBar: View {
                 if let status = model.splitStatus {
                     ProgressView().controlSize(.small)
                     Text(status)
-                        .font(.system(size: 12))
+                        .font(.ui(size: 12))
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)
                     // Con una petición en marcha solo se ofrece pararla (dos botones rojos juntos confunden).
                     Button(model.splitEngine.isGoogle ? "Parar" : "Parar la búsqueda") { model.cancelTextSplit() }
                         .buttonStyle(.plain)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.ui(size: 12, weight: .medium))
                         .foregroundStyle(Theme.danger)
                         .help("Cancela la petición y sigue en «Separar en capas». Si \(model.splitEngine.isGoogle ? "Google" : "fal.ai") ya la había empezado, puede cobrarla.")
                 } else {
                     costText(session: session, layerize: layerize)
                     Button("Salir") { model.cancelSplit() }
                         .buttonStyle(.plain)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.ui(size: 12, weight: .medium))
                         .foregroundStyle(Theme.danger)
                         .help("Salir sin separar nada (Esc)")
                 }
@@ -1574,18 +1568,17 @@ private struct CollageSplitBar: View {
     @ViewBuilder
     private func textControls(busy: Bool) -> some View {
         if !model.hasSplitEngineKey {
-            Image(systemName: "key")
-                .font(.system(size: 13))
+            Icon("key", size: 13)
                 .foregroundStyle(Theme.textSecondary)
             Text(model.splitEngine.isGoogle
                  ? "Separar con Nano Banana 3 necesita la API key de Google (Gemini). Mientras tanto puedes separar con «Elegir» y «Pintar»."
                  : "\(model.splitEngine.displayName) es de fal.ai y necesita su API key. Mientras tanto puedes separar con «Elegir» y «Pintar»\(settings.hasGoogleKey ? ", o cambiar el motor a Nano Banana 3" : "").")
-                .font(.system(size: 12))
+                .font(.ui(size: 12))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             Button("Abrir Ajustes") { state.mode = .settings }
                 .buttonStyle(.plain)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.ui(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.textPrimary)
                 .underline()
             if settings.hasFalKey || settings.hasGoogleKey {
@@ -1595,7 +1588,7 @@ private struct CollageSplitBar: View {
         } else {
             TextField(textPlaceholder, text: $model.splitPrompt)
                 .textFieldStyle(.plain)
-                .font(.system(size: 14))
+                .font(.ui(size: 14))
                 .padding(.horizontal, 6)
                 .disabled(busy)
                 .onSubmit { model.runTextSplit(state: state) }
@@ -1647,19 +1640,19 @@ private struct CollageSplitBar: View {
         let fal = model.hasSplitEngineKey ? model.splitCost : nil
         if layerize, let fal, model.splitEngine.isGoogle {
             Text("Google: \(fal.text), según las capas · 1–2 min")
-                .font(.system(size: 11))
+                .font(.ui(size: 11))
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
                 .help("Nano Banana 3 cobra cada capa como una imagen (unos 0,03 $ a 1K y 0,05 $ a 2K) más su razonamiento. No se sabe de antemano cuántas capas saldrán: el intervalo va de 2 a 8 objetos. El importe exacto aparece al terminar. No hace falta Borrar: el fondo limpio lo devuelve el modelo.")
         } else if layerize, let fal {
             Text("fal.ai: \(fal.text), según las capas")
-                .font(.system(size: 11))
+                .font(.ui(size: 11))
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
                 .help("\(model.splitEngine.displayName) cobra por cada capa que genera y no se sabe de antemano cuántas saldrán: el intervalo va de la base con una capa al máximo de 16 capas. No hace falta Borrar: la base limpia la devuelve el modelo.")
         } else if session.mode == .text, let fal {
             Text("Buscar: \(fal.text) (fal.ai) · Limpiar: ≈ 3 créditos")
-                .font(.system(size: 11))
+                .font(.ui(size: 11))
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
                 .help(model.splitEngine == .qwenLayered
@@ -1667,13 +1660,13 @@ private struct CollageSplitBar: View {
                       : "SAM 3 cuesta unos 0,005 $ por objeto escrito (una petición cada uno). Al separar, rellenar el hueco de la base usa «Borrar» de BFL: una sola petición, unos 0,03 $.")
         } else if session.mode == .pick, settings.hasFalKey {
             Text("Clic con SAM 3: \(LayerSeparation.estimatedCost(engine: .sam3, objectCount: 1, basePixels: 0).text) (fal.ai) · Limpiar: ≈ 3 créditos")
-                .font(.system(size: 11))
+                .font(.ui(size: 11))
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
                 .help("Elegir un objeto ya resaltado es gratis. Un clic fuera de ellos (o con ⇧/⌥ para afinar) es una petición a SAM 3 de fal.ai, unos 0,005 $. Al separar, rellenar el hueco de la base usa «Borrar» de BFL: una sola petición, unos 0,03 $.")
         } else {
             Text("Limpiar la base: ≈ 3 créditos")
-                .font(.system(size: 11))
+                .font(.ui(size: 11))
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
                 .help("Separar los objetos es gratis (se hace en el Mac). Rellenar el hueco que dejan en la base usa «Borrar» de BFL: una sola petición para todos los objetos, unos 0,03 $ por megapíxel.")
@@ -1683,8 +1676,8 @@ private struct CollageSplitBar: View {
     private func actionButton(_ title: String, enabled: Bool, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Image(systemName: "square.on.square.dashed").font(.system(size: 13, weight: .semibold))
-                Text(title).font(.system(size: 13, weight: .semibold))
+                Icon("square.on.square.dashed", size: 13, weight: .semibold)
+                Text(title).font(.ui(size: 13, weight: .semibold))
             }
             .foregroundStyle(Theme.onAction)
             .padding(.horizontal, 16)
@@ -1845,7 +1838,7 @@ private struct CollageInpaintBar: View {
                 TextField("Qué poner en la zona pintada de «\(name)»: una planta, quitar la mancha, madera clara…",
                           text: $model.inpaintPrompt, axis: .vertical)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 14))
+                    .font(.ui(size: 14))
                     .lineLimit(1...3)
                     .padding(.horizontal, 6)
                     .padding(.top, 5)
@@ -1859,7 +1852,7 @@ private struct CollageInpaintBar: View {
                 Text(model.model.supportsMask
                      ? "Solo se envía «\(name)», con la zona pintada como máscara."
                      : "Solo se envía «\(name)»; del resultado se pega únicamente la zona pintada.")
-                    .font(.system(size: 11))
+                    .font(.ui(size: 11))
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(2)
                     .help("Las demás capas no se envían ni se tocan. Con FLUX 3.1 y Nano Banana 3 la zona va como máscara; con FLUX 3 y Klein se señala su caja en el prompt. En todos los casos, lo de fuera de la zona pintada queda idéntico.")
@@ -1871,14 +1864,14 @@ private struct CollageInpaintBar: View {
 
                 Button("Cancelar") { model.cancelInpaint() }
                     .buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.ui(size: 12, weight: .medium))
                     .foregroundStyle(Theme.danger)
                     .help("Salir sin rellenar nada (Esc)")
 
                 Button { model.runInpaint(state: state) } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "paintbrush.pointed").font(.system(size: 13, weight: .semibold))
-                        Text("Rellenar").font(.system(size: 13, weight: .semibold))
+                        Icon("paintbrush.pointed", size: 13, weight: .semibold)
+                        Text("Rellenar").font(.ui(size: 13, weight: .semibold))
                     }
                     .foregroundStyle(Theme.onAction)
                     .padding(.horizontal, 16)
@@ -2005,11 +1998,10 @@ private struct CollageExpandBar: View {
         let plan = model.expandPlan
         ToolBarContainer {
             HStack(spacing: 8) {
-                Image(systemName: "arrow.up.left.and.arrow.down.right")
-                    .font(.system(size: 13))
+                Icon("arrow.up.left.and.arrow.down.right", size: 13)
                     .foregroundStyle(Theme.textSecondary)
                 Text("Arrastra los lados o las esquinas del marco hacia fuera del fondo. Lo sombreado es lo que rellenará FLUX.")
-                    .font(.system(size: 12))
+                    .font(.ui(size: 12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
@@ -2020,7 +2012,7 @@ private struct CollageExpandBar: View {
             TextField("Qué debe aparecer en lo nuevo (opcional): más pared, suelo de madera, cielo…",
                       text: $model.expandPrompt)
                 .textFieldStyle(.plain)
-                .font(.system(size: 14))
+                .font(.ui(size: 14))
                 .padding(.horizontal, 6)
 
             HStack(spacing: 8) {
@@ -2035,13 +2027,13 @@ private struct CollageExpandBar: View {
 
                 if let plan {
                     Text("Lienzo nuevo: \(plan.canvasWidth) × \(plan.canvasHeight) px · ≈ \(Int((plan.cost * 100).rounded())) créditos (\(Self.money(plan.cost)) $)")
-                        .font(.system(size: 11))
+                        .font(.ui(size: 11))
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)
                         .help("Ampliar de BFL cuesta unos 10 créditos (0,10 $) por megapíxel del lienzo pedido, con un mínimo de 20 créditos por petición. El lienzo no puede pasar de 4 MP: si el nuevo es mayor, se pide más pequeño y se lleva a su tamaño. El fondo actual se conserva píxel a píxel a su resolución.")
                 } else {
                     Text("Tamaño actual: \(Int(model.canvasSize.width)) × \(Int(model.canvasSize.height)) px")
-                        .font(.system(size: 11))
+                        .font(.ui(size: 11))
                         .foregroundStyle(Theme.textSecondary)
                 }
 
@@ -2049,14 +2041,14 @@ private struct CollageExpandBar: View {
 
                 Button("Cancelar") { model.cancelExpand() }
                     .buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.ui(size: 12, weight: .medium))
                     .foregroundStyle(Theme.danger)
                     .help("Salir sin ampliar (Esc)")
 
                 Button { model.runExpand(state: state) } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 13, weight: .semibold))
-                        Text("Ampliar lienzo").font(.system(size: 13, weight: .semibold))
+                        Icon("arrow.up.left.and.arrow.down.right", size: 13, weight: .semibold)
+                        Text("Ampliar lienzo").font(.ui(size: 13, weight: .semibold))
                     }
                     .foregroundStyle(Theme.onAction)
                     .padding(.horizontal, 16)
@@ -2086,14 +2078,13 @@ private struct CollageEmptyState: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: "square.3.layers.3d")
-                .font(.system(size: 34, weight: .light))
+            Icon("square.3.layers.3d", size: 34, weight: .light)
                 .foregroundStyle(Theme.textSecondary)
             Text("Collage")
-                .font(.system(size: 18, weight: .semibold))
+                .font(.ui(size: 18, weight: .semibold))
                 .foregroundStyle(Theme.textPrimary)
             Text("Elige una foto base (por ejemplo, la librería del salón) y coloca encima objetos: libros, cuencos, lámparas… Muévelos, escálalos y ajusta su perspectiva. Después, «Hacer realista» lo convierte en una foto.")
-                .font(.system(size: 13))
+                .font(.ui(size: 13))
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 460)
@@ -2112,7 +2103,7 @@ private struct CollageEmptyState: View {
                 }
             }
             Text("También puedes arrastrar una foto aquí o pegarla con ⌘V.")
-                .font(.system(size: 11))
+                .font(.ui(size: 11))
                 .foregroundStyle(Theme.textSecondary)
 
             if !model.recentProjects.isEmpty {
@@ -2154,17 +2145,17 @@ private struct RecentCollageCard: View {
                     if let thumbnail {
                         Image(nsImage: thumbnail).resizable().scaledToFill()
                     } else {
-                        Image(systemName: "square.3.layers.3d").foregroundStyle(Theme.textSecondary)
+                        Icon("square.3.layers.3d").foregroundStyle(Theme.textSecondary)
                     }
                 }
                 .frame(width: 150, height: 100)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 Text(project.name)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.ui(size: 11, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                 Text("\(project.layerCount) objetos · \(project.modified.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.system(size: 10))
+                    .font(.ui(size: 10))
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
             }
@@ -2193,8 +2184,8 @@ private struct CutoutControls: View {
         VStack(alignment: .leading, spacing: 6) {
             if layer.autoMask == nil {
                 Button { model.removeBackground(layer.id, state: state) } label: {
-                    Label(busy ? "Quitando fondo…" : "Quitar fondo", systemImage: "wand.and.rays")
-                        .font(.system(size: 12, weight: .medium))
+                    Label { Text(busy ? "Quitando fondo…" : "Quitar fondo") } icon: { Icon.image("wand.and.rays", size: 12, weight: .medium) }
+                        .font(.ui(size: 12, weight: .medium))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                         .background(RoundedRectangle(cornerRadius: 8).fill(Theme.region.opacity(0.14)))
@@ -2207,7 +2198,7 @@ private struct CutoutControls: View {
                     // Capas recortadas con la versión anterior (la foto se sustituyó por el recorte).
                     Button("Volver a la foto original") { model.restoreOriginalPhoto(layer.id, state: state) }
                         .buttonStyle(.plain)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.ui(size: 11, weight: .medium))
                         .foregroundStyle(Theme.region)
                 }
             } else {
@@ -2216,7 +2207,7 @@ private struct CutoutControls: View {
                     Spacer()
                     Button("Quitar recorte") { model.removeCutout(layer.id) }
                         .buttonStyle(.plain)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.ui(size: 11, weight: .medium))
                         .foregroundStyle(Theme.danger)
                         .help("Vuelve a verse la foto entera (también lo borrado con la goma). ⌘Z lo deshace.")
                 }
@@ -2225,12 +2216,12 @@ private struct CutoutControls: View {
                 HStack(spacing: 10) {
                     Button("Ajustar caja al objeto") { model.fitBoxToContent(layer.id) }
                         .buttonStyle(.plain)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.ui(size: 11, weight: .medium))
                         .foregroundStyle(Theme.region)
                         .help("Recorta la caja de la capa a lo que se ve, para moverla y escalarla más cómodamente.")
                 }
                 Text("Para retocar zonas concretas, usa Goma (E) o Recuperar (R). Si después mueves Borde o Suavizar, esos retoques se pierden.")
-                    .font(.system(size: 10))
+                    .font(.ui(size: 10))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -2242,7 +2233,7 @@ private struct CutoutControls: View {
 
     private func slider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, hint: String) -> some View {
         HStack(spacing: 6) {
-            Text(title).font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+            Text(title).font(.ui(size: 11)).foregroundStyle(Theme.textSecondary)
                 .frame(width: 52, alignment: .leading)
             // Se aplica al soltar, para que vaya fluido.
             Slider(value: value, in: range, onEditingChanged: { editing in
@@ -2250,7 +2241,7 @@ private struct CutoutControls: View {
             })
             .controlSize(.mini)
             Text(String(format: "%+.0f", value.wrappedValue))
-                .font(.system(size: 10)).monospacedDigit()
+                .font(.ui(size: 10)).monospacedDigit()
                 .foregroundStyle(Theme.textSecondary)
                 .frame(width: 24, alignment: .trailing)
         }
@@ -2280,10 +2271,10 @@ private struct RotateViewControls: View {
         VStack(alignment: .leading, spacing: 6) {
             Button { open.toggle() } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: "rotate.3d").font(.system(size: 11))
-                    Text("Girar vista").font(.system(size: 11, weight: .medium))
+                    Icon("rotate.3d", size: 11)
+                    Text("Girar vista").font(.ui(size: 11, weight: .medium))
                     Spacer()
-                    Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 9))
+                    Icon(open ? "chevron.up" : "chevron.down", size: 9)
                 }
                 .foregroundStyle(Theme.textPrimary)
                 .contentShape(Rectangle())
@@ -2317,27 +2308,27 @@ private struct RotateViewControls: View {
                 if let exact = cameraDegrees {
                     HStack(spacing: 4) {
                         Text("Aquí se ve a \(Int(exact))° desde arriba.")
-                            .font(.system(size: 10))
+                            .font(.ui(size: 10))
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                         if exact != degrees {
                             Button("Usar") { degrees = exact }
                                 .buttonStyle(.link)
-                                .font(.system(size: 10))
+                                .font(.ui(size: 10))
                         }
                     }
                 } else if model.roomCamera != nil {
                     Text("Apoya la pieza en el suelo para que se proponga su altura.")
-                        .font(.system(size: 10))
+                        .font(.ui(size: 10))
                         .foregroundStyle(Theme.textSecondary)
                 }
                 HStack(spacing: 6) {
                     if busy {
                         ProgressView().controlSize(.mini)
-                        Text("Girando…").font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                        Text("Girando…").font(.ui(size: 11)).foregroundStyle(Theme.textSecondary)
                     } else if let cost = model.rotateViewCost(layer.id) {
                         Text("≈ " + cost.formatted(.number.precision(.fractionLength(2))) + " $ (fal.ai)")
-                            .font(.system(size: 10))
+                            .font(.ui(size: 10))
                             .foregroundStyle(Theme.textSecondary)
                     }
                     Spacer()
@@ -2347,7 +2338,7 @@ private struct RotateViewControls: View {
                         .help("Sustituye la foto de la capa por la vista elegida. Se deshace con ⌘Z.")
                 }
                 Text("Inventa las caras que no se ven en la foto: revisa los detalles. Si la capa estaba recortada, se vuelve a quitar el fondo.")
-                    .font(.system(size: 10))
+                    .font(.ui(size: 10))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -2409,14 +2400,14 @@ private struct RoomCameraControls: View {
         if let camera = model.roomCamera {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 4) {
-                    Image(systemName: "camera.viewfinder").font(.system(size: 11))
-                    Text("Cámara a").font(.system(size: 11))
+                    Icon("camera.viewfinder", size: 11)
+                    Text("Cámara a").font(.ui(size: 11))
                     CameraHeightField(model: model, meters: camera.cameraHeight)
                     Text("m · campo \(Int(camera.fieldOfView.rounded()))°")
-                        .font(.system(size: 11))
+                        .font(.ui(size: 11))
                     Spacer()
                     Button { model.forgetRoomCamera() } label: {
-                        Image(systemName: "xmark").font(.system(size: 9, weight: .semibold))
+                        Icon("xmark", size: 9, weight: .semibold)
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.textSecondary)
@@ -2426,24 +2417,24 @@ private struct RoomCameraControls: View {
                 Toggle("Rejilla del suelo (0,5 m) y horizonte", isOn: $model.showRoomGrid)
                     .toggleStyle(.checkbox)
                     .controlSize(.small)
-                    .font(.system(size: 11))
+                    .font(.ui(size: 11))
             }
             .help("Cámara y suelo leídos de la foto base. Las alturas y tamaños son estimados: compruébalos con la rejilla.")
         } else {
             HStack(spacing: 6) {
                 if model.readingRoom {
                     ProgressView().controlSize(.mini)
-                    Text("Leyendo la cámara…").font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                    Text("Leyendo la cámara…").font(.ui(size: 11)).foregroundStyle(Theme.textSecondary)
                 } else {
                     Button { model.readRoomCamera(state: state) } label: {
-                        Label("Leer la cámara", systemImage: "camera.viewfinder").font(.system(size: 11, weight: .medium))
+                        Label { Text("Leer la cámara") } icon: { Icon.image("camera.viewfinder", size: 11, weight: .medium) }.font(.ui(size: 11, weight: .medium))
                     }
                     .buttonStyle(.plain)
                     .help("Calcula con fal.ai (MoGe-3) el suelo y la cámara de la foto base: rejilla en metros, horizonte, ángulo con el que se ve cada mueble y su tamaño real.")
                     Spacer()
                     if let cost = model.readRoomCost {
                         Text("≈ " + cost.formatted(.number.precision(.fractionLength(2))) + " $ (fal.ai)")
-                            .font(.system(size: 10))
+                            .font(.ui(size: 10))
                             .foregroundStyle(Theme.textSecondary)
                     }
                 }
@@ -2462,17 +2453,17 @@ private struct RealSizeControls: View {
     var body: some View {
         if let width = model.realWidth(layer.id), let placement = model.roomPlacement(layer.id) {
             HStack(spacing: 6) {
-                Text("Ancho real").font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                Text("Ancho real").font(.ui(size: 11)).foregroundStyle(Theme.textSecondary)
                 TextField("cm", text: $text)
                     .textFieldStyle(.roundedBorder)
                     .controlSize(.small)
                     .frame(width: 56)
                     .focused($focused)
                     .onSubmit(apply)
-                Text("cm").font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                Text("cm").font(.ui(size: 11)).foregroundStyle(Theme.textSecondary)
                 Spacer()
                 Text("a \(placement.distance.formatted(.number.precision(.fractionLength(1)))) m")
-                    .font(.system(size: 10))
+                    .font(.ui(size: 10))
                     .foregroundStyle(Theme.textSecondary)
             }
             .help("Lo que mide de ancho la pieza donde está apoyada, según la cámara leída. Escribe su ancho real (p. ej. 220) y pulsa Intro para ponerla a escala.")
@@ -2484,7 +2475,7 @@ private struct RealSizeControls: View {
         } else {
             Text("Apoya la pieza en el suelo para ver su tamaño real. Las piezas de pared (cuadros, manillas…) o encima de un mueble de la foto no se miden.")
                 .fixedSize(horizontal: false, vertical: true)
-                .font(.system(size: 10))
+                .font(.ui(size: 10))
                 .foregroundStyle(Theme.textSecondary)
                 .onAppear { model.measureContent(layer.id) }
         }
@@ -2510,7 +2501,7 @@ private struct CameraHeightField: View {
         TextField("m", text: $text)
             .textFieldStyle(.roundedBorder)
             .controlSize(.small)
-            .font(.system(size: 11))
+            .font(.ui(size: 11))
             .frame(width: 46)
             .focused($focused)
             .onSubmit(apply)

@@ -26,17 +26,19 @@ struct PromptEnhanceButton: View {
                     if isWorking {
                         ProgressView().controlSize(.mini)
                     } else {
-                        Image(systemName: "wand.and.stars").font(.system(size: 11, weight: .medium))
+                        Icon("wand.and.stars", size: 11, weight: .medium)
                     }
                     if !compact {
-                        Text(isWorking ? "Mejorando…" : "Mejorar").font(.system(size: 12, weight: .medium))
+                        Text(isWorking ? "Mejorando…" : "Mejorar").font(.ui(size: 12, weight: .medium))
                     }
                 }
-                .padding(.horizontal, compact ? 7 : 10)
-                .padding(.vertical, compact ? 5 : 6)
-                .background(Capsule().fill(Theme.region.opacity(0.12)))
-                .overlay(Capsule().strokeBorder(Theme.region.opacity(0.5)))
-                .foregroundStyle(Theme.textPrimary)
+                .frame(minWidth: compact ? 14 : nil, minHeight: 16)
+                .padding(.horizontal, compact ? 6 : 10)
+                .padding(.vertical, 5)
+                // Compacto (caja del prompt): un chip más, con la varita en el violeta de la marca.
+                .background(Capsule().fill(compact ? Theme.control : Theme.region.opacity(0.12)))
+                .overlay(Capsule().strokeBorder(compact ? Theme.border : Theme.region.opacity(0.5)))
+                .foregroundStyle(compact ? Theme.brand : Theme.textPrimary)
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -47,11 +49,11 @@ struct PromptEnhanceButton: View {
                 VStack(alignment: .leading, spacing: 8) {
                     SectionLabel("Qué ha cambiado Claude")
                     Text(notes ?? "")
-                        .font(.system(size: 12))
+                        .font(.ui(size: 12))
                         .fixedSize(horizontal: false, vertical: true)
                     if previous != nil {
                         Button("Deshacer y volver a mi texto") { undo() }
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.ui(size: 12, weight: .medium))
                     }
                 }
                 .padding(14)
@@ -60,8 +62,7 @@ struct PromptEnhanceButton: View {
 
             if previous != nil && !isWorking {
                 Button { undo() } label: {
-                    Image(systemName: "arrow.uturn.backward")
-                        .font(.system(size: 11, weight: .medium))
+                    Icon("arrow.uturn.backward", size: 11, weight: .medium)
                         .frame(width: 26, height: 26)
                         .background(Circle().fill(Theme.control))
                         .overlay(Circle().strokeBorder(Theme.border))
@@ -71,8 +72,7 @@ struct PromptEnhanceButton: View {
                 .accessibilityLabel("Deshacer la mejora y volver a tu texto")
                 if notes != nil {
                     Button { showNotes.toggle() } label: {
-                        Image(systemName: "info.circle")
-                            .font(.system(size: 12))
+                        Icon("info.circle", size: 12)
                             .foregroundStyle(Theme.textSecondary)
                     }
                     .buttonStyle(.plain)

@@ -25,14 +25,14 @@ struct TryOnBar: View {
                             set: { model.customPrompt = $0 }
                         ), axis: .vertical)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 13, design: .monospaced))
+                        .font(.mono(size: 13))
                         .lineLimit(1...4)
                     } else {
                         TextField("Describe la prenda en inglés (p. ej. «oversized denim jacket»)", text: $model.garmentDescription)
                             .textFieldStyle(.plain)
-                            .font(.system(size: 14))
+                            .font(.ui(size: 14))
                         Text(model.prompt)
-                            .font(.system(size: 11, design: .monospaced))
+                            .font(.mono(size: 11))
                             .foregroundStyle(Theme.textSecondary)
                             .lineLimit(2)
                             .textSelection(.enabled)
@@ -48,7 +48,7 @@ struct TryOnBar: View {
                 }
                 .buttonStyle(.plain)
                 Text("La persona es la imagen seleccionada. Describe solo la prenda.")
-                    .font(.system(size: 11))
+                    .font(.ui(size: 11))
                     .foregroundStyle(Theme.textSecondary)
                 Spacer()
                 ToolSettingsChip(model: model)
@@ -71,8 +71,8 @@ struct TryOnBar: View {
                     ProgressView().controlSize(.small)
                 } else {
                     VStack(spacing: 3) {
-                        Image(systemName: "tshirt").font(.system(size: 16))
-                        Text("Prenda").font(.system(size: 10, weight: .medium))
+                        Icon("tshirt", size: 16)
+                        Text("Prenda").font(.ui(size: 10, weight: .medium))
                     }
                     .foregroundStyle(Theme.textSecondary)
                 }

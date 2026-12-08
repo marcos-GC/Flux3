@@ -8,7 +8,6 @@ struct EditToolbar: View {
     @EnvironmentObject private var state: AppState
     @ObservedObject var viewer: ViewerZoom
     @Binding var confirmReset: Bool
-    @Environment(\.compactBars) private var compactBars
 
     /// Hay una imagen anterior a la que volver: la primera versión de esta sesión
     /// o, si la imagen abierta ya era un resultado, su original guardado.
@@ -27,6 +26,8 @@ struct EditToolbar: View {
 
     var body: some View {
         HStack(spacing: 0) {
+            EditModeSwitcher()
+            divider
             if canGoToOriginal {
                 ToolIconButton(icon: "backward.end", label: "Original",
                                help: "Original: volver a la imagen antes de editarla (⌘↑). Las ediciones siguen en la tira.") {
@@ -35,7 +36,7 @@ struct EditToolbar: View {
                 .keyboardShortcut(.upArrow, modifiers: .command)
                 divider
             }
-            ToolIconButton(icon: "arrow.uturn.backward", help: "Deshacer el último cambio en las regiones o en lo pintado (⌘Z)") { model.undo() }
+            ToolIconButton(icon: "arrow.uturn.backward", label: "Deshacer", help: "Deshacer el último cambio en las regiones o en lo pintado (⌘Z)") { model.undo() }
                 .disabled(!model.canUndo && model.pendingPolygon.isEmpty)
             ToolIconButton(icon: "arrow.uturn.forward", help: "Rehacer (⇧⌘Z)") { model.redo() }
                 .disabled(!model.canRedo)
@@ -55,7 +56,7 @@ struct EditToolbar: View {
             .disabled(model.compareMode || viewer.isCropping)
             if !model.isPainting {
                 divider
-                ToolIconButton(icon: "plus.viewfinder", help: "Añadir una región en el centro (o arrastra sobre la imagen para dibujarla)") { model.addDefaultRegion() }
+                ToolIconButton(icon: "plus.viewfinder", label: "Añadir región", help: "Añadir una región en el centro (o arrastra sobre la imagen para dibujarla)") { model.addDefaultRegion() }
                     .disabled(model.compareMode || viewer.isCropping)
                 ToolIconButton(icon: model.showRegions ? "square.dashed" : "eye.slash",
                                help: model.showRegions ? "Ocultar regiones" : "Mostrar regiones",
@@ -95,10 +96,9 @@ struct EditToolbar: View {
                     }
                 } label: {
                     HStack(spacing: 3) {
-                        Image(systemName: "square.stack")
-                            .font(.system(size: 13))
+                        Icon.image("square.stack", size: 13)
                         Text("\(model.currentIndex + 1)/\(model.versions.count)")
-                            .font(.system(size: 10, weight: .medium))
+                            .font(.ui(size: 10, weight: .medium))
                             .monospacedDigit()
                     }
                     .foregroundStyle(Theme.textPrimary)
@@ -108,7 +108,8 @@ struct EditToolbar: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .help(model.currentIndex == 0 ? "Versiones: estás en la original" : "Versiones: estás en la \(model.currentIndex + 1) de \(model.versions.count)")
+                .hoverTip("Versiones")
+                .accessibilityHint(model.currentIndex == 0 ? "Versiones: estás en la original" : "Versiones: estás en la \(model.currentIndex + 1) de \(model.versions.count)")
                 ToolIconButton(icon: "chevron.right", help: "Versión siguiente") {
                     model.goToVersion(model.currentIndex + 1)
                 }
@@ -137,26 +138,17 @@ struct EditToolbar: View {
                 }
             }
         } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "4k.tv")
-                    .font(.system(size: 13))
-                if !compactBars {
-                    Text("Escalar")
-                        .font(.system(size: 12, weight: .medium))
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-            }
-            .foregroundStyle(Theme.textPrimary.opacity(reason == nil ? 1 : 0.35))
-            .frame(height: 32)
-            .padding(.horizontal, compactBars ? 4 : 8)
+            Icon.image("4k.tv", size: 13)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
+        .frame(width: 32, height: 32)
+        .opacity(reason == nil ? 1 : 0.35)
         .disabled(reason != nil || model.compareMode || viewer.isCropping)
-        .help(reason ?? "Escalar: sube esta imagen a más resolución (2K, 4K u 8K) sin cambiar lo que se ve. El resultado queda como una versión más, con Antes / Después")
+        .hoverTip(reason == nil ? "Escalar" : "Escalar: \(reason!)")
         .accessibilityLabel("Escalar")
+        .accessibilityHint(reason ?? "Sube esta imagen a más resolución (2K, 4K u 8K) sin cambiar lo que se ve. El resultado queda como una versión más, con Antes / Después")
     }
 
     private var divider: some View {
@@ -194,7 +186,8 @@ struct EditViewerControls: View {
                 Rectangle().fill(Theme.border).frame(width: 1, height: 18).padding(.horizontal, 4)
                 ToolIconButton(icon: "crop", help: model.compareMode
                     ? "Termina la comparación para recortar"
-                    : "Recortar: el recorte se guarda como imagen nueva en la tira; la original no cambia") {
+                    : "Recortar: el recorte se guarda como imagen nueva en la tira; la original no cambia",
+                    tipEdge: .bottom) {
                     model.selectedRegionID = nil
                     viewer.startCrop()
                 }

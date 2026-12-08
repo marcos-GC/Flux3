@@ -134,26 +134,28 @@ struct ZoomButtons: View {
     var minZoom: CGFloat = 0.2
     var maxZoom: CGFloat = 8
     var axis: Axis = .horizontal
+    /// Dónde sale la nube con el nombre (debajo: estos botones suelen estar arriba).
+    var tipEdge: VerticalEdge = .bottom
 
     var body: some View {
         let layout = axis == .vertical ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
         layout {
-            ToolIconButton(icon: "minus.magnifyingglass", help: "Alejar (⌘ + rueda o pellizco)") {
+            ToolIconButton(icon: "minus.magnifyingglass", help: "Alejar (⌘ + rueda o pellizco)", tipEdge: tipEdge) {
                 set(zoom / 1.25)
             }
             .disabled(zoom <= minZoom + 0.001)
             Text("\(Int((zoom * 100).rounded()))%")
-                .font(.system(size: 11, weight: .medium))
+                .font(.ui(size: 11, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(Theme.textPrimary)
                 .frame(width: axis == .vertical ? 34 : 40, height: axis == .vertical ? 20 : nil)
                 .help("Zoom: ⌘ + rueda o pellizco. Desplazar: dos dedos en el trackpad.")
-            ToolIconButton(icon: "plus.magnifyingglass", help: "Acercar (⌘ + rueda o pellizco)") {
+            ToolIconButton(icon: "plus.magnifyingglass", help: "Acercar (⌘ + rueda o pellizco)", tipEdge: tipEdge) {
                 set(zoom * 1.25)
             }
             .disabled(zoom >= maxZoom - 0.001)
             ToolIconButton(icon: "arrow.down.right.and.arrow.up.left",
-                           help: "Ajustar a la ventana") {
+                           help: "Ajustar a la ventana", tipEdge: tipEdge) {
                 zoom = 1
                 pan = .zero
             }
@@ -173,6 +175,8 @@ struct CropActionButtons: View {
     /// Ancho / alto de la imagen en píxeles.
     let imageAspect: CGFloat
     var axis: Axis = .horizontal
+    /// Dónde sale la nube con el nombre (debajo si los botones están arriba).
+    var tipEdge: VerticalEdge = .bottom
     let onApply: () -> Void
 
     private struct Preset: Identifiable {
@@ -209,20 +213,18 @@ struct CropActionButtons: View {
                     }
                 }
             } label: {
-                Image(systemName: "aspectratio")
-                    .font(.system(size: 13))
+                Icon.image("aspectratio", size: 13)
                     .foregroundStyle(Theme.textPrimary)
                     .frame(width: 30, height: 28)
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("Proporción del recorte")
-            ToolIconButton(icon: "xmark", help: "Cancelar el recorte (Esc)") { viewer.cancelCrop() }
+            .hoverTip("Proporción del recorte", edge: tipEdge)
+            ToolIconButton(icon: "xmark", help: "Cancelar el recorte (Esc)", tipEdge: tipEdge) { viewer.cancelCrop() }
                 .keyboardShortcut(.escape, modifiers: [])
             Button(action: onApply) {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 12, weight: .bold))
+                Icon("checkmark", size: 12, weight: .bold)
                     .foregroundStyle(Theme.onAction)
                     .frame(width: 28, height: 24)
                     .background(RoundedRectangle(cornerRadius: 7).fill(Theme.action))
@@ -310,7 +312,7 @@ struct CropOverlay: View {
 
             if let px = pixelSizeText(rect) {
                 Text(px)
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.ui(size: 10, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(.white)
                     .padding(.horizontal, 6)

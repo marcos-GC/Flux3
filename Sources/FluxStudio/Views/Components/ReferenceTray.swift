@@ -22,13 +22,13 @@ struct ReferenceTray: View {
                 .padding(.vertical, 2)
             }
             HStack(spacing: 4) {
-                Image(systemName: "info.circle").font(.system(size: 10))
+                Icon("info.circle", size: 10)
                 Text("Cítalas en el prompt como «Image 1», «Image 2»… Con proporción Auto, la primera fija el formato.")
-                    .font(.system(size: 11))
+                    .font(.ui(size: 11))
                 Spacer()
                 Button("Quitar todas") { state.clearReferences() }
                     .buttonStyle(.plain)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.ui(size: 11, weight: .medium))
             }
             .foregroundStyle(Theme.textSecondary)
         }
@@ -52,7 +52,7 @@ private struct ReferenceThumb: View {
             if reference.isProcessing {
                 ProgressView().controlSize(.small)
             } else if reference.error != nil {
-                Image(systemName: "exclamationmark.triangle.fill")
+                Icon("exclamationmark.triangle.fill")
                     .foregroundStyle(Theme.danger)
                     .padding(6)
                     .background(Circle().fill(.white))
@@ -63,7 +63,7 @@ private struct ReferenceThumb: View {
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.border))
         .overlay(alignment: .bottomLeading) {
             Text("Image \(index + 1)")
-                .font(.system(size: 10, weight: .semibold))
+                .font(.ui(size: 10, weight: .semibold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 5)
                 .padding(.vertical, 2)
@@ -73,8 +73,7 @@ private struct ReferenceThumb: View {
         .overlay(alignment: .topTrailing) {
             if hovering {
                 Button { state.removeReference(reference.id) } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 8, weight: .bold))
+                    Icon("xmark", size: 8, weight: .bold)
                         .foregroundStyle(.white)
                         .frame(width: 18, height: 18)
                         .background(Circle().fill(Color.black.opacity(0.7)))
@@ -108,8 +107,7 @@ private struct ReferenceThumb: View {
 
     private func arrow(_ icon: String, disabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 8, weight: .bold))
+            Icon(icon, size: 8, weight: .bold)
                 .foregroundStyle(.white)
                 .frame(width: 16, height: 16)
                 .background(Circle().fill(Color.black.opacity(0.6)))

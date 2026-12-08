@@ -23,17 +23,17 @@ struct SettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Text("Ajustes")
-                    .font(.system(size: 24, weight: .semibold))
+                    .font(.ui(size: 24, weight: .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .padding(.top, 40)
 
                 card {
                     SectionLabel("API key de Black Forest Labs")
                     HStack(spacing: 6) {
-                        Image(systemName: settings.hasAPIKey ? "checkmark.seal.fill" : "exclamationmark.circle")
+                        Icon(settings.hasAPIKey ? "checkmark.seal.fill" : "exclamationmark.circle")
                             .foregroundStyle(settings.hasAPIKey ? Theme.success : Theme.danger)
                         Text(settings.hasAPIKey ? "Hay una clave guardada en el Llavero." : "Todavía no hay ninguna clave guardada.")
-                            .font(.system(size: 13))
+                            .font(.ui(size: 13))
                     }
                     SecureField("Pega aquí tu API key (dashboard.bfl.ai → API Keys)", text: $keyInput)
                         .textFieldStyle(.roundedBorder)
@@ -58,7 +58,7 @@ struct SettingsView: View {
                     }
                     if let keyMessage {
                         Text(keyMessage)
-                            .font(.system(size: 12))
+                            .font(.ui(size: 12))
                             .foregroundStyle(keyMessageIsError ? Theme.danger : Theme.textSecondary)
                             .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
@@ -77,7 +77,7 @@ struct SettingsView: View {
                     // Ancho suficiente para los cuatro nombres sin cortarlos.
                     .frame(maxWidth: 600, alignment: .leading)
                     Text(settings.imageModel.detail + " El motor (FLUX o Nano Banana) se elige arriba en la barra lateral, y el modelo concreto de FLUX, con el chip del modelo en la barra de Generar, Editar o Collage. Al cambiarlo se ajustan solas las opciones de cada herramienta, el botón «Mejorar» y el «Asistente».")
-                        .font(.system(size: 11))
+                        .font(.ui(size: 11))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -85,14 +85,14 @@ struct SettingsView: View {
                 card {
                     SectionLabel("Mejorar prompts con Claude (opcional)")
                     Text("El botón «Mejorar» de la caja del prompt usa Claude Haiku para reescribir tu idea siguiendo las guías del modelo elegido (FLUX 3 o FLUX 3.1), y el «Asistente» (⌘L) usa Claude Sonnet u Opus para analizar imágenes y escribir prompts contigo. Necesita una API key de Anthropic (console.anthropic.com → API Keys). Cada mejora cuesta décimas de céntimo.")
-                        .font(.system(size: 12))
+                        .font(.ui(size: 12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 6) {
-                        Image(systemName: settings.hasAnthropicKey ? "checkmark.seal.fill" : "circle.dashed")
+                        Icon(settings.hasAnthropicKey ? "checkmark.seal.fill" : "circle.dashed")
                             .foregroundStyle(settings.hasAnthropicKey ? Theme.success : Theme.textSecondary)
                         Text(settings.hasAnthropicKey ? "Hay una clave de Anthropic guardada en el Llavero." : "Sin clave de Anthropic.")
-                            .font(.system(size: 13))
+                            .font(.ui(size: 13))
                     }
                     SecureField("Pega aquí tu API key de Anthropic (sk-ant-…)", text: $claudeKeyInput)
                         .textFieldStyle(.roundedBorder)
@@ -121,7 +121,7 @@ struct SettingsView: View {
                     }
                     if let claudeMessage {
                         Text(claudeMessage)
-                            .font(.system(size: 12))
+                            .font(.ui(size: 12))
                             .foregroundStyle(claudeMessageIsError ? Theme.danger : Theme.textSecondary)
                             .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
@@ -131,14 +131,14 @@ struct SettingsView: View {
                 card {
                     SectionLabel("Separar en capas por texto con fal.ai (opcional)")
                     Text("En Collage → «Separar en capas» puedes escribir qué separar («la mesa y la lámpara»). Lo hacen modelos de fal.ai: SAM 3 (unos 0,005 $ por objeto; las capas conservan los píxeles de tu foto), Qwen Image Layered (separa él solo los objetos principales, unos 0,05 $ por capa; también conserva tus píxeles) o Seedream Layerize (de 0,03 a 0,07 $ por capa generada; regenera las capas y el fondo). Necesita una API key de fal.ai (fal.ai → Dashboard → Keys). Sin clave, separar marcando los objetos sigue funcionando igual.")
-                        .font(.system(size: 12))
+                        .font(.ui(size: 12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 6) {
-                        Image(systemName: settings.hasFalKey ? "checkmark.seal.fill" : "circle.dashed")
+                        Icon(settings.hasFalKey ? "checkmark.seal.fill" : "circle.dashed")
                             .foregroundStyle(settings.hasFalKey ? Theme.success : Theme.textSecondary)
                         Text(settings.hasFalKey ? "Hay una clave de fal.ai guardada en el Llavero." : "Sin clave de fal.ai.")
-                            .font(.system(size: 13))
+                            .font(.ui(size: 13))
                     }
                     SecureField("Pega aquí tu API key de fal.ai", text: $falKeyInput)
                         .textFieldStyle(.roundedBorder)
@@ -167,7 +167,7 @@ struct SettingsView: View {
                     }
                     if let falMessage {
                         Text(falMessage)
-                            .font(.system(size: 12))
+                            .font(.ui(size: 12))
                             .foregroundStyle(falMessageIsError ? Theme.danger : Theme.textSecondary)
                             .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
@@ -183,7 +183,7 @@ struct SettingsView: View {
                     .labelsHidden()
                     .frame(maxWidth: 340)
                     Text("«Sistema» sigue el modo claro u oscuro de macOS.")
-                        .font(.system(size: 11))
+                        .font(.ui(size: 11))
                         .foregroundStyle(Theme.textSecondary)
                 }
 
@@ -195,7 +195,7 @@ struct SettingsView: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     Text("EU guarda y procesa los datos en Europa. Global reparte la carga automáticamente.")
-                        .font(.system(size: 11))
+                        .font(.ui(size: 11))
                         .foregroundStyle(Theme.textSecondary)
                 }
 
@@ -203,7 +203,7 @@ struct SettingsView: View {
                     SectionLabel("Archivos")
                     HStack {
                         Text(settings.outputFolder.path)
-                            .font(.system(size: 12, design: .monospaced))
+                            .font(.mono(size: 12))
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .textSelection(.enabled)
@@ -212,14 +212,14 @@ struct SettingsView: View {
                         Button("Cambiar…") { chooseOutputFolder() }
                     }
                     Text("Cada resultado se guarda en una subcarpeta por día (AAAA-MM-DD) junto con un .json con sus parámetros.")
-                        .font(.system(size: 11))
+                        .font(.ui(size: 11))
                         .foregroundStyle(Theme.textSecondary)
                     Picker("Formato de salida por defecto", selection: $settings.defaultFormat) {
                         ForEach(OutputFormat.allCases) { Text($0.label).tag($0) }
                     }
                     .frame(maxWidth: 340)
                     Text("Se usa en las herramientas que lo admiten (Ampliar, Borrar, Enfocar, Probador). FLUX 3.1 Image lo usa si es JPEG o PNG (con WebP, JPEG); FLUX 3 Image elige el formato él solo.")
-                        .font(.system(size: 11))
+                        .font(.ui(size: 11))
                         .foregroundStyle(Theme.textSecondary)
                 }
 
@@ -227,40 +227,40 @@ struct SettingsView: View {
                     SectionLabel("Valores por defecto")
                     SafetyToleranceControl(value: $settings.defaultSafety, range: 0...5)
                     Text("Si un modo admite menos (FLUX 3 y 3.1 Image y Vídeo: 0–4), se ajusta al máximo permitido.")
-                        .font(.system(size: 11))
+                        .font(.ui(size: 11))
                         .foregroundStyle(Theme.textSecondary)
                     Stepper(value: $settings.defaultImageCount, in: 1...4) {
                         Text("Número de imágenes por defecto: \(settings.defaultImageCount)")
-                            .font(.system(size: 13))
+                            .font(.ui(size: 13))
                     }
                 }
 
                 card {
                     SectionLabel("Esta sesión")
                     Text("Créditos de BFL gastados: \(formatCredits(state.sessionCredits)) (≈ \(formatDollars(state.sessionCredits / 100)))")
-                        .font(.system(size: 13))
+                        .font(.ui(size: 13))
                         .monospacedDigit()
                     if state.sessionGoogleDollars > 0 {
                         Text("Google (Nano Banana 3): \(formatDollars(state.sessionGoogleDollars))")
-                            .font(.system(size: 13))
+                            .font(.ui(size: 13))
                             .monospacedDigit()
                     }
                     if state.sessionFalDollars > 0 {
                         Text("fal.ai (estimado): ≈ \(formatDollars(state.sessionFalDollars))")
-                            .font(.system(size: 13))
+                            .font(.ui(size: 13))
                             .monospacedDigit()
                     }
                     Text("1 crédito de BFL = 0,01 $. Lo de Google se calcula con el consumo que devuelve cada petición. fal.ai no devuelve el importe: se suma el precio publicado.")
-                        .font(.system(size: 11))
+                        .font(.ui(size: 11))
                         .foregroundStyle(Theme.textSecondary)
                 }
 
                 card {
                     SectionLabel("Acerca de")
                     Text("FLUX Studio \(appVersion) · com.grupocosmic.fluxstudio")
-                        .font(.system(size: 13))
+                        .font(.ui(size: 13))
                     Text("Para actualizar, pega en Terminal la línea de instalación del README; descarga siempre la última versión.")
-                        .font(.system(size: 11))
+                        .font(.ui(size: 11))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Button("Abrir el README en GitHub") {
@@ -394,14 +394,14 @@ private struct GoogleKeyCard: View {
                 SectionLabel("Nano Banana 3 de Google (opcional)")
             }
             Text("El motor «Nano Banana» de la barra lateral genera y edita con el modelo de imagen de Google, y en el Collage separa una foto en capas (fondo reconstruido y un objeto por capa). Necesita una API key de Gemini con facturación activada: créala en Google AI Studio (aistudio.google.com/apikey). Se paga a Google: unos 0,03 $ por imagen a 1K, 0,05 $ a 2K y 0,11 $ a 4K.")
-                .font(.system(size: 12))
+                .font(.ui(size: 12))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
                 Image(systemName: settings.hasGoogleKey ? "checkmark.seal.fill" : "circle.dashed")
                     .foregroundStyle(settings.hasGoogleKey ? Theme.success : Theme.textSecondary)
                 Text(settings.hasGoogleKey ? "Hay una clave de Google guardada en el Llavero." : "Sin clave de Google.")
-                    .font(.system(size: 13))
+                    .font(.ui(size: 13))
             }
             SecureField("Pega aquí tu API key de Gemini", text: $keyInput)
                 .textFieldStyle(.roundedBorder)
@@ -430,7 +430,7 @@ private struct GoogleKeyCard: View {
             }
             if let message {
                 Text(message)
-                    .font(.system(size: 12))
+                    .font(.ui(size: 12))
                     .foregroundStyle(messageIsError ? Theme.danger : Theme.textSecondary)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)

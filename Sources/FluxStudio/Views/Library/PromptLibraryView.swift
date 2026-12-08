@@ -24,7 +24,7 @@ struct PromptLibraryView: View {
                 empty
             } else if filtered.isEmpty {
                 Text("Ningún prompt coincide con la búsqueda.")
-                    .font(.system(size: 13))
+                    .font(.ui(size: 13))
                     .foregroundStyle(Theme.textSecondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -59,12 +59,12 @@ struct PromptLibraryView: View {
     private var header: some View {
         HStack(spacing: 10) {
             Text("Prompts guardados")
-                .font(.system(size: 24, weight: .semibold))
+                .font(.ui(size: 24, weight: .semibold))
                 .foregroundStyle(Theme.textPrimary)
-            Text("\(filtered.count)").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+            Text("\(filtered.count)").font(.ui(size: 13)).foregroundStyle(Theme.textSecondary)
             Spacer()
             HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(Theme.textSecondary)
+                Icon("magnifyingglass").foregroundStyle(Theme.textSecondary)
                 TextField("Buscar por título, explicación o texto", text: $search)
                     .textFieldStyle(.plain)
                     .frame(width: 240)
@@ -90,12 +90,12 @@ struct PromptLibraryView: View {
 
     private var empty: some View {
         VStack(spacing: 10) {
-            Image(systemName: "books.vertical").font(.system(size: 30, weight: .light))
+            Icon("books.vertical", size: 30, weight: .light)
             Text("Todavía no has guardado ningún prompt")
-                .font(.system(size: 15, weight: .medium))
+                .font(.ui(size: 15, weight: .medium))
                 .foregroundStyle(Theme.textPrimary)
             Text("Cuando algo te salga bien, haz clic derecho en la foto → «Guardar en Prompts guardados…», o usa el botón de libros junto a la caja del prompt. Podrás ponerle título y una explicación.")
-                .font(.system(size: 12))
+                .font(.ui(size: 12))
                 .multilineTextAlignment(.center)
         }
         .foregroundStyle(Theme.textSecondary)
@@ -125,23 +125,23 @@ private struct RecipeCard: View {
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(recipe.title.isEmpty ? "Sin título" : recipe.title)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.ui(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(2)
                     if !recipe.notes.isEmpty {
                         Text(recipe.notes)
-                            .font(.system(size: 12))
+                            .font(.ui(size: 12))
                             .foregroundStyle(Theme.textSecondary)
                             .lineLimit(3)
                     }
                     Text([recipe.tool, recipe.parameterSummary].filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.ui(size: 10, weight: .medium))
                         .foregroundStyle(Theme.textSecondary)
                 }
                 Spacer(minLength: 0)
             }
             Text(recipe.prompt)
-                .font(.system(size: 11, design: .monospaced))
+                .font(.mono(size: 11))
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(4)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -159,7 +159,7 @@ private struct RecipeCard: View {
                     .buttonStyle(.plain)
                 Spacer()
                 Button(action: onDelete) {
-                    Image(systemName: "trash").font(.system(size: 12)).foregroundStyle(Theme.danger)
+                    Icon("trash", size: 12).foregroundStyle(Theme.danger)
                 }
                 .buttonStyle(.plain)
                 .help("Borrar")
@@ -191,27 +191,27 @@ struct RecipeEditorSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(draft.isNew ? "Guardar en Prompts guardados" : "Editar prompt")
-                .font(.system(size: 16, weight: .semibold))
+                .font(.ui(size: 16, weight: .semibold))
             field("Título") {
                 TextField("Por ejemplo: «Librería de salón, luz de tarde»", text: $draft.recipe.title)
                     .textFieldStyle(.roundedBorder)
             }
             field("Explicación (opcional)") {
                 TextEditor(text: $draft.recipe.notes)
-                    .font(.system(size: 12))
+                    .font(.ui(size: 12))
                     .frame(height: 70)
                     .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.border))
             }
             field("Prompt") {
                 TextEditor(text: $draft.recipe.prompt)
-                    .font(.system(size: 12, design: .monospaced))
+                    .font(.mono(size: 12))
                     .frame(height: 140)
                     .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.border))
             }
             let summary = [draft.recipe.tool, draft.recipe.parameterSummary].filter { !$0.isEmpty }.joined(separator: " · ")
             if !summary.isEmpty {
-                Label("Parámetros: \(summary)", systemImage: "slider.horizontal.3")
-                    .font(.system(size: 11))
+                Label { Text("Parámetros: \(summary)") } icon: { Icon.image("slider.horizontal.3", size: 11) }
+                    .font(.ui(size: 11))
                     .foregroundStyle(Theme.textSecondary)
             }
             HStack {
@@ -262,12 +262,11 @@ struct PromptLibraryMenu: View {
             Divider()
             Button("Ver todos los prompts guardados") { state.mode = .library }
         } label: {
-            Image(systemName: "books.vertical")
-                .font(.system(size: 12, weight: .medium))
+            Icon.image("books.vertical", size: 12)
                 .foregroundStyle(Theme.textPrimary)
-                .frame(width: 30, height: 28)
-                .background(Capsule().fill(Theme.control))
-                .overlay(Capsule().strokeBorder(Theme.border))
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(Theme.control))
+                .overlay(Circle().strokeBorder(Theme.border))
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)

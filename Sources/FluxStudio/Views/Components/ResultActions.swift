@@ -106,8 +106,7 @@ struct FavoriteButton: View {
         let on = history.isFavorite(fileURL)
         if on || visibleWhenOff {
             Button { history.toggleFavorite(fileURL) } label: {
-                Image(systemName: on ? "star.fill" : "star")
-                    .font(.system(size: size, weight: .bold))
+                Icon(on ? "star.fill" : "star", size: size, weight: .bold)
                     .foregroundStyle(on ? Theme.favorite : Color.white)
                     .frame(width: size + 11, height: size + 11)
                     .background(Circle().fill(on ? Color.white : Color.black.opacity(0.45)))

@@ -31,14 +31,14 @@ struct VideoBar: View {
                 keyframeStrip
             }
             if model.mode.needsVideo && !focusedIsVideo {
-                Label("Selecciona un vídeo en la tira de la derecha.", systemImage: "film")
-                    .font(.system(size: 12))
+                Label { Text("Selecciona un vídeo en la tira de la derecha.") } icon: { Icon.image("film", size: 12) }
+                    .font(.ui(size: 12))
                     .foregroundStyle(Theme.danger)
             }
 
             TextField(promptPlaceholder, text: $model.prompt, axis: .vertical)
                 .textFieldStyle(.plain)
-                .font(.system(size: 14))
+                .font(.ui(size: 14))
                 .lineLimit(1...4)
                 .padding(.horizontal, 6)
 
@@ -66,7 +66,7 @@ struct VideoBar: View {
                         .help("«Añadir detalle» inventa textura: mejor en vídeos generados; puede alterar caras y textos y cuesta ~40 % más.")
                 case .edit:
                     Text("Describe qué cambia dentro del clip (máx. 15 s); el resto se mantiene.")
-                        .font(.system(size: 11))
+                        .font(.ui(size: 11))
                         .foregroundStyle(Theme.textSecondary)
                 }
 
@@ -128,8 +128,8 @@ struct VideoBar: View {
             ForEach(VideoModel.Mode.allCases) { mode in
                 Button { model.mode = mode } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: mode.icon).font(.system(size: 11))
-                        Text(mode.title).font(.system(size: 12, weight: .medium))
+                        Icon(mode.icon, size: 11)
+                        Text(mode.title).font(.ui(size: 12, weight: .medium))
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
@@ -154,8 +154,8 @@ struct VideoBar: View {
 
     private func draftBanner(_ item: StoredResult) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: "hare").foregroundStyle(Theme.region)
-            Text("Este vídeo es un borrador.").font(.system(size: 12, weight: .medium))
+            Icon("hare").foregroundStyle(Theme.region)
+            Text("Este vídeo es un borrador.").font(.ui(size: 12, weight: .medium))
             ChipPicker(icon: "viewfinder", title: "Resolución final", options: Flux3Video.resolutions,
                        selection: $model.finalResolution, label: { Flux3Video.resolutionLabel($0) })
             Button { model.renderFinal(state: state, item: item) } label: {
@@ -165,7 +165,7 @@ struct VideoBar: View {
             .disabled(runner.isRunning)
             Spacer()
             Text("La caché del borrador caduca en ~1 hora.")
-                .font(.system(size: 10))
+                .font(.ui(size: 10))
                 .foregroundStyle(Theme.textSecondary)
         }
         .padding(8)
@@ -199,9 +199,9 @@ struct VideoBar: View {
                 Toggle("Fijar el segundo de cada fotograma", isOn: $model.useTimestamps)
                     .toggleStyle(.switch)
                     .controlSize(.mini)
-                    .font(.system(size: 11))
+                    .font(.ui(size: 11))
                 Text(keyframeHint)
-                    .font(.system(size: 11))
+                    .font(.ui(size: 11))
                     .foregroundStyle(Theme.textSecondary)
             }
             if model.useTimestamps && !model.keyframes.isEmpty {
@@ -230,14 +230,14 @@ struct VideoBar: View {
                 if let thumb = frame.thumbnail { Image(nsImage: thumb).resizable().scaledToFill() }
                 if frame.isProcessing { ProgressView().controlSize(.mini) }
                 if frame.error != nil {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.danger)
+                    Icon("exclamationmark.triangle.fill").foregroundStyle(Theme.danger)
                 }
             }
             .frame(width: 58, height: 58)
             .clipShape(RoundedRectangle(cornerRadius: 7))
             .overlay(alignment: .topLeading) {
                 Text("\(index + 1)")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.ui(size: 9, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(width: 16, height: 16)
                     .background(Circle().fill(Color.black.opacity(0.65)))
@@ -261,7 +261,7 @@ struct VideoBar: View {
                     set: { v in if let i = model.keyframes.firstIndex(where: { $0.id == frame.id }) { model.keyframes[i].seconds = max(0, min(20, v)) } }
                 ), format: .number.precision(.fractionLength(0...1)))
                 .textFieldStyle(.roundedBorder)
-                .font(.system(size: 10, design: .monospaced))
+                .font(.mono(size: 10))
                 .frame(width: 50)
                 .help("Segundo en el que aparece este fotograma")
             }
@@ -270,7 +270,7 @@ struct VideoBar: View {
 
     private func smallButton(_ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 8, weight: .bold)).frame(width: 16, height: 14)
+            Icon(icon, size: 8, weight: .bold).frame(width: 16, height: 14)
         }
         .buttonStyle(.plain)
         .foregroundStyle(Theme.textSecondary)
@@ -285,7 +285,7 @@ struct VideoBar: View {
                 ForEach(Array(model.keyframes.enumerated()), id: \.element.id) { index, frame in
                     let x = CGFloat(min(frame.seconds, total) / max(total, 1)) * (geo.size.width - 14)
                     Text("\(index + 1)")
-                        .font(.system(size: 8, weight: .bold))
+                        .font(.ui(size: 8, weight: .bold))
                         .foregroundStyle(Theme.onRegion)
                         .frame(width: 14, height: 14)
                         .background(Circle().fill(Theme.region))
@@ -296,7 +296,7 @@ struct VideoBar: View {
         }
         .frame(height: 18)
         .overlay(alignment: .trailing) {
-            Text("\(Int(total)) s").font(.system(size: 10)).foregroundStyle(Theme.textSecondary).offset(y: 12)
+            Text("\(Int(total)) s").font(.ui(size: 10)).foregroundStyle(Theme.textSecondary).offset(y: 12)
         }
     }
 }
