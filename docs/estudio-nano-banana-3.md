@@ -122,6 +122,30 @@ Petición: `POST /v1beta/interactions` con la clave en `x-goog-api-key` y `Api-R
   - **no guardar la firma** en el `.json` del historial;
   - para encadenar ediciones, usar `previous_interaction_id`, que no requiere reenviar la firma.
 
+### 2.2.2 Seguir editando y máscara (comprobado el 8-12-2026)
+
+**Seguir editando (`previous_interaction_id`)**
+
+- **Prueba:** cambiar la mesa de centro por una de travertino, con cláusula de conservación, 1K, `minimal`.
+- **Resultado:** **9,5 s** y 0,038 $. La imagen anterior **se cobra como entrada** (1140 tokens, ≈ 0,0017 $), aunque no se reenvía.
+- **Calidad:** solo cambió la mesa. En el tercio superior, la diferencia media fue de 0,7 niveles sobre 255, sin ningún píxel con más de 20 de diferencia.
+- **Conservación:** la interacción de 20 minutos antes seguía guardada y se podía recuperar con `GET /v1beta/interactions/{id}`. ⚠️ Sigue sin saberse cuánto dura en total: la app debe reenviar la imagen si el id ya no existe.
+
+**Máscara**
+
+- **Petición:**
+  - **imagen base:** PNG de 1248×832 con `annotations: [{"type":"image_metadata","reference_type":"base_image"}]`;
+  - **máscara:** PNG en escala de grises del mismo tamaño, con `reference_type: "mask"`;
+  - **`response_format`:** sin tamaño ni proporción.
+- **Resultado:** **9,4 s** y 0,039 $. La imagen base y la máscara cuentan como 2240 tokens de entrada. Sale al mismo tamaño que la base.
+- **Fuera de la máscara no es una copia exacta:**
+  - el 52 % de los píxeles son idénticos y la diferencia media es de 0,6;
+  - el 0,11 % de los píxeles cambia más de 10 niveles, en el borde de la máscara.
+- **Dentro de la máscara:**
+  - respetó la forma del sofá, la luz y los objetos que tapaban parte de la zona (cuenco y jarrón);
+  - los cojines se volvieron algo más rosados, aunque el prompt pedía mantenerlos beige.
+- ⚠️ **Conclusión para la app:** al recibir el resultado, hay que **volver a pegar solo la zona de la máscara** (con un borde suavizado) sobre la imagen original. Así lo no editado conserva los píxeles exactos. Es lo mismo que ya se prevé para bases de más de 2K (§6.2).
+
 ### 2.3 Límites
 
 - **Referencias:** hasta **14**: 10 de objeto y 4 de personaje. La app ahora mismo limita a 10.
