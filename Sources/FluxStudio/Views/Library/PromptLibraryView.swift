@@ -78,7 +78,7 @@ struct PromptLibraryView: View {
                                          endpoint: state.imageModel.endpoint.path),
                     image: nil, isNew: true)
             } label: {
-                Chip(icon: "plus", text: "Nuevo")
+                Chip(icon: "plus", text: "Nuevo", labeled: true)
             }
             .buttonStyle(.plain)
             .help("Escribir un prompt nuevo para guardarlo")
@@ -150,12 +150,12 @@ private struct RecipeCard: View {
                 .textSelection(.enabled)
                 .help(recipe.prompt)
             HStack(spacing: 8) {
-                Button(action: onUse) { Chip(icon: "arrow.down.doc", text: "Usar", isActive: true) }
+                Button(action: onUse) { Chip(icon: "arrow.down.doc", text: "Usar", isActive: true, labeled: true) }
                     .buttonStyle(.plain)
                     .help("Pone el prompt y los parámetros en la herramienta abierta")
-                Button(action: onCopy) { Chip(icon: "doc.on.doc", text: "Copiar") }
+                Button(action: onCopy) { Chip(icon: "doc.on.doc", text: "Copiar", labeled: true) }
                     .buttonStyle(.plain)
-                Button(action: onEdit) { Chip(icon: "pencil", text: "Editar") }
+                Button(action: onEdit) { Chip(icon: "pencil", text: "Editar", labeled: true) }
                     .buttonStyle(.plain)
                 Spacer()
                 Button(action: onDelete) {

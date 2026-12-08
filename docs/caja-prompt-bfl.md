@@ -53,7 +53,7 @@ cortos de una columna (1MP, 2MP…).
 | «1 imagen» | Rejilla 2 × 2 con las casillas llenas y el número |
 | «Ajustes» | Icono de deslizadores: seguridad, semilla/pasos (Klein) y tamaño exacto |
 | Biblioteca y «Mejorar» | Mismos menús, como chips redondos de solo icono (la varita, en el violeta de la marca) |
-| Coste en gris | Coste en Geist Mono, a la derecha |
+| Coste en gris | Coste en IBM Plex Mono, a la derecha |
 
 Todos los selectores con chip de la app (vídeo, editar, ampliar, collage, historial) usan ya el
 nuevo menú flotante, así que el estilo es el mismo en todas las barras. Se cierra al elegir, al

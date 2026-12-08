@@ -1232,14 +1232,14 @@ private struct CollageBar: View {
                 ChipPicker(icon: "square.grid.2x2", title: "Número de imágenes", options: [1, 2, 3, 4],
                            selection: $model.count, label: { $0 == 1 ? "1 imagen" : "\($0) imágenes" })
                 Button { model.sendOriginals.toggle() } label: {
-                    Chip(icon: model.sendOriginals ? "checkmark.square" : "square",
-                         text: "Enviar fotos originales", isActive: model.sendOriginals)
+                    Chip(icon: "photo.on.rectangle", text: "Enviar fotos originales", isActive: model.sendOriginals,
+                         tip: "Enviar fotos originales: \(model.sendOriginals ? "sí" : "no")")
                 }
                 .buttonStyle(.plain)
                 .help("Envía también las fotos de cada objeto como referencia, para que FLUX respete mejor cómo son (texturas, etiquetas). Máximo 9.")
                 Button { model.keepBackground.toggle() } label: {
-                    Chip(icon: model.keepBackground ? "checkmark.square" : "square",
-                         text: "Mantener el fondo", isActive: model.keepBackground)
+                    Chip(icon: "photo", text: "Mantener el fondo", isActive: model.keepBackground,
+                         tip: "Mantener el fondo: \(model.keepBackground ? "sí" : "no")")
                 }
                 .buttonStyle(.plain)
                 .help("Solo cambian los objetos y un margen a su alrededor (sombras, reflejos, bordes); el resto de la foto queda igual, así que el punto de vista no se mueve. Desactívalo para que el modelo pueda cambiar la luz de toda la escena o proyectar sombras largas.")
@@ -2092,12 +2092,12 @@ private struct CollageEmptyState: View {
                 Button {
                     if let url = chooseImages(allowsMultiple: false).first { model.setBase(url) }
                 } label: {
-                    Chip(icon: "photo", text: "Elegir foto base…", isActive: true)
+                    Chip(icon: "photo", text: "Elegir foto base…", isActive: true, labeled: true)
                 }
                 .buttonStyle(.plain)
                 if let url = state.focusedURL, !VideoModel.isVideo(url) {
                     Button { model.setBase(url) } label: {
-                        Chip(icon: "photo.on.rectangle", text: "Usar la imagen seleccionada")
+                        Chip(icon: "photo.on.rectangle", text: "Usar la imagen seleccionada", labeled: true)
                     }
                     .buttonStyle(.plain)
                 }

@@ -419,7 +419,7 @@ private struct GoogleKeyCard: View {
                 Button(action: test) {
                     if testing { ProgressView().controlSize(.small) } else { Text("Probar conexión") }
                 }
-                .disabled(!settings.hasGoogleKey || testing)
+                .disabled((!settings.hasGoogleKey && pendingKey.isEmpty) || testing)
                 Spacer()
                 if settings.hasGoogleKey {
                     Button("Borrar clave", role: .destructive) {
@@ -446,7 +446,20 @@ private struct GoogleKeyCard: View {
         messageIsError = error
     }
 
+    /// Clave escrita en el campo y todavía sin guardar.
+    private var pendingKey: String { keyInput.trimmingCharacters(in: .whitespacesAndNewlines) }
+
     private func test() {
+        // Si hay una clave recién pegada, se guarda antes: si no, se probaría la anterior.
+        if !pendingKey.isEmpty {
+            do {
+                try settings.saveGoogleKey(keyInput)
+                keyInput = ""
+            } catch {
+                show(error.localizedDescription, error: true)
+                return
+            }
+        }
         testing = true
         Task {
             defer { testing = false }

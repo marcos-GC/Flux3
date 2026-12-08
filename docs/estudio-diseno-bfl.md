@@ -19,7 +19,7 @@ calculados en el navegador), no de capturas a ojo.
 Rasgos: casi nunca negrita (máx. 500), texto secundario en gris verdoso y no en gris puro,
 títulos con el tracking ligeramente cerrado.
 
-**En la app:** Geist (Regular, Medium, SemiBold y Bold) y Geist Mono van dentro de la app
+**En la app:** Geist (Regular, Medium, SemiBold y Bold) e IBM Plex Mono (Regular y Medium) van dentro de la app
 (`Resources/Fonts`) y se registran al arrancar. `Font.ui(size:weight:)` sustituye a
 `.system(size:weight:)` en todas las vistas y `Font.mono(size:)` a la monoespaciada.
 Si las fuentes no están (p. ej. `swift run` fuera de la carpeta), se usa la del sistema.
@@ -68,7 +68,12 @@ casi negro con un toque verde. Bordes también cálidos. En oscuro, en cambio, g
 
 ## Qué queda fuera (de momento)
 
-- Barra lateral ancha con texto a la derecha del icono (la app mantiene la barra estrecha
-  con el nombre debajo, para no quitar sitio a la imagen).
-- Instrument Sans para títulos e IBM Plex Mono: se usa Geist / Geist Mono para no cargar
-  más fuentes.
+- Instrument Sans para títulos: se usa Geist para no cargar más fuentes.
+
+## Añadido después (maqueta validada)
+
+- Barra lateral ancha (208 px) con el nombre a la derecha del icono, motor en dos píldoras
+  y títulos de sección en monoespaciada.
+- IBM Plex Mono para cifras, costes, atajos y etiquetas pequeñas.
+- Chips de las cajas de prompt y de las barras de herramienta: solo el icono, con su nombre
+  (y el valor elegido) en una nube al pasar el ratón.

@@ -23,20 +23,6 @@ private struct PromptBarContent: View {
             if !state.references.isEmpty {
                 ReferenceTray()
             }
-            if state.focusedImageForGenerate != nil {
-                // Con una imagen seleccionada: qué hacer con ella al generar (se recuerda; no se pregunta).
-                HStack(spacing: 8) {
-                    Icon("photo", size: 11)
-                        .foregroundStyle(Theme.textSecondary)
-                    Text("Con la imagen seleccionada:")
-                        .font(.ui(size: 11))
-                        .foregroundStyle(Theme.textSecondary)
-                    SegmentedPills(options: FocusedImageUse.allCases, selection: $state.focusedUse,
-                                   label: { $0.title }, help: { $0.help })
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 6)
-            }
             // Fila 1: referencias · prompt · generar (como en FLUX Studio de BFL).
             HStack(alignment: .top, spacing: 8) {
                 Button {
@@ -102,7 +88,7 @@ private struct PromptBarContent: View {
                 )
 
                 ChipPicker(
-                    icon: nil,
+                    icon: "viewfinder",
                     title: "Resolución",
                     options: settings.imageModel.resolutions,
                     selection: $state.imageParams.resolution,
@@ -187,7 +173,7 @@ private struct PromptBarContent: View {
         Button { state.requestGenerate() } label: {
             Icon("arrow.up", size: 14, weight: .medium)
                 .foregroundStyle(state.canGenerate ? Theme.onAction : Theme.textSecondary)
-                .frame(width: 32, height: 32)
+                .frame(width: 36, height: 36)
                 .background(Circle().fill(state.canGenerate ? Theme.action : Theme.hover))
         }
         .buttonStyle(.plain)
@@ -236,14 +222,7 @@ private struct PromptBarContent: View {
         return full.components(separatedBy: " · ").first ?? full
     }
 
-    private var placeholder: String {
-        guard state.focusedImageForGenerate != nil else { return "Describe la imagen que quieres generar…" }
-        switch state.focusedUse {
-        case .ignore: return "Describe la imagen que quieres generar…"
-        case .edit: return "Describe el cambio que quieres en la imagen seleccionada…"
-        case .reference: return "Describe la imagen nueva (la seleccionada se usa como referencia)…"
-        }
-    }
+    private var placeholder: String { "Describe la imagen que quieres generar…" }
 }
 
 /// «Más ajustes»: lo que no tiene chip propio (modo e internet sí lo tienen).

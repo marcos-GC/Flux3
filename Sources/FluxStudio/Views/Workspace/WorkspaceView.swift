@@ -426,7 +426,7 @@ private struct StudioToolbar: View {
             if let url = state.focusedURL {
                 let record = history.record(for: url)
                 let isVideo = VideoModel.isVideo(url)
-                // En Borrar, Ampliar y Enfocar: los modos de Editar, para cambiar de uno a otro.
+                // En Borrar, Ampliar, Enfocar y Probador: los modos de Editar, para cambiar de uno a otro.
                 if !isVideo, state.compareURL == nil, WorkspaceTool.editModes.contains(state.tool) {
                     EditModeSwitcher()
                     divider

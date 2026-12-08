@@ -80,6 +80,8 @@ enum Theme {
 
     /// Ancho máximo de las cajas de abajo y de su barra de iconos: el mismo en todas las
     /// herramientas, para que nada salte de sitio al cambiar de una a otra.
+    /// Ancho de la barra lateral (icono y nombre en línea, como en FLUX Studio de BFL).
+    static let sidebarWidth: CGFloat = 208
     static let barWidth: CGFloat = 880
 
     static let cornerResult: CGFloat = 12
@@ -226,7 +228,7 @@ struct SectionLabel: View {
     init(_ text: String) { self.text = text }
     var body: some View {
         Text(text.uppercased())
-            .font(.ui(size: 11, weight: .semibold))
+            .font(.mono(size: 10.5, weight: .medium))
             .tracking(0.8)
             .foregroundStyle(Theme.textSecondary)
     }

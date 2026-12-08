@@ -21,23 +21,23 @@ struct AppAlert: Identifiable, Equatable {
 enum WorkspaceTool: String, CaseIterable, Identifiable {
     // El orden es el de los atajos ⌘1…⌘8: primero las de la barra lateral, en su orden,
     // y después los modos de Editar.
-    case generate, edit, collage, tryOn, video, erase, outpaint, deblur
+    case generate, edit, collage, video, erase, outpaint, deblur, tryOn
 
     var id: String { rawValue }
 
     /// Grupos del menú Herramientas (todas, con su atajo ⌘1…⌘8).
     static let groups: [ToolGroup] = [
         ToolGroup(title: "Herramientas", tools: sidebarTools),
-        ToolGroup(title: "Modos de Editar", tools: [.erase, .outpaint, .deblur]),
+        ToolGroup(title: "Modos de Editar", tools: [.erase, .outpaint, .deblur, .tryOn]),
     ]
 
-    /// Barra lateral, de arriba abajo (tras «Nuevo»). Borrar, Ampliar y Enfocar viven dentro
-    /// de Editar.
-    static let sidebarTools: [WorkspaceTool] = [.generate, .edit, .collage, .tryOn, .video]
+    /// Barra lateral, de arriba abajo (tras «Nuevo»). Borrar, Ampliar, Enfocar y Probador viven
+    /// dentro de Editar.
+    static let sidebarTools: [WorkspaceTool] = [.generate, .edit, .collage, .video]
 
     /// Modos de Editar, en la barra estrecha de encima de la caja. Cada uno usa su propia API
     /// de BFL (Borrar, Ampliar y Enfocar son más baratas que editar con el modelo de imagen).
-    static let editModes: [WorkspaceTool] = [.edit, .erase, .outpaint, .deblur]
+    static let editModes: [WorkspaceTool] = [.edit, .erase, .outpaint, .deblur, .tryOn]
 
     /// Herramienta que se marca en la barra lateral (los modos de Editar marcan «Editar»).
     var sidebarTool: WorkspaceTool { Self.editModes.contains(self) ? .edit : self }
@@ -49,6 +49,7 @@ enum WorkspaceTool: String, CaseIterable, Identifiable {
         case .erase: return "Borrar: pinta encima de un objeto para quitarlo (API de borrado, más barata que editar)"
         case .outpaint: return "Ampliar: extender la imagen más allá de sus bordes o cambiar su proporción"
         case .deblur: return "Enfocar: quitar el desenfoque de la imagen (de un clic, sin prompt)"
+        case .tryOn: return "Probador: vestir a la persona de la imagen con una prenda"
         default: return help
         }
     }
@@ -173,10 +174,6 @@ final class AppState: ObservableObject {
     /// Resultados que han llegado sin seleccionarse (se marcan «Nuevo» en la tira).
     @Published private(set) var unseenResults: Set<URL> = []
     @Published var readyNotice: ReadyNotice?
-    /// Qué hacer con la imagen seleccionada al generar (selector de la caja del prompt; se recuerda).
-    @Published var focusedUse: FocusedImageUse = FocusedImageUse(rawValue: UserDefaults.standard.string(forKey: "focusedUse") ?? "") ?? .ignore {
-        didSet { UserDefaults.standard.set(focusedUse.rawValue, forKey: "focusedUse") }
-    }
     /// Confirmación de «Nuevo» cuando hay algo escrito.
     @Published var confirmNew = false
     /// Imágenes pegadas con ⌘V a la espera de elegir «Editar» o «Referencia».
@@ -345,11 +342,11 @@ final class AppState: ObservableObject {
         return url
     }
 
-    /// Botón de generar. Con una imagen seleccionada se hace lo elegido en la caja del prompt
-    /// (imagen nueva, editarla o usarla como referencia), sin preguntar.
+    /// Botón de generar: siempre una imagen nueva. La imagen seleccionada no se envía; para
+    /// cambiarla está «Editar» y para usarla de guía, el botón «Referencia».
     func requestGenerate() {
         guard canGenerate else { return }
-        generateImage(using: focusedImageForGenerate == nil ? .ignore : focusedUse)
+        generateImage(using: .ignore)
     }
 
     func generateImage(using use: FocusedImageUse) {

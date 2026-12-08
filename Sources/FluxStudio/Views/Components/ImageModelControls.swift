@@ -11,16 +11,13 @@ struct ImageModelChip: View {
         // Solo los modelos del motor elegido en la barra lateral (FLUX o Nano Banana).
         ChipPicker(
             icon: settings.provider == .nanoBanana ? AppIcon.nanoBanana : "photo",
-            title: "Modelo de imagen",
+            title: "Modelo",
             options: settings.provider.models,
             selection: $settings.imageModel,
             label: { $0.displayName },
             detail: { $0.detail },
             showsChevron: true
         )
-        .help(settings.provider == .nanoBanana
-              ? "Nano Banana 3 de Google. Para usar FLUX, cambia de motor arriba en la barra lateral."
-              : "Modelo de FLUX. Para usar Nano Banana, cambia de motor arriba en la barra lateral.")
     }
 }
 
