@@ -74,7 +74,7 @@ public enum NanoBanana {
 /// Cuerpo de `POST /v1beta/interactions` para Nano Banana 3.
 public struct NanoBananaRequest: Encodable, Sendable, Equatable {
     /// Trabajos especiales (`generation_config.image_config.task`).
-    public enum Task: String, Sendable { case upscale }
+    public enum Job: String, Sendable { case upscale }
 
     public var prompt: String
     /// Imágenes en base64 (sin prefijo `data:`). Con máscara, la primera es la que se edita.
@@ -93,12 +93,12 @@ public struct NanoBananaRequest: Encodable, Sendable, Equatable {
     public var searches: Bool
     /// Pide también texto en la respuesta (p. ej. la lista de capas).
     public var returnsText: Bool
-    public var task: Task?
+    public var task: Job?
 
     public init(prompt: String, images: [String] = [], mask: String? = nil, aspectRatio: String? = nil,
                 imageSize: String? = "1K", outputFormat: ToolOutputFormat = .jpeg,
                 transparentBackground: Bool = false, thinkingLevel: String? = nil, searches: Bool = false,
-                returnsText: Bool = false, task: Task? = nil) {
+                returnsText: Bool = false, task: Job? = nil) {
         self.prompt = prompt
         self.images = Array(images.prefix(ImageModel.nanoBanana3.maxReferences))
         self.mask = mask

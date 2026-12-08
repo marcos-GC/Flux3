@@ -324,6 +324,8 @@ final class PreciseEditModel: ObservableObject {
             resolution = newModel.convertResolution(resolution, forEdit: true)
         }
         if !newModel.supportsGroundingModes, grounding == .force { grounding = .auto }
+        // En Nano Banana 3 la búsqueda empieza apagada: añade espera y casi nunca hace falta al editar.
+        if newModel.isGoogle { grounding = .off }
         safety = SafetyTolerance.clamp(safety, for: newModel.endpoint)
         // La franja gris de la máscara de FLUX 3.1 va más estrecha que el pegado de FLUX 3.
         if newModel.supportsMask { feather = min(feather, 30) }
@@ -736,13 +738,14 @@ final class PreciseEditModel: ObservableObject {
         }
         guard !referencesBusy else { return }
         // La clave se lee del Llavero fuera del hilo principal (la primera vez macOS pregunta).
-        guard state.settings.keyLoaded(.bfl) else {
-            state.settings.loadKey(.bfl) { [weak self] in self?.generate(using: state) }
+        let account = state.settings.keyAccount(for: model.endpoint)
+        guard state.settings.keyLoaded(account) else {
+            state.settings.loadKey(account) { [weak self] in self?.generate(using: state) }
             return
         }
-        let client: BFLClient
+        let client: SettingsStore.JobClient
         do {
-            client = try state.settings.makeClient()
+            client = try state.settings.makeJobClient(for: model.endpoint)
         } catch {
             state.alert = AppAlert(title: "Falta la API key", message: error.localizedDescription, opensSettings: true)
             return
@@ -765,8 +768,9 @@ final class PreciseEditModel: ObservableObject {
         let grow = Int(grow), feather = Int(feather)
         let sendsMask = painting && model.supportsMask
         var transform: AppState.JobTransform?
-        if painting && !model.supportsMask {
-            // Sin máscara (FLUX 3 y Klein): del resultado solo se pega lo pintado sobre la foto original.
+        if painting && (!model.supportsMask || model.pastesMaskedResult) {
+            // Sin máscara (FLUX 3 y Klein), o con un modelo que regenera toda la imagen aunque lleve
+            // máscara (Nano Banana 3): del resultado solo se pega lo pintado sobre la foto original.
             let format = state.settings.imageOutputFormat
             let originalURL = version.fileURL
             transform = { (generated: Data) async throws -> (data: Data, mimeType: String) in
@@ -801,8 +805,10 @@ final class PreciseEditModel: ObservableObject {
                 }
             }
             do {
+                // Nano Banana 3 no acepta máscaras de más de 2K: la imagen se envía a ese tamaño como mucho.
+                let maxDimension = sendsMask ? model.maxMaskedImageDimension : ImageEncoder.defaultMaxDimension
                 let base = try await Task.detached(priority: .userInitiated) {
-                    try ImageEncoder.encode(fileURL: sourceURL)
+                    try ImageEncoder.encode(fileURL: sourceURL, maxDimension: maxDimension)
                 }.value
                 // La máscara, al tamaño exacto de la imagen que se envía (misma proporción que la imagen 1).
                 var mask: String?

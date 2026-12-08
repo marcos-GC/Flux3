@@ -1131,7 +1131,8 @@ final class CollageModel: ObservableObject {
                 originals.append(layer.sourceURL)
             }
             // Con máscara (Mantener el fondo en FLUX 3.1), BFL admite una imagen menos.
-            let limit = keepBackground && model.supportsMask ? ImageModel.maxReferenceImagesWithMask : ImageModel.maxReferenceImages
+            let limit = model.isGoogle ? model.maxReferences
+                : (keepBackground && model.supportsMask ? ImageModel.maxReferenceImagesWithMask : ImageModel.maxReferenceImages)
             originals = Array(originals.prefix(limit - 1))
         }
         let refs = originals
@@ -1170,7 +1171,9 @@ final class CollageModel: ObservableObject {
                 }
             ) {
                 let (images, mask) = try await Task.detached(priority: .userInitiated) { () -> ([String], String?) in
-                    let collage = try ImageEncoder.encode(fileURL: collageURL)
+                    // Con máscara, Nano Banana 3 no acepta imágenes de más de 2K.
+                    let maxDimension = keepOn && model.supportsMask ? model.maxMaskedImageDimension : ImageEncoder.defaultMaxDimension
+                    let collage = try ImageEncoder.encode(fileURL: collageURL, maxDimension: maxDimension)
                     var list = [collage.base64]
                     for url in refs {
                         if let encoded = try? ImageEncoder.encode(fileURL: url) { list.append(encoded.base64) }
@@ -1216,15 +1219,23 @@ extension CollageModel {
 
     /// Entra en «Separar en capas»: detecta los objetos de la base (Vision, gratis y sin internet)
     /// y los deja resaltados para elegirlos con un clic.
-    func beginSplit() {
+    func beginSplit(nanoBanana: Bool = false) {
         guard let base, split == nil, canSplit else { return }
         brushMode = nil
         selectedID = nil
         splitMask.clearMask()
         splitMask.shape = .brush
         var session = SplitSession()
-        // Se abre en el modo que se usó la última vez (el de texto, solo si sigue habiendo clave).
-        session.mode = lastSplitMode == .text && !settings.hasFalKey ? .pick : lastSplitMode
+        if nanoBanana || (model.isGoogle && settings.hasGoogleKey) {
+            // Con Nano Banana elegido, se abre directamente en su separación automática.
+            splitEngine = .nanoBanana
+            session.mode = .text
+        } else {
+            // Con FLUX, el motor de Nano Banana solo se queda si se eligió a mano y hay clave de Google.
+            if splitEngine.isGoogle, !settings.hasGoogleKey { splitEngine = .sam3 }
+            // Se abre en el modo que se usó la última vez (el de texto, solo si sigue habiendo clave).
+            session.mode = lastSplitMode == .text && !hasSplitEngineKey ? .pick : lastSplitMode
+        }
         split = session
         let image = base.cgImage
         let sessionID = session.id
@@ -1503,8 +1514,11 @@ extension CollageModel {
         return LayerSeparation.estimatedCost(engine: splitEngine, objectCount: count, basePixels: pixels)
     }
 
+    /// Hay clave guardada para el motor elegido: la de Google para Nano Banana 3, la de fal.ai para el resto.
+    var hasSplitEngineKey: Bool { splitEngine.isGoogle ? settings.hasGoogleKey : settings.hasFalKey }
+
     var canRunTextSplit: Bool {
-        guard split != nil, splitStatus == nil, settings.hasFalKey else { return false }
+        guard split != nil, splitStatus == nil, hasSplitEngineKey else { return false }
         return !splitEngine.needsPrompts || !splitPrompts.isEmpty
     }
 
@@ -1632,6 +1646,10 @@ extension CollageModel {
     /// Seedream Layerize, el modelo devuelve la base reconstruida y las capas, y se aplican tal cual.
     func runTextSplit(state: AppState) {
         guard let base, let session = split, canRunTextSplit else { return }
+        if splitEngine.isGoogle {
+            runNanoBananaSplit(state: state)
+            return
+        }
         // La clave se lee del Llavero fuera del hilo principal (la primera vez macOS pregunta).
         guard settings.keyLoaded(.fal) else {
             settings.loadKey(.fal) { [weak self] in self?.runTextSplit(state: state) }
@@ -1690,7 +1708,7 @@ extension CollageModel {
                 } else if engine == .qwenLayered {
                     splitStatus = "\(engine.displayName): enviando"
                     let response = try await client.run(
-                        engine.endpoint, body: QwenLayeredRequest(imageURL: uri, prompt: text, layers: layerCount),
+                        .qwenImageLayered, body: QwenLayeredRequest(imageURL: uri, prompt: text, layers: layerCount),
                         as: QwenLayeredResponse.self
                     ) { status in
                         await MainActor.run { if self.split?.id == sessionID { self.splitStatus = "\(engine.displayName): \(status.label.lowercased())" } }
@@ -1721,8 +1739,9 @@ extension CollageModel {
                     }
                 } else {
                     splitStatus = "\(engine.displayName): enviando"
+                    guard let endpoint = engine.endpoint else { throw FalError.noResult }
                     let response = try await client.run(
-                        engine.endpoint, body: LayerizeRequest(imageURL: uri, prompt: text, engine: engine),
+                        endpoint, body: LayerizeRequest(imageURL: uri, prompt: text, engine: engine),
                         as: LayerizeResponse.self
                     ) { status in
                         await MainActor.run { if self.split?.id == sessionID { self.splitStatus = "\(engine.displayName): \(status.label.lowercased())" } }
@@ -1915,6 +1934,134 @@ extension CollageModel {
     }
 }
 
+// MARK: - Separar en capas con Nano Banana 3 (Google)
+
+extension CollageModel {
+    /// Envía el fondo a Nano Banana 3 y aplica lo que devuelve: el fondo reconstruido y una capa
+    /// transparente por objeto, cada una en su sitio. Lo escrito en el campo de texto (opcional)
+    /// dice qué objetos sacar; sin texto, el modelo elige los principales.
+    fileprivate func runNanoBananaSplit(state: AppState) {
+        guard let base, let session = split, splitStatus == nil else { return }
+        // La clave se lee del Llavero fuera del hilo principal (la primera vez macOS pregunta).
+        guard settings.keyLoaded(.google) else {
+            settings.loadKey(.google) { [weak self] in self?.runNanoBananaSplit(state: state) }
+            return
+        }
+        let client: GoogleClient
+        do {
+            client = try settings.makeGoogleClient()
+        } catch {
+            state.alert = AppAlert(title: "Falta la API key de Google", message: error.localizedDescription, opensSettings: true)
+            return
+        }
+        let text = splitPrompt
+        let image = base.cgImage
+        let width = image.width, height = image.height
+        let sessionID = session.id
+        splitStatus = "Preparando imagen"
+        splitTask = Task {
+            do {
+                let encoded = try await Task.detached(priority: .userInitiated) {
+                    try Self.nanoBananaLayerInput(image)
+                }.value
+                try Task.checkCancellation()
+                splitStatus = "Nano Banana 3 está separando las capas (1–2 min)"
+                let request = NanoBananaLayers.request(image: encoded.base64, width: encoded.pixelWidth,
+                                                       height: encoded.pixelHeight, objects: text)
+                let response = try await client.generate(request)
+                let dollars = response.usage.dollars
+                state.addGoogleSpend(dollars)
+                try Task.checkCancellation()
+                guard split?.id == sessionID else { return }
+                splitStatus = "Colocando las capas"
+                let built = await Task.detached(priority: .userInitiated) {
+                    Self.buildNanoBananaLayers(response, canvasWidth: width, canvasHeight: height)
+                }.value
+                try Task.checkCancellation()
+                guard split?.id == sessionID else { return }
+                splitStatus = nil
+                guard let built, !built.layers.isEmpty else {
+                    throw GoogleError.noResult(detail: "no ha devuelto ninguna capa con transparencia. Prueba a escribir qué objetos quieres separar.")
+                }
+                applyLayerize(built, engine: .nanoBanana, state: state)
+                state.notice = "Nano Banana 3: \(built.layers.count) capas en su sitio y fondo reconstruido · \(formatDollars(dollars))"
+            } catch is CancellationError {
+                if split?.id == sessionID { splitStatus = nil }
+            } catch {
+                if split?.id == sessionID { splitStatus = nil }
+                var needsKey = false
+                if let googleError = error as? GoogleError, case .http(let status, _) = googleError {
+                    needsKey = status == 401 || status == 403
+                }
+                state.alert = AppAlert(title: "No se ha podido separar con Nano Banana 3",
+                                       message: error.localizedDescription, opensSettings: needsKey)
+            }
+        }
+    }
+
+    /// El fondo listo para enviar: estirado a la proporción admitida más parecida (así las capas
+    /// vuelven en el mismo lienzo y, al estirarlas de vuelta, caen exactamente en su sitio) y con
+    /// el lado largo ≤ 2048 px.
+    nonisolated static func nanoBananaLayerInput(_ image: CGImage) throws -> ImageEncoder.Encoded {
+        let ratioName = ImageModel.nearestNanoBananaAspectRatio(width: Double(image.width), height: Double(image.height))
+        let parts = ratioName.split(separator: ":").compactMap { Double($0) }
+        let ratio = parts.count == 2 && parts[1] > 0 ? parts[0] / parts[1] : Double(image.width) / Double(max(image.height, 1))
+        let longSide = Double(min(max(image.width, image.height), NanoBanana.maxMaskDimension))
+        let targetWidth = ratio >= 1 ? longSide : (longSide * ratio).rounded()
+        let targetHeight = ratio >= 1 ? (longSide / ratio).rounded() : longSide
+        guard let stretched = scaled(image, width: max(1, Int(targetWidth)), height: max(1, Int(targetHeight))),
+              let png = MaskFill.encode(stretched, format: .png)?.data
+        else { throw ImageEncoder.EncodeError.encodeFailed }
+        return try ImageEncoder.encode(data: png, maxDimension: NanoBanana.maxMaskDimension)
+    }
+
+    /// La imagen llevada a ese tamaño exacto (sin conservar la proporción).
+    nonisolated static func scaled(_ image: CGImage, width: Int, height: Int) -> CGImage? {
+        if image.width == width, image.height == height { return image }
+        guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return ctx.makeImage()
+    }
+
+    /// Convierte la respuesta en el fondo (al tamaño de nuestro lienzo) y las capas con su
+    /// rectángulo. El fondo es la primera imagen opaca; las demás son capas RGBA a lienzo completo,
+    /// que se recortan a lo que se ve para que los tiradores queden en el objeto.
+    nonisolated static func buildNanoBananaLayers(_ response: NanoBananaResponse, canvasWidth: Int, canvasHeight: Int) -> LayerizeBuilt? {
+        let names = NanoBananaLayers.names(manifest: NanoBananaLayers.parseManifest(response.text),
+                                           imageCount: response.images.count)
+        var decoded: [(index: Int, image: CGImage, content: CGRect?)] = []
+        for (index, item) in response.images.enumerated() {
+            guard let data = item.data, let image = decodeImage(data) else { continue }
+            decoded.append((index, image, alphaBounds(image)))
+        }
+        // Opaca = sin canal alfa, o con alfa pero cubriendo prácticamente todo el lienzo.
+        func isOpaque(_ entry: (index: Int, image: CGImage, content: CGRect?)) -> Bool {
+            guard let content = entry.content else { return true }
+            return content.width >= CGFloat(entry.image.width) * 0.98 && content.height >= CGFloat(entry.image.height) * 0.98
+        }
+        guard let baseEntry = decoded.first(where: isOpaque),
+              let base = scaled(baseEntry.image, width: canvasWidth, height: canvasHeight) else { return nil }
+        let canvas = CGRect(x: 0, y: 0, width: canvasWidth, height: canvasHeight)
+        var layers: [(image: CGImage, rect: CGRect, name: String?)] = []
+        for entry in decoded where entry.index != baseEntry.index {
+            // Una imagen sin transparencia no sirve como capa (taparía todo el collage).
+            guard let content = entry.content, !isOpaque(entry) else { continue }
+            let name = names.indices.contains(entry.index) ? names[entry.index] : nil
+            if let fitted = LayerSeparation.fitted(content: content, imageWidth: entry.image.width,
+                                                   imageHeight: entry.image.height, rect: canvas),
+               let cropped = entry.image.cropping(to: fitted.crop) {
+                layers.append((cropped, fitted.rect, name))
+            } else {
+                layers.append((entry.image, canvas, name))
+            }
+        }
+        return LayerizeBuilt(base: base, layers: layers)
+    }
+}
+
 // MARK: - Versiones del fondo
 
 extension CollageModel {
@@ -2059,7 +2206,8 @@ extension CollageModel {
         ) { () async throws -> FluxImageRequest in
             try await Task.detached(priority: .userInitiated) { () throws -> FluxImageRequest in
                 guard let png = MaskFill.encode(original, format: .png)?.data else { throw ImageEncoder.EncodeError.encodeFailed }
-                let encoded = try ImageEncoder.encode(data: png)
+                let maxDimension = model.supportsMask ? model.maxMaskedImageDimension : ImageEncoder.defaultMaxDimension
+                let encoded = try ImageEncoder.encode(data: png, maxDimension: maxDimension)
                 var mask: String?
                 if model.supportsMask {
                     // La máscara, al tamaño exacto de la imagen que se envía.

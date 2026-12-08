@@ -72,6 +72,14 @@ enum WorkspaceTool: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Texto de ayuda con el modelo de imagen elegido.
+    func help(for model: ImageModel) -> String {
+        self == .generate ? "Generar imágenes nuevas con \(model.displayName)" : help
+    }
+
+    /// Generar, Editar y Collage usan el modelo de imagen elegido; el resto son herramientas propias de FLUX.
+    var worksWithNanoBanana: Bool { self == .generate || self == .edit || self == .collage }
+
     /// Las herramientas de edición necesitan una imagen seleccionada (no un vídeo).
     var needsImage: Bool { self != .generate && self != .video && self != .collage }
 }
@@ -111,6 +119,8 @@ final class AppState: ObservableObject {
     @Published var sessionCredits: Double = 0
     /// Gasto aproximado en fal.ai en esta sesión, en dólares (fal no devuelve el coste real).
     @Published private(set) var sessionFalDollars: Double = 0
+    /// Gasto en Google (Nano Banana 3) en esta sesión, en dólares, calculado con el consumo que devuelve la API.
+    @Published private(set) var sessionGoogleDollars: Double = 0
     /// Lo que BFL ha dicho que cobra por cada trabajo en curso (para avisar si se cancela después).
     private var chargedJobs: [UUID: Double] = [:]
     /// Avisos visibles (no modales). `alert = …` añade uno.
@@ -219,7 +229,21 @@ final class AppState: ObservableObject {
         imageParams.adapt(to: model)
         preciseEdit.adapt(to: model)
         collage.adapt(to: model)
-        notice = "Modelo: \(model.displayName). Opciones, mejorador de prompts y asistente ajustados."
+        // Con Nano Banana no existen Vídeo, Borrar, Ampliar, Enfocar ni Probador: se vuelve a Generar
+        // (salvo que haya un vídeo abierto, que solo se puede ver en Vídeo).
+        if model.isGoogle, !tool.worksWithNanoBanana, !VideoModel.isVideo(focusedURL) { tool = .generate }
+        if model.isGoogle, !settings.hasGoogleKey {
+            alert = AppAlert(title: "Falta la API key de Google",
+                             message: "Nano Banana 3 usa la API de Gemini, con su propia clave. Créala en Google AI Studio (aistudio.google.com/apikey) y pégala en Ajustes.",
+                             opensSettings: true)
+        } else {
+            notice = "Modelo: \(model.displayName). Opciones, mejorador de prompts y asistente ajustados."
+        }
+    }
+
+    /// Botones de motor de la barra lateral: FLUX o Nano Banana.
+    func selectProvider(_ provider: ImageModel.Provider) {
+        settings.provider = provider
     }
 
     var canGenerate: Bool {
@@ -235,13 +259,13 @@ final class AppState: ObservableObject {
             alert = AppAlert(title: "Archivo no compatible", message: "Solo se pueden añadir imágenes (JPEG, PNG, WebP, HEIC…).")
             return
         }
-        let free = ImageModel.maxReferenceImages - references.count
+        let free = imageModel.maxReferences - references.count
         guard free > 0 else {
-            alert = AppAlert(title: "Máximo de referencias", message: "\(imageModel.displayName) admite hasta \(ImageModel.maxReferenceImages) imágenes de referencia. Quita alguna para añadir otra.")
+            alert = AppAlert(title: "Máximo de referencias", message: "\(imageModel.displayName) admite hasta \(imageModel.maxReferences) imágenes de referencia. Quita alguna para añadir otra.")
             return
         }
         if images.count > free {
-            alert = AppAlert(title: "Máximo de referencias", message: "Solo caben \(ImageModel.maxReferenceImages) referencias: se han añadido las \(free) primeras.")
+            alert = AppAlert(title: "Máximo de referencias", message: "Solo caben \(imageModel.maxReferences) referencias: se han añadido las \(free) primeras.")
         }
         for url in images.prefix(free) {
             let reference = ReferenceImage(sourceURL: url)
@@ -314,13 +338,14 @@ final class AppState: ObservableObject {
         }
         guard !references.contains(where: \.isProcessing) else { return }
         // La clave se lee del Llavero fuera del hilo principal (la primera vez macOS pregunta).
-        guard settings.keyLoaded(.bfl) else {
-            settings.loadKey(.bfl) { [weak self] in self?.generateImage(using: use) }
+        let account = settings.keyAccount(for: imageModel.endpoint)
+        guard settings.keyLoaded(account) else {
+            settings.loadKey(account) { [weak self] in self?.generateImage(using: use) }
             return
         }
-        let client: BFLClient
+        let client: SettingsStore.JobClient
         do {
-            client = try settings.makeClient()
+            client = try settings.makeJobClient(for: imageModel.endpoint)
         } catch {
             alert = AppAlert(title: "Falta la API key", message: error.localizedDescription, opensSettings: true)
             return
@@ -328,8 +353,8 @@ final class AppState: ObservableObject {
 
         let focused = use == .ignore ? nil : focusedImageForGenerate
         if use != .ignore, focused != nil,
-           references.count >= ImageModel.maxReferenceImages {
-            alert = AppAlert(title: "Máximo de referencias", message: "\(imageModel.displayName) admite hasta \(ImageModel.maxReferenceImages) imágenes. Quita una referencia para usar también la imagen seleccionada.")
+           references.count >= imageModel.maxReferences {
+            alert = AppAlert(title: "Máximo de referencias", message: "\(imageModel.displayName) admite hasta \(imageModel.maxReferences) imágenes. Quita una referencia para usar también la imagen seleccionada.")
             return
         }
         let p = imageParams
@@ -356,7 +381,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func submitImage(client: BFLClient, text: String, params p: ImageParams,
+    private func submitImage(client: SettingsStore.JobClient, text: String, params p: ImageParams,
                              images encoded: [ImageEncoder.Encoded], source: URL?) {
         let model = imageModel
         let body = model.request(prompt: text, images: encoded.map(\.base64),
@@ -384,8 +409,6 @@ final class AppState: ObservableObject {
     struct JobOutput: @unchecked Sendable {
         let stored: StoredResult
         let data: Data
-        let result: PollResult
-        let submitted: SubmitResponse
     }
 
     typealias JobProgress = @MainActor @Sendable (ResultSlot.Phase, _ taskID: String?, _ cost: Double?) -> Void
@@ -396,7 +419,7 @@ final class AppState: ObservableObject {
     /// Cada trabajo tiene su hueco en la tira: se puede cancelar ahí y, si falla, el hueco se
     /// queda como error con «Reintentar» (y se lanza `ReportedJobError`, ya avisado).
     func runJob<Body: Encodable & Sendable>(
-        client: BFLClient, endpoint: BFLEndpoint, body: Body, modelName: String, prefix: String,
+        client: SettingsStore.JobClient, endpoint: BFLEndpoint, body: Body, modelName: String, prefix: String,
         index: Int, prompt: String, sentPrompt: String, parameters: JSONValue, referenceCount: Int,
         source: URL? = nil, group: UUID? = nil,
         transform: JobTransform? = nil,
@@ -437,7 +460,9 @@ final class AppState: ObservableObject {
             if cancelled {
                 activeJobs.removeAll { $0.id == jobID }
                 // Cancelar aquí no anula la petición en BFL: si ya la había aceptado, la cobra.
-                if let cost = chargedJobs[jobID], cost > 0 {
+                if endpoint.isGoogle {
+                    notice = "\(ToolNames.display(modelName)) cancelado. Si Google ya había empezado a generar, puede cobrarlo."
+                } else if let cost = chargedJobs[jobID], cost > 0 {
                     notice = "\(ToolNames.display(modelName)) cancelado. BFL ya había aceptado la petición: se han cobrado \(formatCredits(cost)) créditos."
                 } else {
                     notice = "\(ToolNames.display(modelName)) cancelado antes de enviarse: no se ha cobrado."
@@ -467,6 +492,13 @@ final class AppState: ObservableObject {
 
     /// Errores que se arreglan en Ajustes (falta la clave o BFL la rechaza).
     private static func needsSettings(_ error: Error) -> Bool {
+        if let error = error as? GoogleError {
+            switch error {
+            case .missingAPIKey: return true
+            case .http(let status, _): return status == 401 || status == 403
+            default: return false
+            }
+        }
         guard let error = error as? BFLError else { return false }
         switch error {
         case .missingAPIKey: return true
@@ -477,10 +509,22 @@ final class AppState: ObservableObject {
 
     private func performJob<Body: Encodable & Sendable>(
         jobID: UUID, origin: URL?,
-        client: BFLClient, endpoint: BFLEndpoint, body: Body, modelName: String, prefix: String,
+        client jobClient: SettingsStore.JobClient, endpoint: BFLEndpoint, body: Body, modelName: String, prefix: String,
         index: Int, prompt: String, sentPrompt: String, parameters: JSONValue, referenceCount: Int,
         source: URL?, group: UUID?, transform: JobTransform?, progress: @escaping JobProgress
     ) async throws -> JobOutput {
+        let client: BFLClient
+        switch jobClient {
+        case .bfl(let bfl):
+            client = bfl
+        case .google(let google):
+            return try await performGoogleJob(
+                jobID: jobID, origin: origin, client: google, endpoint: endpoint, body: body,
+                modelName: modelName, prefix: prefix, index: index, prompt: prompt, sentPrompt: sentPrompt,
+                parameters: parameters, referenceCount: referenceCount, source: source, group: group,
+                transform: transform, progress: progress
+            )
+        }
         let (submitted, final) = try await client.run(
             endpoint,
             body: body,
@@ -539,7 +583,61 @@ final class AppState: ObservableObject {
         if let source { parents[stored.fileURL] = source }
         if let group { resultGroups[stored.fileURL] = group }
         reveal(stored.fileURL, label: modelName, origin: origin, group: group)
-        return JobOutput(stored: stored, data: download.data, result: result, submitted: submitted)
+        return JobOutput(stored: stored, data: download.data)
+    }
+
+    /// Lo mismo con Nano Banana 3: una sola llamada que devuelve la imagen dentro de la respuesta.
+    /// El coste se calcula con el consumo de tokens que devuelve Google y se guarda en créditos
+    /// equivalentes (1 crédito = 0,01 $) para que el Historial lo muestre igual que los de BFL.
+    private func performGoogleJob<Body: Encodable & Sendable>(
+        jobID: UUID, origin: URL?,
+        client: GoogleClient, endpoint: BFLEndpoint, body: Body, modelName: String, prefix: String,
+        index: Int, prompt: String, sentPrompt: String, parameters: JSONValue, referenceCount: Int,
+        source: URL?, group: UUID?, transform: JobTransform?, progress: @escaping JobProgress
+    ) async throws -> JobOutput {
+        setJobStatus(jobID, .running(.generating))
+        progress(.running(.generating), nil, nil)
+        let response = try await client.generate(encoding: body)
+        let dollars = response.usage.dollars
+        addGoogleSpend(dollars)
+        guard let image = response.images.first, var data = image.data else { throw GoogleError.noResult(detail: nil) }
+        var mimeType = image.mimeType
+        setJobStatus(jobID, .downloading)
+        progress(.downloading, response.id, dollars * 100)
+        if let transform {
+            (data, mimeType) = try await transform(data)
+        }
+        var record = GenerationRecord(
+            taskID: Self.shortID(response.id),
+            endpoint: endpoint.path,
+            model: modelName,
+            prompt: prompt,
+            sentPrompt: sentPrompt,
+            parameters: parameters,
+            cost: dollars * 100,
+            region: "google",
+            referenceCount: referenceCount
+        )
+        record.sourceFile = source?.path
+        let base = settings.outputFolder
+        let payloadData = data, payloadType = mimeType, finalRecord = record
+        let stored = try await Task.detached(priority: .userInitiated) {
+            try ResultStore.save(
+                data: payloadData, mimeType: payloadType, sourceURL: nil,
+                base: base, prefix: prefix, index: index, record: finalRecord
+            )
+        }.value
+        history.add(stored)
+        if let source { parents[stored.fileURL] = source }
+        if let group { resultGroups[stored.fileURL] = group }
+        reveal(stored.fileURL, label: modelName, origin: origin, group: group)
+        return JobOutput(stored: stored, data: data)
+    }
+
+    /// Identificador corto y válido como nombre de archivo a partir del de Google (largo, en base64).
+    private static func shortID(_ id: String) -> String {
+        let clean = id.filter { $0.isLetter || $0.isNumber }
+        return clean.isEmpty ? UUID().uuidString : String(clean.suffix(12))
     }
 
     // MARK: - Trabajos de la tira
@@ -605,6 +703,11 @@ final class AppState: ObservableObject {
 
     private func noteCharged(_ jobID: UUID, _ cost: Double?) {
         chargedJobs[jobID] = cost ?? 0
+    }
+
+    /// Suma al gasto de la sesión una petición a Google (importe en dólares, según el consumo devuelto).
+    func addGoogleSpend(_ dollars: Double) {
+        sessionGoogleDollars += max(0, dollars)
     }
 
     /// Suma al gasto de la sesión una petición a fal.ai (importe aproximado, en dólares).
@@ -683,6 +786,7 @@ final class AppState: ObservableObject {
             imageParams.safety = s.safetyTolerance
             if model.supportsGrounding { imageParams.grounding = s.groundingMode }
             imageParams.quality = s.quality
+            imageParams.transparentBackground = model.supportsTransparentBackground && s.transparentBackground
             if model.supportsSeed {
                 // Con la misma semilla, Klein repite el resultado.
                 imageParams.seed = s.seed

@@ -75,6 +75,55 @@ enum Theme {
     static let cornerPromptBar: CGFloat = 28
 }
 
+/// Silueta de un plátano, para el icono de Nano Banana (SF Symbols no tiene ninguno). Se dibuja
+/// en trazo, con el grosor de los símbolos del sistema, y toma el color del texto de alrededor.
+struct BananaShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * rect.width, y: rect.minY + y * rect.height)
+        }
+        var path = Path()
+        // Rabito arriba a la derecha; el cuerpo baja en curva hasta la punta, abajo a la izquierda.
+        path.move(to: point(0.76, 0.07))
+        path.addLine(to: point(0.89, 0.11))
+        path.addQuadCurve(to: point(0.89, 0.31), control: point(0.86, 0.20))
+        path.addCurve(to: point(0.17, 0.89), control1: point(0.95, 0.64), control2: point(0.60, 0.96))
+        path.addQuadCurve(to: point(0.08, 0.79), control: point(0.08, 0.87))
+        path.addCurve(to: point(0.71, 0.27), control1: point(0.40, 0.80), control2: point(0.68, 0.60))
+        path.addQuadCurve(to: point(0.76, 0.07), control: point(0.73, 0.16))
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// Icono de la app: un símbolo del sistema o, con `AppIcon.nanoBanana`, el plátano dibujado.
+/// Así el icono de Nano Banana se usa igual que cualquier otro (barra lateral, chips, botones).
+struct AppIcon: View {
+    /// Nombre reservado para el icono de Nano Banana.
+    static let nanoBanana = "app.nanobanana"
+
+    let name: String
+    var size: CGFloat = 13
+    var weight: Font.Weight = .regular
+
+    var body: some View {
+        if name == Self.nanoBanana {
+            let heavy = weight == .semibold || weight == .bold || weight == .medium
+            BananaShape()
+                .stroke(style: StrokeStyle(lineWidth: size * (heavy ? 0.115 : 0.09), lineCap: .round, lineJoin: .round))
+                .frame(width: size * 1.15, height: size * 1.15)
+                .accessibilityHidden(true)
+        } else {
+            Image(systemName: name).font(.system(size: size, weight: weight))
+        }
+    }
+}
+
+extension ImageModel.Provider {
+    /// Icono del motor: destellos para FLUX, el plátano para Nano Banana.
+    var icon: String { self == .flux ? "sparkle" : AppIcon.nanoBanana }
+}
+
 /// Botón de las barras de herramientas: icono y, en las acciones principales, también su
 /// nombre (que se esconde si falta sitio). El resto se explica al pasar el ratón.
 struct ToolIconButton: View {
@@ -97,8 +146,7 @@ struct ToolIconButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Image(systemName: icon)
-                    .font(.system(size: 13))
+                AppIcon(name: icon, size: 13)
                 if let label, !compactBars {
                     Text(label)
                         .font(.system(size: 12, weight: .medium))

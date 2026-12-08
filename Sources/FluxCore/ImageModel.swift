@@ -377,6 +377,11 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
         }
     }
 
+    /// Precio por imagen conocido de antemano (Klein y Nano Banana 3), en dólares; nil en el resto.
+    public func knownPrice(resolution: String) -> Double? {
+        kleinPrice(resolution: resolution) ?? nanoBananaPrice(resolution: resolution)
+    }
+
     /// Precio orientativo en dólares por imagen generada a esa resolución (bfl.ai, diciembre de 2026).
     /// Solo para Klein, cuyo precio por tier es fijo y público.
     public func kleinPrice(resolution: String) -> Double? {

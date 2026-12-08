@@ -408,11 +408,18 @@ public struct Flux3ImageSettings: Equatable, Sendable {
         if case .array(let entries)? = format {
             format = entries.first { $0["type"]?.stringValue == "image" }
         }
-        aspectRatio = format?["aspect_ratio"]?.stringValue ?? "auto"
-        resolution = format?["image_size"]?.stringValue?.lowercased() ?? "1k"
+        // Los prompts guardados llevan los ajustes sin anidar (`aspect_ratio`, `resolution`, `mode`…).
+        aspectRatio = format?["aspect_ratio"]?.stringValue ?? parameters["aspect_ratio"]?.stringValue ?? "auto"
+        resolution = format?["image_size"]?.stringValue?.lowercased() ?? parameters["resolution"]?.stringValue ?? "1k"
         transparentBackground = format?["background"]?.stringValue == "transparent"
-        grounding = parameters["tools"] != nil
+        switch parameters["grounding"] {
+        case .bool(let on)?: grounding = on
+        case .string(let mode)?: grounding = mode != GroundingMode.off.rawValue
+        default: grounding = parameters["tools"] != nil
+        }
         groundingMode = grounding ? .auto : .off
-        quality = parameters["generation_config"]?["thinking_level"]?.stringValue == "minimal" ? .fast : .quality
+        let fast = parameters["generation_config"]?["thinking_level"]?.stringValue == "minimal"
+            || parameters["mode"]?.stringValue == QualityMode.fast.rawValue
+        quality = fast ? .fast : .quality
     }
 }

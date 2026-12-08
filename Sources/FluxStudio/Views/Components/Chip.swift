@@ -28,7 +28,7 @@ struct Chip: View {
         let showText = !(compactBars && compact == .iconOnly && icon != nil)
         HStack(spacing: 5) {
             if showIcon, let icon {
-                Image(systemName: icon).font(.system(size: 11, weight: .medium))
+                AppIcon(name: icon, size: 11, weight: .medium)
             }
             if showText {
                 Text(text).font(.system(size: 12, weight: .medium)).lineLimit(1)
