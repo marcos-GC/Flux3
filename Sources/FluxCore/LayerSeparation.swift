@@ -52,6 +52,84 @@ public struct Sam3Request: Encodable, Equatable, Sendable {
     }
 }
 
+/// Un clic sobre la base en «Elegir», normalizado (0–1, origen arriba a la izquierda).
+/// `positive` = es parte del objeto (clic o ⇧-clic); false = no lo es (⌥-clic).
+public struct PickPoint: Equatable, Sendable {
+    public var u: Double
+    public var v: Double
+    public var positive: Bool
+
+    public init(u: Double, v: Double, positive: Bool = true) {
+        self.u = u
+        self.v = v
+        self.positive = positive
+    }
+
+    /// El punto en píxeles de una imagen de `width` × `height` (dentro de la imagen).
+    public func pixel(width: Int, height: Int) -> (x: Int, y: Int) {
+        func clamp(_ t: Double, _ size: Int) -> Int {
+            guard size > 0, t.isFinite else { return 0 }
+            return Swift.min(size - 1, Swift.max(0, Int((t * Double(size)).rounded(.down))))
+        }
+        return (clamp(u, width), clamp(v, height))
+    }
+}
+
+/// `POST fal-ai/sam-3/image` con clics en vez de texto: recorta el objeto que hay bajo los puntos.
+/// Sin texto (`prompt` vacío) SAM 3 segmenta lo señalado (comprobado el 8-12-2026: un clic sobre un
+/// camión devuelve una sola máscara del camión entero, del tamaño de la imagen enviada).
+public struct Sam3PointRequest: Encodable, Equatable, Sendable {
+    public struct Point: Encodable, Equatable, Sendable {
+        public var x: Int
+        public var y: Int
+        /// 1 = parte del objeto, 0 = fuera de él.
+        public var label: Int
+        /// Todos los puntos refinan el mismo objeto.
+        public var objectID: Int
+
+        enum CodingKeys: String, CodingKey {
+            case x, y, label
+            case objectID = "object_id"
+        }
+    }
+
+    public var imageURL: String
+    public var prompt: String
+    public var pointPrompts: [Point]
+    public var applyMask: Bool
+    public var returnMultipleMasks: Bool
+    public var maxMasks: Int
+    public var includeScores: Bool
+    public var outputFormat: String
+
+    enum CodingKeys: String, CodingKey {
+        case prompt
+        case imageURL = "image_url"
+        case pointPrompts = "point_prompts"
+        case applyMask = "apply_mask"
+        case returnMultipleMasks = "return_multiple_masks"
+        case maxMasks = "max_masks"
+        case includeScores = "include_scores"
+        case outputFormat = "output_format"
+    }
+
+    /// `width` × `height`: tamaño en píxeles de la imagen que va en `imageURL` (la enviada, que
+    /// puede ser más pequeña que la base).
+    public init(imageURL: String, points: [PickPoint], width: Int, height: Int) {
+        self.imageURL = imageURL
+        self.prompt = ""
+        self.pointPrompts = points.map { point in
+            let p = point.pixel(width: width, height: height)
+            return Point(x: p.x, y: p.y, label: point.positive ? 1 : 0, objectID: 1)
+        }
+        self.applyMask = false
+        self.returnMultipleMasks = false
+        self.maxMasks = 1
+        self.includeScores = true
+        self.outputFormat = "png"
+    }
+}
+
 public struct Sam3Response: Decodable, Equatable, Sendable {
     public let masks: [FalImage]
     public let scores: [Double?]?

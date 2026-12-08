@@ -1276,6 +1276,7 @@ private struct CollageBar: View {
 /// Sobre la base, mientras se separa: los objetos detectados resaltados (clic = elegir) y el
 /// pincel o el polígono para marcar a mano lo que no se detecta.
 private struct CollageSplitOverlay: View {
+    @EnvironmentObject private var state: AppState
     @ObservedObject var model: CollageModel
     @ObservedObject var mask: MaskToolModel
     /// Dónde está la base en pantalla (coordenadas del lienzo «collage»).
@@ -1375,13 +1376,18 @@ private struct CollageSplitOverlay: View {
         return mask.shape == .polygon ? polygonGesture() : paintGesture()
     }
 
-    /// Elegir: un clic sobre un objeto resaltado lo marca o lo desmarca.
+    /// Elegir: un clic sobre un objeto resaltado lo marca o lo desmarca; fuera de ellos, SAM 3
+    /// recorta lo que hay debajo (con la clave de fal.ai). ⇧ suma una zona, ⌥ la quita.
     private func pickGesture() -> AnyGesture<DragGesture.Value> {
         let gesture = DragGesture(minimumDistance: 0, coordinateSpace: .named("collage"))
             .onEnded { value in
                 let moved: CGFloat = abs(value.translation.width) + abs(value.translation.height)
-                guard moved < 6, let id = candidate(at: value.location) else { return }
-                model.toggleSplitCandidate(id)
+                guard moved < 6 else { return }
+                let p = normalized(value.location)
+                let flags = NSEvent.modifierFlags
+                model.pick(u: Double(p.x), v: Double(p.y), adding: flags.contains(.shift),
+                           removing: flags.contains(.option), state: state)
+                hoverID = candidate(at: value.location)
             }
         return AnyGesture(gesture)
     }
@@ -1450,7 +1456,7 @@ private struct CollageSplitBar: View {
                     Image(systemName: "hand.point.up.left")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.textSecondary)
-                    Text(pickHint(session))
+                    Text(pickHint(session, clicks: settings.hasFalKey))
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1481,7 +1487,7 @@ private struct CollageSplitBar: View {
                 .labelsHidden()
                 .frame(width: 270)
                 .disabled(busy)
-                .help("Elegir: clic en los objetos que la app ha detectado · Pintar: marca a mano, con pincel o polígono, un objeto que no se detecta (p. ej. un mueble dentro de una estancia) · Texto: escribe qué separar y lo busca un modelo de fal.ai (necesita su API key)")
+                .help("Elegir: clic en los objetos que la app ha detectado o, con la API key de fal.ai, en cualquier mueble para que SAM 3 lo recorte · Pintar: marca a mano, con pincel o polígono, un objeto que no se detecta (p. ej. un mueble dentro de una estancia) · Texto: escribe qué separar y lo busca un modelo de fal.ai (necesita su API key)")
 
                 if session.mode == .paint {
                     Button { model.addPaintedObject() } label: {
@@ -1597,6 +1603,12 @@ private struct CollageSplitBar: View {
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
                 .help("SAM 3 cuesta unos 0,005 $ por objeto escrito (una petición cada uno). Al separar, rellenar el hueco de la base usa «Borrar» de BFL: una sola petición, unos 0,03 $.")
+        } else if session.mode == .pick, settings.hasFalKey {
+            Text("Clic con SAM 3: \(LayerSeparation.estimatedCost(engine: .sam3, objectCount: 1, basePixels: 0).text) (fal.ai) · Limpiar: ≈ 3 créditos")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+                .help("Elegir un objeto ya resaltado es gratis. Un clic fuera de ellos (o con ⇧/⌥ para afinar) es una petición a SAM 3 de fal.ai, unos 0,005 $. Al separar, rellenar el hueco de la base usa «Borrar» de BFL: una sola petición, unos 0,03 $.")
         } else {
             Text("Limpiar la base: ≈ 3 créditos")
                 .font(.system(size: 11))
@@ -1623,10 +1635,18 @@ private struct CollageSplitBar: View {
         .help(help)
     }
 
-    private func pickHint(_ session: SplitSession) -> String {
+    /// `clicks`: hay clave de fal.ai, así que un clic fuera de lo detectado lo recorta SAM 3.
+    private func pickHint(_ session: SplitSession, clicks: Bool) -> String {
         if session.isDetecting { return "Buscando objetos en la foto base…" }
+        if clicks {
+            let refine = "⇧-clic suma una zona al último objeto y ⌥-clic sobre un objeto le quita esa zona."
+            if session.candidates.isEmpty {
+                return "Haz clic en un mueble y SAM 3 lo recorta (en violeta). \(refine)"
+            }
+            return "Clic en un objeto violeta: elegirlo o quitarlo. Clic en otro mueble: SAM 3 lo recorta. \(refine) Si un bloque violeta tapa varios muebles, ⌥-clic lo descarta."
+        }
         if session.detectedCount == 0 {
-            return "No se ha detectado ningún objeto. Pasa a «Pintar» y márcalo a mano, o descríbelo en «Texto»."
+            return "No se ha detectado ningún objeto. Pasa a «Pintar» y márcalo a mano, o descríbelo en «Texto». Con una API key de fal.ai (Ajustes), un clic aquí recorta el mueble."
         }
         let found = session.detectedCount == 1 ? "1 objeto detectado" : "\(session.detectedCount) objetos detectados"
         return "\(found) (en violeta). Haz clic en los que quieras separar. Si a uno le falta un trozo, elígelo y píntalo encima en «Pintar»; si falta entero, márcalo en «Pintar» o descríbelo en «Texto»."
