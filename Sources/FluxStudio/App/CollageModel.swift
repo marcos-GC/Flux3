@@ -279,6 +279,8 @@ final class CollageModel: ObservableObject {
     /// Motor de la selección por texto (fal.ai) y lo que se ha escrito.
     @Published var splitEngine: SeparationEngine = .sam3
     @Published var splitPrompt = ""
+    /// Capas que se piden a Qwen Image Layered, contando el fondo.
+    @Published var qwenLayers = LayerSeparation.defaultQwenLayers
     /// Qué está haciendo la petición a fal.ai; nil = ninguna en marcha.
     @Published private(set) var splitStatus: String?
     private var splitTask: Task<Void, Never>?
@@ -1497,12 +1499,13 @@ extension CollageModel {
         // Se envía con el lado largo ≤ 2560 px.
         let scale = min(1, Double(ImageEncoder.defaultMaxDimension) / Double(max(base.cgImage.width, base.cgImage.height, 1)))
         let pixels = Int(Double(base.cgImage.width * base.cgImage.height) * scale * scale)
-        return LayerSeparation.estimatedCost(engine: splitEngine, objectCount: splitPrompts.count, basePixels: pixels)
+        let count = splitEngine == .qwenLayered ? qwenLayers : splitPrompts.count
+        return LayerSeparation.estimatedCost(engine: splitEngine, objectCount: count, basePixels: pixels)
     }
 
     var canRunTextSplit: Bool {
         guard split != nil, splitStatus == nil, settings.hasFalKey else { return false }
-        return splitEngine.regenerates || !splitPrompts.isEmpty
+        return !splitEngine.needsPrompts || !splitPrompts.isEmpty
     }
 
     func cancelTextSplit() {
@@ -1644,6 +1647,7 @@ extension CollageModel {
         let engine = splitEngine
         let prompts = splitPrompts
         let text = splitPrompt
+        let layerCount = qwenLayers
         let image = base.cgImage
         let width = image.width, height = image.height
         let sessionID = session.id
@@ -1681,6 +1685,38 @@ extension CollageModel {
                         state.alert = AppAlert(
                             title: Self.sam3EmptyTitle,
                             message: "No hay ningún objeto que encaje con «\(text.trimmingCharacters(in: .whitespacesAndNewlines))». Prueba con un nombre corto y concreto, mejor en inglés («lamp», «wooden table»), o márcalo a mano con «Pintar»."
+                        )
+                    }
+                } else if engine == .qwenLayered {
+                    splitStatus = "\(engine.displayName): enviando"
+                    let response = try await client.run(
+                        engine.endpoint, body: QwenLayeredRequest(imageURL: uri, prompt: text, layers: layerCount),
+                        as: QwenLayeredResponse.self
+                    ) { status in
+                        await MainActor.run { if self.split?.id == sessionID { self.splitStatus = "\(engine.displayName): \(status.label.lowercased())" } }
+                    }
+                    // Se cobran todas las imágenes devueltas, el fondo incluido, se usen o no.
+                    state.addFalSpend(LayerSeparation.spent(engine: engine, objectCount: layerCount,
+                                                            returnedLayers: response.images.count, basePixels: width * height))
+                    var found: [SplitCandidate] = []
+                    for (i, layer) in response.objects.enumerated() {
+                        try Task.checkCancellation()
+                        splitStatus = "Descargando capas (\(i + 1) de \(response.objects.count))"
+                        guard let url = URL(string: layer.url) else { continue }
+                        let data = try await client.download(url)
+                        let candidate = await Task.detached(priority: .userInitiated) {
+                            Self.candidate(fromLayerData: data, width: width, height: height)
+                        }.value
+                        if let candidate { found.append(candidate) }
+                    }
+                    try Task.checkCancellation()
+                    guard split?.id == sessionID else { return }
+                    splitStatus = nil
+                    split?.candidates.append(contentsOf: found)
+                    if found.isEmpty {
+                        state.alert = AppAlert(
+                            title: "Qwen no ha separado ningún objeto",
+                            message: "Qwen Image Layered ha devuelto solo el fondo. Prueba a pedir más capas, a describir la foto («salón con sofá, mesa y butaca») o a separar con SAM 3."
                         )
                     }
                 } else {
@@ -1780,6 +1816,17 @@ extension CollageModel {
               let mask = gray.cgImage(),
               let candidate = makeCandidate(mask: mask, isManual: false, isSelected: true, label: label) else { return nil }
         // Una «máscara» que lo cubre todo no es un objeto (p. ej. si no ha encontrado nada).
+        let total = candidate.small.width * candidate.small.height
+        return candidate.area > total * 97 / 100 ? nil : candidate
+    }
+
+    /// Una capa de Qwen Image Layered (RGBA a lienzo completo, más pequeña que la base) como objeto
+    /// elegido: su alfa, estirada al tamaño de la base, es la máscara sobre los píxeles originales.
+    nonisolated static func candidate(fromLayerData data: Data, width: Int, height: Int) -> SplitCandidate? {
+        guard let image = decodeImage(data),
+              let gray = GrayMask.fromModelOutput(image, width: width, height: height)?.droppingFaint(below: 16),
+              let mask = gray.cgImage(),
+              let candidate = makeCandidate(mask: mask, isManual: false, isSelected: true) else { return nil }
         let total = candidate.small.width * candidate.small.height
         return candidate.area > total * 97 / 100 ? nil : candidate
     }

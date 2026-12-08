@@ -128,7 +128,7 @@ struct SettingsView: View {
 
                 card {
                     SectionLabel("Separar en capas por texto con fal.ai (opcional)")
-                    Text("En Collage → «Separar en capas» puedes escribir qué separar («la mesa y la lámpara»). Lo hacen modelos de fal.ai: SAM 3 (unos 0,005 $ por objeto; las capas conservan los píxeles de tu foto) o Seedream Layerize (de 0,03 a 0,07 $ por capa generada; regenera las capas y el fondo). Necesita una API key de fal.ai (fal.ai → Dashboard → Keys). Sin clave, separar marcando los objetos sigue funcionando igual.")
+                    Text("En Collage → «Separar en capas» puedes escribir qué separar («la mesa y la lámpara»). Lo hacen modelos de fal.ai: SAM 3 (unos 0,005 $ por objeto; las capas conservan los píxeles de tu foto), Qwen Image Layered (separa él solo los objetos principales, unos 0,05 $ por capa; también conserva tus píxeles) o Seedream Layerize (de 0,03 a 0,07 $ por capa generada; regenera las capas y el fondo). Necesita una API key de fal.ai (fal.ai → Dashboard → Keys). Sin clave, separar marcando los objetos sigue funcionando igual.")
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)

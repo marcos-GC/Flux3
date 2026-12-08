@@ -225,6 +225,40 @@ final class LayerSeparationTests: XCTestCase {
         XCTAssertFalse(SeparationEngine.sam3.regenerates)
         XCTAssertTrue(SeparationEngine.seedreamPro.regenerates)
         XCTAssertTrue(SeparationEngine.seedream55.regenerates)
+        XCTAssertEqual(SeparationEngine.qwenLayered.endpoint, .qwenImageLayered)
+        XCTAssertEqual(FalEndpoint.qwenImageLayered.path, "fal-ai/qwen-image-layered")
+        XCTAssertFalse(SeparationEngine.qwenLayered.regenerates, "se usa su alfa sobre los píxeles originales")
+        XCTAssertTrue(SeparationEngine.sam3.needsPrompts)
+        XCTAssertFalse(SeparationEngine.qwenLayered.needsPrompts)
+        XCTAssertFalse(SeparationEngine.seedreamPro.needsPrompts)
+    }
+
+    func testQwenLayeredRequest() throws {
+        let body = try json(QwenLayeredRequest(imageURL: "u", prompt: "  ", layers: 40))
+        XCTAssertEqual(body["image_url"] as? String, "u")
+        XCTAssertNil(body["prompt"], "sin descripción, el modelo la deduce")
+        XCTAssertEqual(body["num_layers"] as? Int, 10, "el máximo que admite fal")
+        XCTAssertEqual(body["output_format"] as? String, "png")
+        let described = try json(QwenLayeredRequest(imageURL: "u", prompt: " salón ", layers: 1))
+        XCTAssertEqual(described["prompt"] as? String, "salón")
+        XCTAssertEqual(described["num_layers"] as? Int, 2, "el fondo y al menos un objeto")
+    }
+
+    func testQwenLayeredResponseSkipsTheBackground() throws {
+        let data = Data(#"{"images":[{"url":"fondo"},{"url":"a"},{"url":"b"}],"seed":1,"has_nsfw_concepts":[false,false,false],"timings":{}}"#.utf8)
+        let response = try JSONDecoder().decode(QwenLayeredResponse.self, from: data)
+        XCTAssertEqual(response.objects.map(\.url), ["a", "b"])
+    }
+
+    func testQwenCostPerReturnedImage() {
+        XCTAssertEqual(LayerSeparation.estimatedCost(engine: .qwenLayered, objectCount: 6, basePixels: 1).min, 0.30, accuracy: 1e-9)
+        XCTAssertEqual(LayerSeparation.estimatedCost(engine: .qwenLayered, objectCount: 99, basePixels: 1).max, 0.50, accuracy: 1e-9)
+        XCTAssertEqual(LayerSeparation.spent(engine: .qwenLayered, objectCount: 6, returnedLayers: 4, basePixels: 1), 0.20, accuracy: 1e-9)
+    }
+
+    func testDroppingFaintAlpha() throws {
+        let mask = try XCTUnwrap(GrayMask(width: 2, height: 2, bytes: [3, 15, 16, 255]))
+        XCTAssertEqual(mask.droppingFaint(below: 16).bytes, [0, 0, 16, 255])
     }
 
     // MARK: Geometría de las capas de Seedream
