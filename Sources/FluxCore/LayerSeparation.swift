@@ -210,6 +210,42 @@ public struct LayerizeResponse: Decodable, Equatable, Sendable {
     }
 }
 
+/// `POST fal-ai/qwen-image-layered`: descompone la foto en capas RGBA sin que haga falta decir qué
+/// separar. Comprobado el 8-12-2026 con un salón de 1338 × 883: devuelve `num_layers` imágenes de
+/// 800 × 512 (unos 0,4 MP y otra proporción); la primera es el fondo reconstruido y cada una de las
+/// demás, un objeto a lienzo completo sobre transparente. Estiradas al tamaño de la foto encajan con
+/// ella (no van recortadas), así que su alfa sirve de máscara sobre los píxeles originales.
+public struct QwenLayeredRequest: Encodable, Equatable, Sendable {
+    public var imageURL: String
+    /// Descripción de la foto (opcional); nil = el modelo la deduce.
+    public var prompt: String?
+    /// Imágenes devueltas, contando el fondo.
+    public var numLayers: Int
+    public var outputFormat: String
+
+    enum CodingKeys: String, CodingKey {
+        case prompt
+        case imageURL = "image_url"
+        case numLayers = "num_layers"
+        case outputFormat = "output_format"
+    }
+
+    public init(imageURL: String, prompt: String, layers: Int) {
+        self.imageURL = imageURL
+        let clean = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.prompt = clean.isEmpty ? nil : clean
+        self.numLayers = LayerSeparation.clampedQwenLayers(layers)
+        self.outputFormat = "png"
+    }
+}
+
+public struct QwenLayeredResponse: Decodable, Equatable, Sendable {
+    public let images: [FalImage]
+
+    /// Las capas de objetos (todas menos la primera, que es el fondo reconstruido).
+    public var objects: [FalImage] { Array(images.dropFirst()) }
+}
+
 // MARK: - Motores de separación por texto
 
 /// Con qué se separa por texto en el Collage.
@@ -219,6 +255,9 @@ public enum SeparationEngine: String, CaseIterable, Identifiable, Codable, Senda
     /// Devuelven la base reconstruida y las capas ya hechas, todo regenerado por el modelo.
     case seedreamPro
     case seedream55
+    /// Qwen Image Layered: encuentra los objetos sin texto y devuelve una capa por cada uno; se usa
+    /// su alfa como máscara, así que (como SAM 3) las capas conservan los píxeles originales.
+    case qwenLayered
 
     public var id: String { rawValue }
 
@@ -227,6 +266,7 @@ public enum SeparationEngine: String, CaseIterable, Identifiable, Codable, Senda
         case .sam3: return .sam3Image
         case .seedreamPro: return .seedreamLayerizePro
         case .seedream55: return .seedreamLayerize55
+        case .qwenLayered: return .qwenImageLayered
         }
     }
 
@@ -235,11 +275,15 @@ public enum SeparationEngine: String, CaseIterable, Identifiable, Codable, Senda
         case .sam3: return "SAM 3"
         case .seedreamPro: return "Seedream 5 Pro"
         case .seedream55: return "Seedream 5.5"
+        case .qwenLayered: return "Qwen Layered"
         }
     }
 
     /// Las capas y el fondo salen del modelo (pueden no coincidir con la foto original).
-    public var regenerates: Bool { self != .sam3 }
+    public var regenerates: Bool { self == .seedreamPro || self == .seedream55 }
+
+    /// Hay que escribir qué buscar (SAM 3). Los demás separan solos; el texto es opcional.
+    public var needsPrompts: Bool { self == .sam3 }
 }
 
 public enum LayerSeparation {
@@ -247,6 +291,13 @@ public enum LayerSeparation {
     public static let maxSeedreamLayers = 16
     /// Objetos distintos que se buscan de una vez con SAM 3 (una petición por objeto).
     public static let maxPrompts = 8
+    /// Capas que se piden a Qwen Image Layered, contando el fondo (fal admite de 1 a 10).
+    public static let qwenLayerRange = 2...10
+    public static let defaultQwenLayers = 6
+
+    public static func clampedQwenLayers(_ layers: Int) -> Int {
+        Swift.min(qwenLayerRange.upperBound, Swift.max(qwenLayerRange.lowerBound, layers))
+    }
 
     // MARK: Texto
 
@@ -326,9 +377,11 @@ public enum LayerSeparation {
     public static let seedream55PerImage = (small: 0.03, large: 0.0405)
     public static let seedream55Input = 0.012
     public static let seedream55AreaLimit = 2_610_000
+    /// Qwen Image Layered: por imagen devuelta, fondo incluido (fal, 8-12-2026).
+    public static let qwenPerImage = 0.05
 
     /// Coste aproximado antes de lanzar. `objectCount` = objetos escritos (SAM 3: una petición
-    /// cada uno). Seedream cobra por capa generada y no se sabe cuántas saldrán: se da el
+    /// cada uno); con Qwen, las capas pedidas (fondo incluido). Seedream cobra por capa generada y no se sabe cuántas saldrán: se da el
     /// intervalo entre la base con una capa y el máximo (base + 16).
     public static func estimatedCost(engine: SeparationEngine, objectCount: Int, basePixels: Int) -> Cost {
         switch engine {
@@ -341,11 +394,15 @@ public enum LayerSeparation {
         case .seedream55:
             let rate = basePixels > seedream55AreaLimit ? seedream55PerImage.large : seedream55PerImage.small
             return Cost(min: seedream55Input + rate * 2, max: seedream55Input + rate * Double(maxSeedreamLayers + 1))
+        case .qwenLayered:
+            let total = Double(clampedQwenLayers(objectCount)) * qwenPerImage
+            return Cost(min: total, max: total)
         }
     }
 
     /// Lo que cuesta (aproximadamente, en dólares) una petición ya hecha: con SAM 3, una búsqueda
-    /// por objeto escrito; con Seedream, las capas devueltas más la base.
+    /// por objeto escrito; con Seedream, las capas devueltas más la base; con Qwen, `returnedLayers`
+    /// son todas las imágenes devueltas (el fondo incluido).
     public static func spent(engine: SeparationEngine, objectCount: Int, returnedLayers: Int, basePixels: Int) -> Double {
         let images = Double(Swift.max(1, returnedLayers) + 1)
         switch engine {
@@ -355,6 +412,8 @@ public enum LayerSeparation {
             return (basePixels > seedreamProAreaLimit ? seedreamProPerLayer.large : seedreamProPerLayer.small) * images
         case .seedream55:
             return seedream55Input + (basePixels > seedream55AreaLimit ? seedream55PerImage.large : seedream55PerImage.small) * images
+        case .qwenLayered:
+            return Double(Swift.max(1, returnedLayers)) * qwenPerImage
         }
     }
 
@@ -427,5 +486,11 @@ extension GrayMask {
             }
         }
         return GrayMask(width: width, height: height, bytes: bytes)
+    }
+
+    /// La misma máscara sin los valores por debajo de `threshold`. Las capas de Qwen traen un
+    /// velo de alfa muy bajo (1–7) por toda la imagen que, si no, se llevaría píxeles sueltos.
+    public func droppingFaint(below threshold: UInt8) -> GrayMask {
+        GrayMask(width: width, height: height, bytes: bytes.map { $0 < threshold ? 0 : $0 }) ?? self
     }
 }

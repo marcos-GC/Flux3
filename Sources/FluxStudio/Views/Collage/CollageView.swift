@@ -1562,28 +1562,43 @@ private struct CollageSplitBar: View {
                 .foregroundStyle(Theme.textPrimary)
                 .underline()
         } else {
-            TextField(model.splitEngine.regenerates
-                      ? "Qué separar (opcional): la mesa y la lámpara…"
-                      : "Nombres cortos, separados por comas: mesa, lámpara, butaca…",
-                      text: $model.splitPrompt)
+            TextField(textPlaceholder, text: $model.splitPrompt)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14))
                 .padding(.horizontal, 6)
                 .disabled(busy)
                 .onSubmit { model.runTextSplit(state: state) }
-                .help("Con SAM 3, separa los objetos con comas o «y»: se hace una búsqueda por cada uno. Los nombres cortos y en inglés («lamp», «wooden table») suelen funcionar mejor.")
+                .help(model.splitEngine == .qwenLayered
+                      ? "Con Qwen el texto es opcional: describe la foto si quieres orientar qué separa («living room with sofa, coffee table and armchair»). Sin texto, separa los elementos principales él solo."
+                      : "Con SAM 3, separa los objetos con comas o «y»: se hace una búsqueda por cada uno. Los nombres cortos y en inglés («lamp», «wooden table») suelen funcionar mejor.")
             ChipPicker(icon: "cpu", title: "Motor", options: SeparationEngine.allCases,
                        selection: $model.splitEngine, label: { $0.displayName })
                 .disabled(busy)
-                .help("SAM 3: busca los objetos y conserva sus píxeles originales; la base se limpia con Borrar. Seedream Layerize: el modelo devuelve el fondo reconstruido y las capas, todo regenerado.")
+                .help("SAM 3: busca los objetos que escribas y conserva sus píxeles originales; la base se limpia con Borrar. Qwen Layered: separa él solo los objetos principales en capas, también con tus píxeles originales (usa su contorno, no su dibujo, que sale a baja resolución). Seedream Layerize: el modelo devuelve el fondo reconstruido y las capas, todo regenerado.")
+            if model.splitEngine == .qwenLayered {
+                ChipPicker(icon: "square.3.layers.3d", title: "Capas", options: Array(LayerSeparation.qwenLayerRange),
+                           selection: $model.qwenLayers, label: { "\($0 - 1) objetos" })
+                    .disabled(busy)
+                    .help("Cuántas capas pide a Qwen: el fondo más este número de objetos. Cada imagen devuelta, el fondo incluido, cuesta unos 0,05 $. Si junta dos muebles en una capa o se deja alguno, pide más.")
+            }
             if !model.splitEngine.regenerates {
                 Button { model.runTextSplit(state: state) } label: {
                     Chip(icon: "magnifyingglass", text: "Buscar", isActive: true)
                 }
                 .buttonStyle(.plain)
                 .disabled(!model.canRunTextSplit)
-                .help("Busca lo escrito con SAM 3 y lo deja elegido en violeta (↩). Después, «Separar».")
+                .help(model.splitEngine == .qwenLayered
+                      ? "Envía la foto a Qwen Image Layered (tarda unos 30 s) y deja cada objeto que separe elegido en violeta (↩). Quita con un clic en «Elegir» los que no quieras, y después «Separar»."
+                      : "Busca lo escrito con SAM 3 y lo deja elegido en violeta (↩). Después, «Separar».")
             }
+        }
+    }
+
+    private var textPlaceholder: String {
+        switch model.splitEngine {
+        case .sam3: return "Nombres cortos, separados por comas: mesa, lámpara, butaca…"
+        case .qwenLayered: return "Descripción de la foto (opcional): salón con sofá, mesa y butaca…"
+        case .seedreamPro, .seedream55: return "Qué separar (opcional): la mesa y la lámpara…"
         }
     }
 
@@ -1602,7 +1617,9 @@ private struct CollageSplitBar: View {
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
-                .help("SAM 3 cuesta unos 0,005 $ por objeto escrito (una petición cada uno). Al separar, rellenar el hueco de la base usa «Borrar» de BFL: una sola petición, unos 0,03 $.")
+                .help(model.splitEngine == .qwenLayered
+                      ? "Qwen Image Layered cuesta unos 0,05 $ por imagen devuelta (\(model.qwenLayers), el fondo incluido). Al separar, rellenar el hueco de la base usa «Borrar» de BFL: una sola petición, unos 0,03 $."
+                      : "SAM 3 cuesta unos 0,005 $ por objeto escrito (una petición cada uno). Al separar, rellenar el hueco de la base usa «Borrar» de BFL: una sola petición, unos 0,03 $.")
         } else if session.mode == .pick, settings.hasFalKey {
             Text("Clic con SAM 3: \(LayerSeparation.estimatedCost(engine: .sam3, objectCount: 1, basePixels: 0).text) (fal.ai) · Limpiar: ≈ 3 créditos")
                 .font(.system(size: 11))
