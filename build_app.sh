@@ -54,6 +54,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>LSApplicationCategoryType</key><string>public.app-category.graphics-design</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>NSMicrophoneUsageDescription</key><string>Para dictar mensajes al asistente de IA en vez de escribirlos.</string>
+    <key>NSSpeechRecognitionUsageDescription</key><string>Para convertir en texto lo que dictas al asistente de IA.</string>
 </dict>
 </plist>
 PLIST

@@ -36,6 +36,9 @@ jobs:
           hdiutil attach dist/FLUX-Studio.dmg -nobrowse -mountpoint "$RUNNER_TEMP/dmg"
           test -L "$RUNNER_TEMP/dmg/Aplicaciones"
           test -f "$RUNNER_TEMP/dmg/FLUX Studio.app/Contents/Resources/AppIcon.icns"
+          # Sin estos textos macOS cierra la app al pedir el micrófono para dictar.
+          /usr/libexec/PlistBuddy -c "Print :NSMicrophoneUsageDescription" "$RUNNER_TEMP/dmg/FLUX Studio.app/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :NSSpeechRecognitionUsageDescription" "$RUNNER_TEMP/dmg/FLUX Studio.app/Contents/Info.plist"
           "$RUNNER_TEMP/dmg/FLUX Studio.app/Contents/MacOS/FluxStudio" &
           PID=$!
           sleep 8

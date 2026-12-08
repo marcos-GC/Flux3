@@ -8,6 +8,7 @@ struct AssistantPanel: View {
     @EnvironmentObject private var state: AppState
     @ObservedObject var store: AssistantStore
     @State private var dropTargeted = false
+    @StateObject private var dictation = DictationModel()
     @FocusState private var composerFocused: Bool
 
     var body: some View {
@@ -218,6 +219,13 @@ struct AssistantPanel: View {
                     .help("Añadir al mensaje la imagen que tienes en grande (por ejemplo, el resultado de un prompt para que lo revise)")
                 }
                 ToolIconButton(icon: "paperclip", help: "Añadir imágenes desde el disco") { store.attach(chooseImages()) }
+                dictationButton
+                if dictation.isListening {
+                    Text("Escuchando… pulsa el micrófono para terminar")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.danger)
+                        .lineLimit(1)
+                }
                 Spacer()
                 Button(action: send) {
                     Image(systemName: "arrow.up")
@@ -236,7 +244,42 @@ struct AssistantPanel: View {
     }
 
     private func send() {
+        dictation.stop()
         store.send(focusedURL: state.focusedURL)
+    }
+
+    /// Dictar en vez de escribir: lo dicho se añade a lo que ya hay en el campo.
+    private var dictationButton: some View {
+        Button(action: toggleDictation) {
+            Image(systemName: dictation.isListening ? "mic.fill" : "mic")
+                .font(.system(size: 13, weight: dictation.isListening ? .semibold : .regular))
+                .foregroundStyle(dictation.isListening ? Theme.onAction : Theme.textPrimary)
+                .frame(width: 28, height: 28)
+                .background(Circle().fill(dictation.isListening ? Theme.danger : Color.clear))
+                .contentShape(Circle())
+                .symbolEffect(.pulse, isActive: dictation.isListening)
+        }
+        .buttonStyle(.plain)
+        .disabled(dictation.isStarting)
+        .keyboardShortcut("d", modifiers: [.command, .shift])
+        .help(dictation.isListening
+              ? "Terminar de dictar (⇧⌘D). Lo dicho se queda en el campo para revisarlo antes de enviar."
+              : "Dictar en vez de escribir (⇧⌘D). Habla en español; la puntuación se pone sola.")
+        .accessibilityLabel(dictation.isListening ? "Terminar de dictar" : "Dictar")
+        .onDisappear { dictation.stop() }
+    }
+
+    private func toggleDictation() {
+        if dictation.isListening {
+            dictation.stop()
+            return
+        }
+        composerFocused = true
+        dictation.start(base: store.draft) { text in
+            store.draft = text
+        } onError: { message in
+            state.alert = AppAlert(title: "No se puede dictar", message: message)
+        }
     }
 
     private func loadURL(_ provider: NSItemProvider) async -> URL? {
