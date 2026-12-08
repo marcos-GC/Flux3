@@ -104,8 +104,14 @@ final class VideoModel: ObservableObject {
     func addKeyframes(_ urls: [URL]) {
         for url in urls.filter(ReferenceImage.isSupported) where keyframes.count < Flux3Video.maxKeyframes {
             var frame = VideoKeyframe(url: url)
-            frame.seconds = keyframes.isEmpty ? 0 : min(20, (keyframes.last?.seconds ?? 0) + 3)
+            let next = keyframes.isEmpty ? 0 : (keyframes.last?.seconds ?? 0) + 3
+            frame.seconds = min(20, next)
             keyframes.append(frame)
+            // Si ya no caben de 3 en 3 s, se reparten por igual en los 20 s (sin tiempos repetidos).
+            if next > 20 {
+                let last = Double(keyframes.count - 1)
+                for index in keyframes.indices { keyframes[index].seconds = (20 * Double(index) / last * 10).rounded() / 10 }
+            }
             let id = frame.id
             Task {
                 let thumb = await ThumbnailLoader.load(url, maxPixelSize: 200)
@@ -135,6 +141,10 @@ final class VideoModel: ObservableObject {
     func moveKeyframe(_ id: UUID, by offset: Int) {
         guard let i = keyframes.firstIndex(where: { $0.id == id }), keyframes.indices.contains(i + offset) else { return }
         keyframes.swapAt(i, i + offset)
+        // Se mueven las imágenes, no sus segundos: los tiempos siguen en orden creciente.
+        let a = keyframes[i].seconds
+        keyframes[i].seconds = keyframes[i + offset].seconds
+        keyframes[i + offset].seconds = a
     }
 
     // MARK: Generar
@@ -191,7 +201,7 @@ final class VideoModel: ObservableObject {
                                body: body, source: url)
                 case .upscale:
                     guard let url = focused else { return }
-                    let video = try await Self.encodeVideo(url, maxSeconds: nil, checkUpscaleSize: true)
+                    let video = try await Self.encodeVideo(url, maxSeconds: Flux3Video.maxUpscaleSeconds, checkUpscaleSize: true)
                     let body = VideoUpscaleRequest(inputVideo: video, prompt: promptText, creativity: creativity,
                                                    upscaleFactor: upscaleFactor, safetyTolerance: safety)
                     runner.run(state: state, endpoint: .videoUpscale, modelName: "Escalar vídeo",

@@ -72,7 +72,8 @@ private struct PromptBarContent: View {
                         label: { $0.spanishName },
                         glyph: { .symbol($0 == .fast ? "bolt" : "diamond") },
                         subtitle: { Self.qualityDetail($0, model: settings.imageModel) },
-                        iconOnly: true
+                        iconOnly: true,
+                        isOn: { $0 != .off }
                     )
                 }
 
@@ -244,7 +245,8 @@ private struct ImageSettingsPopover: View {
             SeedControl(model: model, seed: $state.imageParams.seed, steps: $state.imageParams.steps)
 
             if model.supportsExactSize {
-                ExactSizeControl(model: model, width: $state.imageParams.width, height: $state.imageParams.height)
+                ExactSizeControl(model: model, width: $state.imageParams.width, height: $state.imageParams.height,
+                                 withReferences: !state.references.isEmpty)
             }
 
             Text(model.isGoogle

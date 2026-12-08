@@ -265,11 +265,11 @@ struct MaskBrushControls: View {
                     .font(.ui(size: 11))
                     .foregroundStyle(Theme.textSecondary)
             } else {
-                Button { model.closePolygon() } label: { Chip(icon: "checkmark", text: "Cerrar forma") }
+                Button { model.closePolygon() } label: { Chip(icon: "checkmark", text: "Cerrar forma", labeled: true) }
                     .buttonStyle(.plain)
                     .disabled(!model.canClosePolygon)
                     .help("Cierra el polígono (también: clic en el primer punto)")
-                Button { model.cancelPolygon() } label: { Chip(icon: "xmark", text: "Cancelar") }
+                Button { model.cancelPolygon() } label: { Chip(icon: "xmark", text: "Cancelar", labeled: true) }
                     .buttonStyle(.plain)
                     .keyboardShortcut(.cancelAction)
                     .help("Descarta la forma a medias (Esc)")

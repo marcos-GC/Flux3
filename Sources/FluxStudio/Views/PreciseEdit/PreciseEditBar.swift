@@ -113,7 +113,8 @@ struct PreciseEditBar: View {
                 )
                 ChipPicker(
                     icon: "square.grid.2x2", title: "Número de imágenes", options: [1, 2, 3, 4],
-                    selection: $model.count, label: { $0 == 1 ? "1 imagen" : "\($0) imágenes" }
+                    selection: $model.count, label: { $0 == 1 ? "1 imagen" : "\($0) imágenes" },
+                    glyph: { .count($0) }
                 )
                 Button { showSettings.toggle() } label: {
                     Chip(icon: "slider.horizontal.3", text: "Ajustes", isActive: showSettings)
@@ -225,11 +226,11 @@ struct PreciseEditBar: View {
                         .font(.ui(size: 11))
                         .foregroundStyle(Theme.textSecondary)
                 } else {
-                    Button { model.closePolygon() } label: { Chip(icon: "checkmark", text: "Cerrar forma") }
+                    Button { model.closePolygon() } label: { Chip(icon: "checkmark", text: "Cerrar forma", labeled: true) }
                         .buttonStyle(.plain)
                         .disabled(!model.canClosePolygon)
                         .help("Cierra el polígono (también: clic en el primer punto o ↩)")
-                    Button { model.cancelPolygon() } label: { Chip(icon: "xmark", text: "Cancelar") }
+                    Button { model.cancelPolygon() } label: { Chip(icon: "xmark", text: "Cancelar", labeled: true) }
                         .buttonStyle(.plain)
                         .help("Descarta la forma a medias (Esc)")
                 }

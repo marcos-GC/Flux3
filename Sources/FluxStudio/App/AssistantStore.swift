@@ -186,9 +186,12 @@ final class AssistantStore: ObservableObject {
                 ))
                 self.save()
             } catch is CancellationError {
-                self?.error = "Cancelado."
+                // Si ya se abrió otra conversación, esta petición cancelada no le afecta.
+                guard let self, self.conversation.id == conversationID else { return }
+                self.error = "Cancelado."
             } catch {
-                self?.error = error.localizedDescription
+                guard let self, self.conversation.id == conversationID else { return }
+                self.error = error.localizedDescription
             }
             self?.isSending = false
         }

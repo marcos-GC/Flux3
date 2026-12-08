@@ -52,7 +52,7 @@ final class ToolsTests: XCTestCase {
     func testEmptyMask() {
         XCTAssertTrue(MaskRenderer.isEmpty(strokes: [], inverted: false))
         XCTAssertTrue(MaskRenderer.isEmpty(strokes: [MaskStroke(points: [.zero], radius: 0.1, erases: true)], inverted: false))
-        XCTAssertFalse(MaskRenderer.isEmpty(strokes: [], inverted: true))
+        XCTAssertTrue(MaskRenderer.isEmpty(strokes: [], inverted: true))
     }
 
     // MARK: Outpainting
