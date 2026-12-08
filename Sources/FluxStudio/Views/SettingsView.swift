@@ -65,6 +65,8 @@ struct SettingsView: View {
                     }
                 }
 
+                GoogleKeyCard()
+
                 card {
                     SectionLabel("Modelo de imagen")
                     Picker("Modelo", selection: $settings.imageModel) {
@@ -72,9 +74,9 @@ struct SettingsView: View {
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    // Ancho suficiente para «FLUX 3 Image Klein» sin cortarlo.
-                    .frame(maxWidth: 460, alignment: .leading)
-                    Text(settings.imageModel.detail + " También se cambia con el chip del modelo en la barra de Generar, Editar o Collage. Al cambiarlo se ajustan solas las opciones de cada herramienta, el botón «Mejorar» y el «Asistente».")
+                    // Ancho suficiente para los cuatro nombres sin cortarlos.
+                    .frame(maxWidth: 600, alignment: .leading)
+                    Text(settings.imageModel.detail + " El motor (FLUX o Nano Banana) se elige arriba en la barra lateral, y el modelo concreto de FLUX, con el chip del modelo en la barra de Generar, Editar o Collage. Al cambiarlo se ajustan solas las opciones de cada herramienta, el botón «Mejorar» y el «Asistente».")
                         .font(.ui(size: 11))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -238,12 +240,17 @@ struct SettingsView: View {
                     Text("Créditos de BFL gastados: \(formatCredits(state.sessionCredits)) (≈ \(formatDollars(state.sessionCredits / 100)))")
                         .font(.ui(size: 13))
                         .monospacedDigit()
+                    if state.sessionGoogleDollars > 0 {
+                        Text("Google (Nano Banana 3): \(formatDollars(state.sessionGoogleDollars))")
+                            .font(.ui(size: 13))
+                            .monospacedDigit()
+                    }
                     if state.sessionFalDollars > 0 {
                         Text("fal.ai (estimado): ≈ \(formatDollars(state.sessionFalDollars))")
                             .font(.ui(size: 13))
                             .monospacedDigit()
                     }
-                    Text("1 crédito de BFL = 0,01 $. fal.ai no devuelve el importe de cada petición: se suma el precio publicado.")
+                    Text("1 crédito de BFL = 0,01 $. Lo de Google se calcula con el consumo que devuelve cada petición. fal.ai no devuelve el importe: se suma el precio publicado.")
                         .font(.ui(size: 11))
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -367,6 +374,93 @@ struct SettingsView: View {
         panel.directoryURL = settings.outputFolder
         if panel.runModal() == .OK, let url = panel.url {
             settings.outputFolder = url
+        }
+    }
+}
+
+/// Tarjeta de Ajustes con la API key de Google (Gemini), la que usa Nano Banana 3.
+private struct GoogleKeyCard: View {
+    @EnvironmentObject private var settings: SettingsStore
+    @State private var keyInput = ""
+    @State private var message: String?
+    @State private var messageIsError = false
+    @State private var testing = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                AppIcon(name: AppIcon.nanoBanana, size: 12, weight: .semibold)
+                    .foregroundStyle(Theme.textSecondary)
+                SectionLabel("Nano Banana 3 de Google (opcional)")
+            }
+            Text("El motor «Nano Banana» de la barra lateral genera y edita con el modelo de imagen de Google, y en el Collage separa una foto en capas (fondo reconstruido y un objeto por capa). Necesita una API key de Gemini con facturación activada: créala en Google AI Studio (aistudio.google.com/apikey). Se paga a Google: unos 0,03 $ por imagen a 1K, 0,05 $ a 2K y 0,11 $ a 4K.")
+                .font(.ui(size: 12))
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) {
+                Image(systemName: settings.hasGoogleKey ? "checkmark.seal.fill" : "circle.dashed")
+                    .foregroundStyle(settings.hasGoogleKey ? Theme.success : Theme.textSecondary)
+                Text(settings.hasGoogleKey ? "Hay una clave de Google guardada en el Llavero." : "Sin clave de Google.")
+                    .font(.ui(size: 13))
+            }
+            SecureField("Pega aquí tu API key de Gemini", text: $keyInput)
+                .textFieldStyle(.roundedBorder)
+            HStack {
+                Button("Guardar en el Llavero") {
+                    do {
+                        try settings.saveGoogleKey(keyInput)
+                        keyInput = ""
+                        show("Clave guardada. Pulsa «Probar conexión» para comprobarla.", error: false)
+                    } catch {
+                        show(error.localizedDescription, error: true)
+                    }
+                }
+                .disabled(keyInput.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button(action: test) {
+                    if testing { ProgressView().controlSize(.small) } else { Text("Probar conexión") }
+                }
+                .disabled(!settings.hasGoogleKey || testing)
+                Spacer()
+                if settings.hasGoogleKey {
+                    Button("Borrar clave", role: .destructive) {
+                        settings.deleteGoogleKey()
+                        show("Clave de Google borrada.", error: false)
+                    }
+                }
+            }
+            if let message {
+                Text(message)
+                    .font(.ui(size: 12))
+                    .foregroundStyle(messageIsError ? Theme.danger : Theme.textSecondary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .surfaceStyle(cornerRadius: 14)
+    }
+
+    private func show(_ text: String, error: Bool) {
+        message = text
+        messageIsError = error
+    }
+
+    private func test() {
+        testing = true
+        Task {
+            defer { testing = false }
+            do {
+                await settings.ensureKey(.google)
+                let seesModel = try await settings.makeGoogleClient().checkKey()
+                if seesModel {
+                    show("Google acepta la clave y tiene acceso a Nano Banana 3. (Esta prueba no gasta nada.)", error: false)
+                } else {
+                    show("Google acepta la clave, pero no ve el modelo Nano Banana 3: revisa que el proyecto tenga la facturación activada.", error: true)
+                }
+            } catch {
+                show(error.localizedDescription, error: true)
+            }
         }
     }
 }

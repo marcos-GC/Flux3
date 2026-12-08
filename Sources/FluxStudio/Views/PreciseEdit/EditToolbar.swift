@@ -66,6 +66,7 @@ struct EditToolbar: View {
             }
             divider
             ToolIconButton(icon: "arrow.down.to.line", help: "Descargar esta versión") { download() }
+            upscaleMenu
             ToolIconButton(icon: "arrow.counterclockwise",
                            help: "Empezar de nuevo: quita regiones y versiones y vuelve a la imagen original") {
                 confirmReset = true
@@ -124,6 +125,30 @@ struct EditToolbar: View {
         // Mismo ancho que la caja de abajo.
         .frame(maxWidth: Theme.barWidth)
         .padding(.horizontal, 28)
+    }
+
+    /// «Escalar»: sube la imagen abierta a 2K, 4K u 8K con Nano Banana 3, sin cambiar su contenido.
+    private var upscaleMenu: some View {
+        let sizes = model.upscaleSizes
+        let reason = model.upscaleDisabledReason
+        return Menu {
+            ForEach(sizes, id: \.self) { size in
+                Button("\(size) · unos \(formatDollars(NanoBananaUpscale.estimatedCost(size: size)))") {
+                    model.upscale(to: size, using: state)
+                }
+            }
+        } label: {
+            Icon.image("4k.tv", size: 13)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .frame(width: 32, height: 32)
+        .opacity(reason == nil ? 1 : 0.35)
+        .disabled(reason != nil || model.compareMode || viewer.isCropping)
+        .hoverTip(reason == nil ? "Escalar" : "Escalar: \(reason!)")
+        .accessibilityLabel("Escalar")
+        .accessibilityHint(reason ?? "Sube esta imagen a más resolución (2K, 4K u 8K) sin cambiar lo que se ve. El resultado queda como una versión más, con Antes / Después")
     }
 
     private var divider: some View {

@@ -9,7 +9,7 @@ public enum SafetyTolerance {
     /// Rango admitido por cada endpoint.
     public static func range(for endpoint: BFLEndpoint) -> ClosedRange<Int> {
         switch endpoint {
-        case .flux3Image, .flux31Image, .flux3ImageKlein, .flux3Video, .videoEdit, .videoUpscale: return 0...4
+        case .flux3Image, .flux31Image, .flux3ImageKlein, .nanoBanana3, .flux3Video, .videoEdit, .videoUpscale: return 0...4
         case .outpaint, .erase, .deblur, .vto: return 0...5
         }
     }

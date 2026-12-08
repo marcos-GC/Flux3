@@ -9,10 +9,15 @@ struct EditModeSwitcher: View {
         HStack(spacing: 2) {
             ForEach(WorkspaceTool.editModes) { mode in
                 let isActive = state.tool == mode
+                // Borrar, Ampliar y Enfocar son de FLUX: con Nano Banana quedan apagados.
+                let fluxOnly = state.imageModel.isGoogle && !mode.worksWithNanoBanana
                 ToolIconButton(icon: mode.icon, label: mode.title,
-                               help: mode.editModeHelp, isActive: isActive) {
+                               help: fluxOnly ? "\(mode.editModeHelp). Solo funciona con FLUX: cambia de motor arriba, en la barra lateral."
+                                              : mode.editModeHelp,
+                               isActive: isActive) {
                     if !isActive { state.selectTool(mode) }
                 }
+                .disabled(fluxOnly)
             }
         }
     }

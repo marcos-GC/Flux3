@@ -20,7 +20,16 @@ struct Icon: View {
     }
 
     var body: some View {
-        Self.image(symbol, size: size, weight: weight)
+        if symbol == AppIcon.nanoBanana {
+            // Nano Banana no tiene icono en Lucide ni en SF Symbols: el plátano, en trazo.
+            BananaShape()
+                .stroke(style: StrokeStyle(lineWidth: size * (weight == .regular || weight == .light ? 0.09 : 0.11),
+                                           lineCap: .round, lineJoin: .round))
+                .frame(width: size * 1.15, height: size * 1.15)
+                .accessibilityHidden(true)
+        } else {
+            Self.image(symbol, size: size, weight: weight)
+        }
     }
 
     /// El icono como `Image` a secas: para menús, selectores segmentados y etiquetas de macOS,

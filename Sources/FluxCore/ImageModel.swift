@@ -45,13 +45,15 @@ public enum QualityMode: String, CaseIterable, Codable, Sendable, Identifiable {
     }
 }
 
-/// Modelo de imagen de BFL que usa la app. Todo lo que depende del modelo (endpoint, opciones,
+/// Modelo de imagen que usa la app: los tres de BFL y Nano Banana 3 de Google. Todo lo que depende del modelo (endpoint, opciones,
 /// formato de las cajas, máscara, guías de prompting) sale de aquí.
 public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
     case flux3 = "flux-3-image"
     case flux31 = "flux-3.1-image"
     /// Versión ligera (5,6B), unas 5 veces más barata: borradores y ediciones de mucho volumen.
     case klein = "flux-3-image-klein"
+    /// Nano Banana 3 de Google (API de Gemini): edición conversacional, capas RGBA, fondo transparente.
+    case nanoBanana3 = "gemini-nano-banana-3"
 
     public static let `default`: ImageModel = .flux31
 
@@ -62,8 +64,21 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
         case .flux3: return .flux3Image
         case .flux31: return .flux31Image
         case .klein: return .flux3ImageKlein
+        case .nanoBanana3: return .nanoBanana3
         }
     }
+
+    /// Quién sirve el modelo: decide la API key que hace falta y cómo se muestra el gasto.
+    public enum Provider: String, CaseIterable, Sendable, Identifiable {
+        case flux, nanoBanana
+        public var id: String { rawValue }
+        public var displayName: String { self == .flux ? "FLUX" : "Nano Banana" }
+        /// Modelos del proveedor, el recomendado primero.
+        public var models: [ImageModel] { ImageModel.allCases.filter { $0.provider == self } }
+    }
+
+    public var provider: Provider { self == .nanoBanana3 ? .nanoBanana : .flux }
+    public var isGoogle: Bool { provider == .nanoBanana }
 
     /// «FLUX 3 Image» / «FLUX 3.1 Image» / «FLUX 3 Image Klein».
     public var displayName: String { endpoint.displayName }
@@ -74,6 +89,7 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
         case .flux3: return "FLUX 3"
         case .flux31: return "FLUX 3.1"
         case .klein: return "Klein"
+        case .nanoBanana3: return "Nano Banana"
         }
     }
 
@@ -82,6 +98,7 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
         case .flux3: return "Cajas dentro del prompt, consulta en internet activada por defecto, hasta 4 MP con referencias."
         case .flux31: return "Máscara pintada, modo rápido, hasta 16 MP, tamaños exactos y cajas como campo propio."
         case .klein: return "Unas 5 veces más barato que FLUX 3, con semilla y PNG. Sin consulta en internet: ideal para borradores y ediciones en volumen."
+        case .nanoBanana3: return "De Google: entiende instrucciones largas, edita con máscara, separa una imagen en capas, fondo transparente y hasta 14 referencias. Necesita su propia API key."
         }
     }
 
@@ -99,13 +116,30 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
         "4:5", "3:4", "5:7", "2:3", "9:16", "1:2", "9:21",
     ]
 
+    /// Proporciones de Nano Banana 3 (las que admite `response_format.aspect_ratio`).
+    public static let nanoBananaAspectRatios = [
+        "8:1", "4:1", "21:9", "16:9", "3:2", "4:3", "5:4", "1:1",
+        "4:5", "3:4", "2:3", "9:16", "1:4", "1:8",
+    ]
+
+    /// Proporción de Nano Banana 3 más parecida a la de una imagen de este tamaño.
+    public static func nearestNanoBananaAspectRatio(width: Double, height: Double) -> String {
+        guard width > 0, height > 0 else { return "1:1" }
+        let target = log(width / height)
+        func value(_ ratio: String) -> Double {
+            let parts = ratio.split(separator: ":").compactMap { Double($0) }
+            return parts.count == 2 && parts[1] > 0 ? log(parts[0] / parts[1]) : 0
+        }
+        return nanoBananaAspectRatios.min { abs(value($0) - target) < abs(value($1) - target) } ?? "1:1"
+    }
+
     /// Valor que mantiene la proporción (y el tamaño, si se usa también en `resolution`) de la imagen 1.
     /// Klein no tiene un valor así: se usa «auto» (la proporción de la imagen 1 si el prompt no pide otra).
     public var matchFirstImage: String {
         switch self {
         case .flux3: return "match_input"
         case .flux31: return "match_first_image"
-        case .klein: return "auto"
+        case .klein, .nanoBanana3: return "auto"
         }
     }
 
@@ -113,13 +147,14 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
         switch self {
         case .flux3, .klein: return ["auto"] + Self.fixedAspectRatios
         case .flux31: return ["auto", "match_first_image"] + Self.fixedAspectRatios
+        case .nanoBanana3: return ["auto"] + Self.nanoBananaAspectRatios
         }
     }
 
     /// Proporción que se envía en las ediciones (mantiene el encuadre de la imagen 1).
     public var editAspectRatio: String {
         switch self {
-        case .flux3, .klein: return "auto"
+        case .flux3, .klein, .nanoBanana3: return "auto"
         case .flux31: return "match_first_image"
         }
     }
@@ -138,6 +173,7 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
     public var resolutions: [String] {
         switch self {
         case .flux3, .klein: return ["768sq", "1k", "1.5k", "2k", "4k"]
+        case .nanoBanana3: return ["1k", "2k", "4k"]
         case .flux31: return ["auto", "1MP", "1k", "2MP", "4MP", "2k", "8MP", "12MP", "16MP", "4k",
                               "hd", "fhd", "qhd", "uhd"]
         }
@@ -148,14 +184,14 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
         switch self {
         case .flux3: return resolutions + ["match_input"]
         case .flux31: return ["match_first_image"] + resolutions
-        case .klein: return resolutions // Klein no admite `match_input`.
+        case .klein, .nanoBanana3: return resolutions // No admiten `match_input`.
         }
     }
 
     /// Resolución por defecto al generar.
     public var defaultResolution: String {
         switch self {
-        case .flux3, .klein: return "1k"
+        case .flux3, .klein, .nanoBanana3: return "1k"
         case .flux31: return "auto"
         }
     }
@@ -171,6 +207,14 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
             switch mp {
             case ..<1.3: return "1k"
             case ..<3: return "1.5k"
+            case ..<7: return "2k"
+            default: return "4k"
+            }
+        case .nanoBanana3:
+            // 1K ≈ 1 MP, 2K ≈ 4 MP, 4K ≈ 16 MP.
+            let mp = width * height / 1_000_000
+            switch mp {
+            case ..<1.6: return "1k"
             case ..<7: return "2k"
             default: return "4k"
             }
@@ -223,6 +267,8 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
         let options = forEdit ? editResolutions : resolutions
         if options.contains(value) { return value }
         if value == "match_input" || value == "match_first_image" {
+            // Nano Banana 3 no tiene «como la original»: se elige 1K, 2K o 4K.
+            if self == .nanoBanana3 { return defaultResolution }
             return forEdit ? matchFirstImage : defaultResolution
         }
         guard let mp = Self.megapixels(value) else { return defaultResolution }
@@ -240,19 +286,38 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
     // MARK: - Capacidades
 
     /// Acepta una máscara pintada (`mask`).
-    public var supportsMask: Bool { self == .flux31 }
-    /// Tiene modo rápido / calidad (`mode`).
-    public var supportsQualityMode: Bool { self == .flux31 }
+    public var supportsMask: Bool { self == .flux31 || self == .nanoBanana3 }
+    /// Con máscara, lo de fuera puede volver ligeramente distinto (Nano Banana 3 regenera la imagen
+    /// entera): del resultado solo se pega la zona pintada sobre la foto original.
+    public var pastesMaskedResult: Bool { self == .nanoBanana3 }
+    /// Tiene modo rápido / calidad (`mode` en FLUX 3.1; nivel de razonamiento en Nano Banana 3).
+    public var supportsQualityMode: Bool { self == .flux31 || self == .nanoBanana3 }
     /// Admite los tres modos de consulta en internet; FLUX 3 solo activada o no.
     public var supportsGroundingModes: Bool { self == .flux31 }
     /// Puede devolver PNG (`output_format`).
     public var supportsOutputFormat: Bool { self != .flux3 }
-    /// Las cajas van como filas JSON dentro del prompt (FLUX 3 y Klein) en vez de en `bounding_boxes` (FLUX 3.1).
+    /// Las cajas van como filas JSON dentro del prompt (FLUX 3, Klein y Nano Banana 3) en vez de en `bounding_boxes` (FLUX 3.1).
     public var boxesInPrompt: Bool { self != .flux31 }
     /// Tiene consulta en internet (`grounding`). Klein no.
     public var supportsGrounding: Bool { self != .klein }
     /// Admite semilla (`seed`) y número de pasos (`steps`): solo Klein.
     public var supportsSeed: Bool { self == .klein }
+    /// Tiene tolerancia de seguridad (`safety_tolerance`): los de BFL. Google aplica la suya.
+    public var supportsSafetyTolerance: Bool { !isGoogle }
+    /// Admite un tamaño exacto en píxeles (`width` + `height`).
+    public var supportsExactSize: Bool { !isGoogle }
+    /// Puede generar con fondo transparente (PNG con canal alfa).
+    public var supportsTransparentBackground: Bool { isGoogle }
+    /// Separa una imagen en capas alineadas (fondo reconstruido + un PNG por objeto).
+    public var supportsLayerSeparation: Bool { isGoogle }
+    /// Escala una imagen a 2K, 4K u 8K sin cambiar su contenido.
+    public var supportsUpscale: Bool { isGoogle }
+    /// Lado largo máximo de la imagen que se envía para editar con máscara.
+    public var maxMaskedImageDimension: Int {
+        isGoogle ? NanoBanana.maxMaskDimension : ImageEncoder.defaultMaxDimension
+    }
+    /// Máximo de imágenes por petición (la que se edita cuenta).
+    public var maxReferences: Int { isGoogle ? 14 : Self.maxReferenceImages }
 
     /// Tamaño exacto en píxeles (`width` + `height`) admitido por el modelo.
     /// - FLUX 3: 256–6256 px por lado, hasta 16,8 MP (4 MP con referencias) y 8:1.
@@ -260,6 +325,8 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
     /// - FLUX 3.1: de 0,25 a 16,82 MP, lado mínimo 177 px y 8:1.
     public func isValidExactSize(width: Int, height: Int, withReferences: Bool = false) -> Bool {
         switch self {
+        case .nanoBanana3:
+            return false
         case .flux31:
             return Flux31ImageRequest.isValidSize(width: width, height: height)
         case .flux3, .klein:
@@ -277,6 +344,7 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
         case .flux31: return "De 0,25 a 16,8 MP, lado mínimo 177 px, proporción hasta 8:1."
         case .flux3: return "De 256 a 6256 px por lado, hasta 16,8 MP (4 MP con referencias), proporción hasta 8:1."
         case .klein: return "De 64 a 6256 px por lado, hasta 16,8 MP (4 MP con referencias), proporción hasta 8:1."
+        case .nanoBanana3: return "Nano Banana 3 no admite tamaños exactos: elige proporción y resolución (1K, 2K o 4K)."
         }
     }
 
@@ -288,7 +356,8 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
 
     /// Consulta en internet por defecto en la app: FLUX 3 la tiene activada de serie; en FLUX 3.1
     /// se usa «automática», que es lo más parecido (la API, sin nada, la desactiva).
-    public var defaultGrounding: GroundingMode { supportsGrounding ? .auto : .off }
+    /// En Nano Banana 3 queda apagada: añade latencia y solo hace falta para cosas reales o recientes.
+    public var defaultGrounding: GroundingMode { supportsGrounding && !isGoogle ? .auto : .off }
 
     /// Nota que se muestra en los ajustes de la barra.
     public var seedNote: String {
@@ -296,6 +365,23 @@ public enum ImageModel: String, CaseIterable, Codable, Sendable, Identifiable {
             return "Con una semilla fija, el mismo prompt y los mismos ajustes dan la misma imagen. Déjala vacía para variar."
         }
         return "\(displayName) no admite semilla (seed): cada petición da un resultado distinto."
+    }
+
+    /// Precio en dólares de una imagen de Nano Banana 3 a esa resolución (solo la imagen de salida:
+    /// las de entrada y el razonamiento se suman aparte, unos céntimos más como mucho).
+    public func nanoBananaPrice(resolution: String) -> Double? {
+        guard self == .nanoBanana3 else { return nil }
+        switch resolution {
+        case "1k": return 0.034
+        case "2k": return 0.05
+        case "4k": return 0.113
+        default: return nil
+        }
+    }
+
+    /// Precio por imagen conocido de antemano (Klein y Nano Banana 3), en dólares; nil en el resto.
+    public func knownPrice(resolution: String) -> Double? {
+        kleinPrice(resolution: resolution) ?? nanoBananaPrice(resolution: resolution)
     }
 
     /// Precio orientativo en dólares por imagen generada a esa resolución (bfl.ai, diciembre de 2026).

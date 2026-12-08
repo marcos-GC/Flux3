@@ -34,7 +34,20 @@ struct CostHint: View {
         let last = known == nil
             ? state.history.lastCost(model: name, endpoint: usesImageModel ? state.imageModel.endpoint.path : nil)
             : nil
-        if let each = known ?? last {
+        if let each = known ?? last, state.imageModel.isGoogle, tool == nil || usesImageModel {
+            // Nano Banana 3 se paga a Google en dólares, no con créditos de BFL.
+            let dollars = each * Double(max(1, count)) / 100
+            Text("≈ \(formatDollars(dollars))")
+                .font(.mono(size: 11))
+                .monospacedDigit()
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+                .fixedSize()
+                .help(known != nil
+                      ? "Coste aproximado de esta petición en tu cuenta de Google: la imagen de salida. Las imágenes de entrada y el razonamiento añaden unos céntimos; el importe exacto se ve al terminar."
+                      : "Lo que costó la última vez con Nano Banana 3, en tu cuenta de Google.")
+                .accessibilityLabel("Coste aproximado: \(formatDollars(dollars))")
+        } else if let each = known ?? last {
             let total = each * Double(max(1, count))
             Text("≈ \(formatCredits(total)) créditos")
                 .font(.mono(size: 11))

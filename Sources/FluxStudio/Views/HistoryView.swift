@@ -231,7 +231,7 @@ private struct HistoryDetailView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         info("Herramienta", ToolNames.display(item.record.model))
                         info("Fecha", item.record.createdAt.formatted(date: .long, time: .shortened))
-                        if let cost = item.record.cost { info("Coste", "\(formatCredits(cost)) créditos") }
+                        if let cost = item.record.cost { info("Coste", formatCost(cost, endpoint: item.record.endpoint)) }
                         if let ar = item.record.parameters["aspect_ratio"]?.stringValue { info("Proporción", ar) }
                         if let res = item.record.parameters["resolution"]?.stringValue { info("Resolución", res) }
                         if let st = item.record.parameters["safety_tolerance"]?.numberValue { info("Tolerancia", String(Int(st))) }

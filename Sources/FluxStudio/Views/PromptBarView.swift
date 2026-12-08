@@ -58,8 +58,8 @@ private struct PromptBarContent: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(state.references.count >= 10)
-                .help("Añadir imágenes de referencia (hasta 10). También puedes arrastrarlas desde el Finder a la zona «Usar como referencia».")
+                .disabled(state.references.count >= settings.imageModel.maxReferences)
+                .help("Añadir imágenes de referencia (hasta \(settings.imageModel.maxReferences)). También puedes arrastrarlas desde el Finder a la zona «Usar como referencia».")
                 .accessibilityLabel(state.references.isEmpty ? "Añadir referencias" : "Referencias: \(state.references.count). Añadir más")
 
                 TextField(placeholder, text: $draft.text, axis: .vertical)
@@ -85,7 +85,7 @@ private struct PromptBarContent: View {
                         selection: $state.imageParams.quality,
                         label: { $0.spanishName },
                         glyph: { .symbol($0 == .fast ? "bolt" : "diamond") },
-                        subtitle: { $0.detail },
+                        subtitle: { Self.qualityDetail($0, model: settings.imageModel) },
                         iconOnly: true
                     )
                 }
@@ -120,7 +120,9 @@ private struct PromptBarContent: View {
                         label: { modes ? $0.spanishName : ($0 == .off ? "Desactivada" : "Activada") },
                         glyph: { _ in .symbol("globe") },
                         detail: { modes ? $0.detail : nil },
-                        note: "Busca cómo son lugares, edificios, productos o personas reales que nombres.",
+                        note: settings.imageModel.isGoogle
+                            ? "Nano Banana 3 busca en Google (texto e imágenes) cómo son los lugares, edificios o productos reales que nombres. Tarda unos segundos más."
+                            : "Busca cómo son lugares, edificios, productos o personas reales que nombres.",
                         iconOnly: true
                     )
                 }
@@ -138,7 +140,9 @@ private struct PromptBarContent: View {
                     Chip(icon: "slider.horizontal.3", text: "Más ajustes", isActive: showSettings, iconOnly: true)
                 }
                 .buttonStyle(.plain)
-                .help("Más ajustes: tolerancia de seguridad\(settings.imageModel.supportsSeed ? ", semilla y pasos" : ""), tamaño exacto")
+                .help(settings.imageModel.isGoogle
+                      ? "Más ajustes: fondo transparente"
+                      : "Más ajustes: tolerancia de seguridad\(settings.imageModel.supportsSeed ? ", semilla y pasos" : ""), tamaño exacto")
                 .floatingMenu(isPresented: $showSettings) {
                     ImageSettingsPopover(model: settings.imageModel)
                         .environmentObject(state)
@@ -163,10 +167,10 @@ private struct PromptBarContent: View {
                         .buttonStyle(.plain)
                         .font(.ui(size: 12, weight: .medium))
                         .foregroundStyle(Theme.danger)
-                        .help("Deja de esperar los resultados. BFL puede cobrar igualmente si ya habían empezado.")
+                        .help("Deja de esperar los resultados. \(settings.imageModel.isGoogle ? "Google" : "BFL") puede cobrar igualmente si ya habían empezado.")
                 } else {
                     CostHint(count: state.imageParams.count,
-                             known: state.imageModel.kleinPrice(resolution: state.imageParams.resolution).map { $0 * 100 })
+                             known: state.imageModel.knownPrice(resolution: state.imageParams.resolution).map { $0 * 100 })
                 }
             }
         }
@@ -219,6 +223,14 @@ private struct PromptBarContent: View {
     }
 
     /// «1K · 1 MP» → «1K» para el chip; la lista muestra el texto entero.
+    /// Explicación de cada modo; Nano Banana 3 lo entiende como cuánto razona antes de dibujar.
+    static func qualityDetail(_ quality: QualityMode, model: ImageModel) -> String {
+        guard model.isGoogle else { return quality.detail }
+        return quality == .fast
+            ? "Casi sin razonar: lo más rápido y barato, para probar ideas."
+            : "El modelo planifica antes de dibujar: mejor para texto, varias referencias y composiciones difíciles."
+    }
+
     static func shortResolution(_ value: String) -> String {
         let full = ImageModel.resolutionLabel(value)
         return full.components(separatedBy: " · ").first ?? full
@@ -241,16 +253,24 @@ private struct ImageSettingsPopover: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            SafetyToleranceControl(
-                value: $state.imageParams.safety,
-                range: SafetyTolerance.range(for: model.endpoint)
-            )
+            if model.supportsSafetyTolerance {
+                SafetyToleranceControl(
+                    value: $state.imageParams.safety,
+                    range: SafetyTolerance.range(for: model.endpoint)
+                )
+            }
+
+            TransparentBackgroundControl(model: model, isOn: $state.imageParams.transparentBackground)
 
             SeedControl(model: model, seed: $state.imageParams.seed, steps: $state.imageParams.steps)
 
-            ExactSizeControl(model: model, width: $state.imageParams.width, height: $state.imageParams.height)
+            if model.supportsExactSize {
+                ExactSizeControl(model: model, width: $state.imageParams.width, height: $state.imageParams.height)
+            }
 
-            Text(model.seedNote)
+            Text(model.isGoogle
+                 ? "Nano Banana 3 no tiene semilla, tolerancia de seguridad ni tamaño exacto: cada petición da un resultado distinto y Google aplica sus propios filtros. Todas las imágenes llevan la marca invisible SynthID."
+                 : model.seedNote)
                 .font(.ui(size: 11))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)

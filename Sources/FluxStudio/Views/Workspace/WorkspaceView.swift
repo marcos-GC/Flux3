@@ -401,7 +401,7 @@ private struct ImageCaption: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .help(record?.prompt ?? url.path)
-                Text([record.map { ToolNames.display($0.model) }, record?.cost.map { "\(formatCredits($0)) créditos" }]
+                Text([record.map { ToolNames.display($0.model) }, record?.cost.map { formatCost($0, endpoint: record?.endpoint) }]
                     .compactMap { $0 }.joined(separator: " · "))
                     .font(.ui(size: 10))
                     .foregroundStyle(Theme.textSecondary)
@@ -801,9 +801,9 @@ private struct EmptyStage: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Icon(settings.hasAPIKey ? "sparkles" : "key", size: 30, weight: .light)
+            Icon(settings.hasImageKey ? "sparkles" : "key", size: 30, weight: .light)
                 .foregroundStyle(Theme.textSecondary)
-            if settings.hasAPIKey {
+            if settings.hasImageKey {
                 Text("Describe una imagen abajo para empezar")
                     .font(.ui(size: 15, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
@@ -811,10 +811,14 @@ private struct EmptyStage: View {
                     .font(.ui(size: 12))
                     .foregroundStyle(Theme.textSecondary)
             } else {
-                Text("Falta un paso: tu API key de Black Forest Labs")
+                Text(state.imageModel.isGoogle
+                     ? "Falta un paso: tu API key de Google para Nano Banana"
+                     : "Falta un paso: tu API key de Black Forest Labs")
                     .font(.ui(size: 15, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
-                Text("Se crea en dashboard.bfl.ai → API Keys y se guarda en el Llavero de tu Mac. Sin ella no se puede generar.")
+                Text(state.imageModel.isGoogle
+                     ? "Se crea en Google AI Studio (aistudio.google.com/apikey) y se guarda en el Llavero de tu Mac. Si prefieres FLUX, cambia de motor arriba a la izquierda."
+                     : "Se crea en dashboard.bfl.ai → API Keys y se guarda en el Llavero de tu Mac. Sin ella no se puede generar.")
                     .font(.ui(size: 12))
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)

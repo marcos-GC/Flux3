@@ -7,6 +7,7 @@ enum KeychainService {
     static let bflAccount = "bfl-api-key"
     static let anthropicAccount = "anthropic-api-key"
     static let falAccount = "fal-api-key"
+    static let googleAccount = "google-api-key"
 
     struct KeychainError: LocalizedError {
         let status: OSStatus
@@ -31,6 +32,7 @@ enum KeychainService {
         switch account {
         case anthropicAccount: query[kSecAttrLabel as String] = "FLUX Studio · API key de Anthropic"
         case falAccount: query[kSecAttrLabel as String] = "FLUX Studio · API key de fal.ai"
+        case googleAccount: query[kSecAttrLabel as String] = "FLUX Studio · API key de Google (Gemini)"
         default: query[kSecAttrLabel as String] = "FLUX Studio · API key de BFL"
         }
         let status = SecItemAdd(query as CFDictionary, nil)

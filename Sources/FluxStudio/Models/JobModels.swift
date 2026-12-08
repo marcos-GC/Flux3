@@ -113,6 +113,10 @@ struct ImageParams {
     /// Tamaño exacto en píxeles (manda sobre proporción y resolución). nil = no se usa.
     var width: Int?
     var height: Int?
+    /// Fondo transparente (solo Nano Banana 3).
+    var transparentBackground = false
+    /// Consulta en internet que había con FLUX antes de pasar a Nano Banana 3.
+    private var groundingBeforeGoogle: GroundingMode?
 
     init(model: ImageModel = .default) {
         resolution = model.defaultResolution
@@ -124,12 +128,29 @@ struct ImageParams {
         aspectRatio = model.convertAspectRatio(aspectRatio)
         resolution = model.convertResolution(resolution)
         if !model.supportsGroundingModes, grounding == .force { grounding = .auto }
+        if model.isGoogle {
+            // En Nano Banana 3 la búsqueda empieza apagada (añade espera); al volver a FLUX se recupera.
+            if groundingBeforeGoogle == nil {
+                groundingBeforeGoogle = grounding
+                grounding = .off
+            }
+        } else if let saved = groundingBeforeGoogle {
+            grounding = saved
+            groundingBeforeGoogle = nil
+        }
         safety = SafetyTolerance.clamp(safety, for: model.endpoint)
+        if !model.supportsTransparentBackground { transparentBackground = false }
+        if !model.supportsExactSize {
+            width = nil
+            height = nil
+        }
     }
 
     func options(outputFormat: ToolOutputFormat) -> FluxImageOptions {
-        FluxImageOptions(aspectRatio: aspectRatio, resolution: resolution, safetyTolerance: safety,
-                         grounding: grounding, quality: quality, outputFormat: outputFormat,
-                         width: width, height: height, seed: seed, steps: steps)
+        var options = FluxImageOptions(aspectRatio: aspectRatio, resolution: resolution, safetyTolerance: safety,
+                                       grounding: grounding, quality: quality, outputFormat: outputFormat,
+                                       width: width, height: height, seed: seed, steps: steps)
+        options.transparentBackground = transparentBackground
+        return options
     }
 }

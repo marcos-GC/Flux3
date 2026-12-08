@@ -1,4 +1,5 @@
 import AppKit
+import FluxCore
 import SwiftUI
 
 @main
@@ -44,6 +45,7 @@ struct FluxStudioApp: App {
                         ForEach(group.tools) { tool in
                             Button(tool.title) { state.selectTool(tool) }
                                 .keyboardShortcut(KeyEquivalent(Character(String(tool.shortcutNumber))), modifiers: .command)
+                                .disabled(state.imageModel.isGoogle && !tool.worksWithNanoBanana)
                         }
                     }
                 }

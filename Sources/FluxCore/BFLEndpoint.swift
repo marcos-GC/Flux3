@@ -1,10 +1,13 @@
 import Foundation
 
-/// Endpoints de BFL que usa la app.
+/// Endpoints de BFL que usa la app. `nanoBanana3` no es de BFL: es el modelo de imagen de Google
+/// (API de Gemini), que se trata como un endpoint más para que resultados, historial y «Reutilizar»
+/// funcionen igual. Sus peticiones las envía `GoogleClient`, no `BFLClient`.
 public enum BFLEndpoint: String, CaseIterable, Codable, Sendable {
     case flux3Image
     case flux31Image
     case flux3ImageKlein
+    case nanoBanana3
     case flux3Video
     case videoEdit
     case videoUpscale
@@ -18,6 +21,7 @@ public enum BFLEndpoint: String, CaseIterable, Codable, Sendable {
         case .flux3Image: return "v1/flux-3-image"
         case .flux31Image: return "v1/flux-3.1-image"
         case .flux3ImageKlein: return "v1/flux-3-image-klein"
+        case .nanoBanana3: return "google/gemini-nano-banana-3"
         case .flux3Video: return "v1/flux-3-video"
         case .videoEdit: return "v1/flux-tools/video-edit-v1"
         case .videoUpscale: return "v1/flux-tools/video-upscale-v1"
@@ -33,6 +37,7 @@ public enum BFLEndpoint: String, CaseIterable, Codable, Sendable {
         case .flux3Image: return "FLUX 3 Image"
         case .flux31Image: return "FLUX 3.1 Image"
         case .flux3ImageKlein: return "FLUX 3 Image Klein"
+        case .nanoBanana3: return "Nano Banana 3"
         case .flux3Video: return "FLUX 3 Video"
         case .videoEdit: return "FLUX Video Edit"
         case .videoUpscale: return "FLUX Video Upscale"
@@ -49,6 +54,7 @@ public enum BFLEndpoint: String, CaseIterable, Codable, Sendable {
         case .flux3Image: return "flux3-image"
         case .flux31Image: return "flux31-image"
         case .flux3ImageKlein: return "flux3-klein"
+        case .nanoBanana3: return "nano-banana-3"
         case .flux3Video: return "flux3-video"
         case .videoEdit: return "video-edit"
         case .videoUpscale: return "video-upscale"
@@ -67,6 +73,9 @@ public enum BFLEndpoint: String, CaseIterable, Codable, Sendable {
     public var pollTimeout: TimeInterval {
         isVideo ? 90 * 60 : 15 * 60
     }
+
+    /// Lo sirve Google (API de Gemini) en vez de BFL.
+    public var isGoogle: Bool { self == .nanoBanana3 }
 
     public var isVideo: Bool {
         switch self {

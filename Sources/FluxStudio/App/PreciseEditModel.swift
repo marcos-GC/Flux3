@@ -324,6 +324,8 @@ final class PreciseEditModel: ObservableObject {
             resolution = newModel.convertResolution(resolution, forEdit: true)
         }
         if !newModel.supportsGroundingModes, grounding == .force { grounding = .auto }
+        // En Nano Banana 3 la búsqueda empieza apagada: añade espera y casi nunca hace falta al editar.
+        if newModel.isGoogle { grounding = .off }
         safety = SafetyTolerance.clamp(safety, for: newModel.endpoint)
         // La franja gris de la máscara de FLUX 3.1 va más estrecha que el pegado de FLUX 3.
         if newModel.supportsMask { feather = min(feather, 30) }
@@ -736,13 +738,14 @@ final class PreciseEditModel: ObservableObject {
         }
         guard !referencesBusy else { return }
         // La clave se lee del Llavero fuera del hilo principal (la primera vez macOS pregunta).
-        guard state.settings.keyLoaded(.bfl) else {
-            state.settings.loadKey(.bfl) { [weak self] in self?.generate(using: state) }
+        let account = state.settings.keyAccount(for: model.endpoint)
+        guard state.settings.keyLoaded(account) else {
+            state.settings.loadKey(account) { [weak self] in self?.generate(using: state) }
             return
         }
-        let client: BFLClient
+        let client: SettingsStore.JobClient
         do {
-            client = try state.settings.makeClient()
+            client = try state.settings.makeJobClient(for: model.endpoint)
         } catch {
             state.alert = AppAlert(title: "Falta la API key", message: error.localizedDescription, opensSettings: true)
             return
@@ -765,8 +768,9 @@ final class PreciseEditModel: ObservableObject {
         let grow = Int(grow), feather = Int(feather)
         let sendsMask = painting && model.supportsMask
         var transform: AppState.JobTransform?
-        if painting && !model.supportsMask {
-            // Sin máscara (FLUX 3 y Klein): del resultado solo se pega lo pintado sobre la foto original.
+        if painting && (!model.supportsMask || model.pastesMaskedResult) {
+            // Sin máscara (FLUX 3 y Klein), o con un modelo que regenera toda la imagen aunque lleve
+            // máscara (Nano Banana 3): del resultado solo se pega lo pintado sobre la foto original.
             let format = state.settings.imageOutputFormat
             let originalURL = version.fileURL
             transform = { (generated: Data) async throws -> (data: Data, mimeType: String) in
@@ -801,8 +805,10 @@ final class PreciseEditModel: ObservableObject {
                 }
             }
             do {
+                // Nano Banana 3 no acepta máscaras de más de 2K: la imagen se envía a ese tamaño como mucho.
+                let maxDimension = sendsMask ? model.maxMaskedImageDimension : ImageEncoder.defaultMaxDimension
                 let base = try await Task.detached(priority: .userInitiated) {
-                    try ImageEncoder.encode(fileURL: sourceURL)
+                    try ImageEncoder.encode(fileURL: sourceURL, maxDimension: maxDimension)
                 }.value
                 // La máscara, al tamaño exacto de la imagen que se envía (misma proporción que la imagen 1).
                 var mask: String?
@@ -855,6 +861,83 @@ final class PreciseEditModel: ObservableObject {
             } catch is CancellationError {
             } catch {
                 state.alert = AppAlert(title: "No se ha podido editar", message: error.localizedDescription)
+            }
+        }
+        generationTasks[requestID] = (mySession, task)
+    }
+
+    // MARK: - Escalar (Nano Banana 3)
+
+    /// Tamaños a los que se puede escalar la imagen abierta (vacío si no se puede o el motor no escala).
+    var upscaleSizes: [String] {
+        guard model.supportsUpscale, let size = current?.pixelSize else { return [] }
+        return NanoBananaUpscale.availableSizes(width: Int(size.width), height: Int(size.height))
+    }
+
+    /// Por qué «Escalar» está desactivado, o nil si se puede usar.
+    var upscaleDisabledReason: String? {
+        guard model.supportsUpscale else { return "Escalar funciona con Nano Banana 3: cambia de motor arriba a la izquierda." }
+        guard let size = current?.pixelSize else { return "Abre una imagen para escalarla." }
+        return NanoBananaUpscale.unavailableReason(width: Int(size.width), height: Int(size.height))
+    }
+
+    /// Sube la imagen abierta a 2K, 4K u 8K sin cambiar su contenido. El resultado es una versión más.
+    func upscale(to size: String, using state: AppState) {
+        guard let version = current, model.supportsUpscale else { return }
+        let account = state.settings.keyAccount(for: model.endpoint)
+        guard state.settings.keyLoaded(account) else {
+            state.settings.loadKey(account) { [weak self] in self?.upscale(to: size, using: state) }
+            return
+        }
+        let client: SettingsStore.JobClient
+        do {
+            client = try state.settings.makeJobClient(for: model.endpoint)
+        } catch {
+            state.alert = AppAlert(title: "Falta la API key", message: error.localizedDescription, opensSettings: true)
+            return
+        }
+        let endpoint = model.endpoint
+        let format = state.settings.imageOutputFormat
+        let parentIndex = currentIndex
+        let sourceURL = version.fileURL
+        let requestID = UUID()
+        let mySession = session
+        let title = "Escalar a \(size)"
+
+        runningCount += 1
+        statusText = "Preparando imagen"
+        let task = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                self.generationTasks[requestID] = nil
+                if self.session == mySession {
+                    self.runningCount = max(0, self.runningCount - 1)
+                    if self.runningCount == 0 { self.statusText = "" }
+                }
+            }
+            do {
+                let base = try await Task.detached(priority: .userInitiated) {
+                    try ImageEncoder.encode(fileURL: sourceURL, maxDimension: NanoBananaUpscale.maxInputDimension)
+                }.value
+                let body = FluxImageRequest.nanoBanana(.upscale(image: base.base64, imageSize: size, outputFormat: format))
+                let parameters = (try? JSONValue(encoding: body))?.strippingLargeStrings() ?? .null
+                if self.session == mySession { self.statusText = "Escalando a \(size)" }
+                let output = try await state.runJob(
+                    client: client, endpoint: endpoint, body: body,
+                    modelName: "Escalar", prefix: "upscale", index: 0,
+                    prompt: title, sentPrompt: "", parameters: parameters, referenceCount: 0,
+                    source: sourceURL, group: requestID, transform: nil
+                ) { [weak self] phase, _, _ in
+                    guard let self, self.session == mySession, case .downloading = phase else { return }
+                    self.statusText = "Guardando"
+                }
+                guard self.session == mySession else { return }
+                self.appendVersion(from: output, parent: parentIndex,
+                                   select: state.focusedURL == output.stored.fileURL)
+            } catch is CancellationError {
+            } catch is ReportedJobError {
+            } catch {
+                state.alert = AppAlert(title: "No se ha podido escalar", message: error.localizedDescription)
             }
         }
         generationTasks[requestID] = (mySession, task)

@@ -1022,6 +1022,23 @@ private struct CollageToolbar: View {
             .help("Proyecto: \(model.projectName.isEmpty ? "collage sin guardar" : "«\(model.projectName)»"). Se guarda solo en «Collages/Proyectos», dentro de la carpeta de salida. Desde aquí puedes renombrarlo, abrir otro o empezar uno nuevo.")
             divider
             ToolIconButton(icon: "photo.badge.plus", help: "Añadir objetos") { model.add(chooseImages()) }
+            if state.imageModel.isGoogle {
+                // Con Nano Banana elegido, la separación automática tiene su propio botón.
+                ToolIconButton(icon: AppIcon.nanoBanana, label: "Capas",
+                               help: model.cleaningBase
+                                   ? "Capas con Nano Banana: espera a que termine de limpiarse la base"
+                                   : "Capas con Nano Banana 3: separa la foto base en un fondo reconstruido y una capa por objeto, cada una en su sitio, para moverlas y retocarlas por separado. Se abre la barra con el coste antes de enviar nada.",
+                               isActive: model.split != nil && model.splitEngine.isGoogle) {
+                    if model.split != nil {
+                        model.cancelSplit()
+                    } else {
+                        compareImage = nil
+                        viewer.cancelCrop()
+                        model.beginSplit(nanoBanana: true)
+                    }
+                }
+                .disabled(!model.canSplit && model.split == nil)
+            }
             ToolIconButton(icon: "square.on.square.dashed",
                            help: model.cleaningBase
                                ? "Separar en capas: espera a que termine de limpiarse la base"
@@ -1231,7 +1248,7 @@ private struct CollageBar: View {
 
                 if !runner.isRunning {
                     CostHint(tool: "Collage", count: model.count,
-                             known: model.model.kleinPrice(resolution: model.resolution).map { $0 * 100 },
+                             known: model.model.knownPrice(resolution: model.resolution).map { $0 * 100 },
                              usesImageModel: true)
                 }
                 if runner.isRunning {
@@ -1460,13 +1477,20 @@ private struct CollageSplitBar: View {
             // Alto fijo suficiente para los controles del pincel: la barra no salta al aparecer.
             .frame(minHeight: 34)
 
-            if layerize, settings.hasFalKey {
-                Label {
-                    Text("\(model.splitEngine.displayName) regenera las capas y el fondo: pueden no coincidir con tu foto original (texturas, textos, caras). SAM 3 conserva los píxeles originales.")
-                } icon: { Icon.image("exclamationmark.triangle", size: 11) }
-                    .font(.ui(size: 11))
-                    .foregroundStyle(Theme.danger)
-                    .fixedSize(horizontal: false, vertical: true)
+            if layerize, model.hasSplitEngineKey {
+                if model.splitEngine.isGoogle {
+                    Label("Nano Banana 3 devuelve el fondo ya reconstruido y cada objeto en su capa, colocado en su sitio y con lo que quedaba tapado redibujado. Como lo vuelve a dibujar, texturas, textos pequeños o caras pueden variar un poco; tu foto original queda guardada como fondo oculto.",
+                          systemImage: "info.circle")
+                        .font(.ui(size: 11))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Label("\(model.splitEngine.displayName) regenera las capas y el fondo: pueden no coincidir con tu foto original (texturas, textos, caras). SAM 3 conserva los píxeles originales.",
+                          systemImage: "exclamationmark.triangle")
+                        .font(.ui(size: 11))
+                        .foregroundStyle(Theme.danger)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             HStack(spacing: 8) {
@@ -1482,7 +1506,7 @@ private struct CollageSplitBar: View {
                 .labelsHidden()
                 .frame(width: 270)
                 .disabled(busy)
-                .help("Elegir: clic en los objetos que la app ha detectado o, con la API key de fal.ai, en cualquier mueble para que SAM 3 lo recorte · Pintar: marca a mano, con pincel o polígono, un objeto que no se detecta (p. ej. un mueble dentro de una estancia) · Texto: escribe qué separar y lo busca un modelo de fal.ai (necesita su API key)")
+                .help("Elegir: clic en los objetos que la app ha detectado o, con la API key de fal.ai, en cualquier mueble para que SAM 3 lo recorte · Pintar: marca a mano, con pincel o polígono, un objeto que no se detecta (p. ej. un mueble dentro de una estancia) · Texto: separación automática con Nano Banana 3 (clave de Google) o con un modelo de fal.ai (su clave); puedes escribir qué separar")
 
                 if session.mode == .paint {
                     Button { model.addPaintedObject() } label: {
@@ -1511,11 +1535,11 @@ private struct CollageSplitBar: View {
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)
                     // Con una petición en marcha solo se ofrece pararla (dos botones rojos juntos confunden).
-                    Button("Parar la búsqueda") { model.cancelTextSplit() }
+                    Button(model.splitEngine.isGoogle ? "Parar" : "Parar la búsqueda") { model.cancelTextSplit() }
                         .buttonStyle(.plain)
                         .font(.ui(size: 12, weight: .medium))
                         .foregroundStyle(Theme.danger)
-                        .help("Cancela la petición a fal.ai y sigue en «Separar en capas». Si fal.ai ya la había empezado, puede cobrarla.")
+                        .help("Cancela la petición y sigue en «Separar en capas». Si \(model.splitEngine.isGoogle ? "Google" : "fal.ai") ya la había empezado, puede cobrarla.")
                 } else {
                     costText(session: session, layerize: layerize)
                     Button("Salir") { model.cancelSplit() }
@@ -1526,7 +1550,7 @@ private struct CollageSplitBar: View {
                 }
 
                 if layerize {
-                    actionButton("Separar con Seedream", enabled: model.canRunTextSplit,
+                    actionButton(model.splitEngine.isGoogle ? "Separar en capas" : "Separar con Seedream", enabled: model.canRunTextSplit,
                                  help: "Envía la foto base a \(model.splitEngine.displayName) y aplica lo que devuelve: un fondo reconstruido y una capa por elemento (⌘↩). Se deshace con ⌘Z.") {
                         model.runTextSplit(state: state)
                     }
@@ -1543,10 +1567,12 @@ private struct CollageSplitBar: View {
     /// Campo de texto, motor y «Buscar» (o la explicación si falta la clave de fal.ai).
     @ViewBuilder
     private func textControls(busy: Bool) -> some View {
-        if !settings.hasFalKey {
+        if !model.hasSplitEngineKey {
             Icon("key", size: 13)
                 .foregroundStyle(Theme.textSecondary)
-            Text("La selección por texto usa fal.ai y necesita su API key. Mientras tanto puedes separar con «Elegir» y «Pintar».")
+            Text(model.splitEngine.isGoogle
+                 ? "Separar con Nano Banana 3 necesita la API key de Google (Gemini). Mientras tanto puedes separar con «Elegir» y «Pintar»."
+                 : "\(model.splitEngine.displayName) es de fal.ai y necesita su API key. Mientras tanto puedes separar con «Elegir» y «Pintar»\(settings.hasGoogleKey ? ", o cambiar el motor a Nano Banana 3" : "").")
                 .font(.ui(size: 12))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1555,6 +1581,10 @@ private struct CollageSplitBar: View {
                 .font(.ui(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.textPrimary)
                 .underline()
+            if settings.hasFalKey || settings.hasGoogleKey {
+                // Hay clave para otro motor: que se pueda cambiar sin salir.
+                enginePicker(busy: busy)
+            }
         } else {
             TextField(textPlaceholder, text: $model.splitPrompt)
                 .textFieldStyle(.plain)
@@ -1562,13 +1592,12 @@ private struct CollageSplitBar: View {
                 .padding(.horizontal, 6)
                 .disabled(busy)
                 .onSubmit { model.runTextSplit(state: state) }
-                .help(model.splitEngine == .qwenLayered
+                .help(model.splitEngine.isGoogle
+                      ? "Opcional: escribe los objetos que quieres como capas, separados por comas («sofá, alfombra, mesa de centro»). Sin texto, Nano Banana 3 elige los principales (hasta 8)."
+                      : model.splitEngine == .qwenLayered
                       ? "Con Qwen el texto es opcional: describe la foto si quieres orientar qué separa («living room with sofa, coffee table and armchair»). Sin texto, separa los elementos principales él solo."
                       : "Con SAM 3, separa los objetos con comas o «y»: se hace una búsqueda por cada uno. Los nombres cortos y en inglés («lamp», «wooden table») suelen funcionar mejor.")
-            ChipPicker(icon: "cpu", title: "Motor", options: SeparationEngine.allCases,
-                       selection: $model.splitEngine, label: { $0.displayName })
-                .disabled(busy)
-                .help("SAM 3: busca los objetos que escribas y conserva sus píxeles originales; la base se limpia con Borrar. Qwen Layered: separa él solo los objetos principales en capas, también con tus píxeles originales (usa su contorno, no su dibujo, que sale a baja resolución). Seedream Layerize: el modelo devuelve el fondo reconstruido y las capas, todo regenerado.")
+            enginePicker(busy: busy)
             if model.splitEngine == .qwenLayered {
                 ChipPicker(icon: "square.3.layers.3d", title: "Capas", options: Array(LayerSeparation.qwenLayerRange),
                            selection: $model.qwenLayers, label: { "\($0 - 1) objetos" })
@@ -1588,8 +1617,17 @@ private struct CollageSplitBar: View {
         }
     }
 
+    /// Motor de la separación automática: Nano Banana 3 (Google) o los de fal.ai.
+    private func enginePicker(busy: Bool) -> some View {
+        ChipPicker(icon: model.splitEngine.isGoogle ? AppIcon.nanoBanana : "cpu", title: "Motor",
+                   options: SeparationEngine.allCases, selection: $model.splitEngine, label: { $0.displayName })
+            .disabled(busy)
+            .help("Nano Banana 3 (Google): separa él solo, devuelve el fondo reconstruido y cada objeto en su capa, redibujando lo tapado. SAM 3: busca los objetos que escribas y conserva sus píxeles originales; la base se limpia con Borrar. Qwen Layered: separa él solo los objetos principales en capas, también con tus píxeles originales (usa su contorno, no su dibujo, que sale a baja resolución). Seedream Layerize: el modelo devuelve el fondo reconstruido y las capas, todo regenerado.")
+    }
+
     private var textPlaceholder: String {
         switch model.splitEngine {
+        case .nanoBanana: return "Qué separar (opcional): sofá, alfombra, mesa de centro…"
         case .sam3: return "Nombres cortos, separados por comas: mesa, lámpara, butaca…"
         case .qwenLayered: return "Descripción de la foto (opcional): salón con sofá, mesa y butaca…"
         case .seedreamPro, .seedream55: return "Qué separar (opcional): la mesa y la lámpara…"
@@ -1599,8 +1637,14 @@ private struct CollageSplitBar: View {
     /// Coste aproximado de lo que se va a lanzar.
     @ViewBuilder
     private func costText(session: SplitSession, layerize: Bool) -> some View {
-        let fal = settings.hasFalKey ? model.splitCost : nil
-        if layerize, let fal {
+        let fal = model.hasSplitEngineKey ? model.splitCost : nil
+        if layerize, let fal, model.splitEngine.isGoogle {
+            Text("Google: \(fal.text), según las capas · 1–2 min")
+                .font(.ui(size: 11))
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+                .help("Nano Banana 3 cobra cada capa como una imagen (unos 0,03 $ a 1K y 0,05 $ a 2K) más su razonamiento. No se sabe de antemano cuántas capas saldrán: el intervalo va de 2 a 8 objetos. El importe exacto aparece al terminar. No hace falta Borrar: el fondo limpio lo devuelve el modelo.")
+        } else if layerize, let fal {
             Text("fal.ai: \(fal.text), según las capas")
                 .font(.ui(size: 11))
                 .foregroundStyle(Theme.textSecondary)
@@ -1811,11 +1855,11 @@ private struct CollageInpaintBar: View {
                     .font(.ui(size: 11))
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(2)
-                    .help("Las demás capas no se envían ni se tocan. Con FLUX 3.1 la zona va como máscara; con FLUX 3 y Klein se señala su caja en el prompt. En los dos casos, lo de fuera de la zona pintada queda idéntico.")
+                    .help("Las demás capas no se envían ni se tocan. Con FLUX 3.1 y Nano Banana 3 la zona va como máscara; con FLUX 3 y Klein se señala su caja en el prompt. En todos los casos, lo de fuera de la zona pintada queda idéntico.")
 
                 Spacer(minLength: 8)
 
-                CostHint(tool: "Inpaint", known: model.model.kleinPrice(resolution: "1k").map { $0 * 100 },
+                CostHint(tool: "Inpaint", known: model.model.knownPrice(resolution: "1k").map { $0 * 100 },
                          usesImageModel: true)
 
                 Button("Cancelar") { model.cancelInpaint() }

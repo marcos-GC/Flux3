@@ -70,17 +70,18 @@ final class ToolRunner: ObservableObject {
         prepare: @escaping @MainActor () async throws -> Body
     ) {
         // La clave se lee del Llavero fuera del hilo principal (la primera vez macOS pregunta).
-        guard state.settings.keyLoaded(.bfl) else {
-            state.settings.loadKey(.bfl) { [weak self] in
+        let account = state.settings.keyAccount(for: endpoint)
+        guard state.settings.keyLoaded(account) else {
+            state.settings.loadKey(account) { [weak self] in
                 self?.run(state: state, endpoint: endpoint, modelName: modelName, prompt: prompt,
                           referenceCount: referenceCount, source: source, sentPrompt: sentPrompt, prefix: prefix,
                           transform: transform, onDone: onDone, onFail: onFail, prepare: prepare)
             }
             return
         }
-        let client: BFLClient
+        let client: SettingsStore.JobClient
         do {
-            client = try state.settings.makeClient()
+            client = try state.settings.makeJobClient(for: endpoint)
         } catch {
             state.alert = AppAlert(title: "Falta la API key", message: error.localizedDescription, opensSettings: true)
             onFail?(.missingKey)
