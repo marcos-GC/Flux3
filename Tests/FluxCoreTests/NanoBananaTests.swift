@@ -151,7 +151,8 @@ final class NanoBananaTests: XCTestCase {
         XCTAssertNotNil(response.images[0].data)
         XCTAssertEqual(response.text, "[{\"name\":\"Fondo\"}]", "el resumen del razonamiento no cuenta como texto")
         // 1285 × 1,5 + (260 de texto + 1000 de razonamiento) × 7,5 + 2240 × 30, en millonésimas de dólar.
-        XCTAssertEqual(response.usage.dollars, (1285 * 1.5 + 1260 * 7.5 + 2240 * 30) / 1_000_000, accuracy: 1e-9)
+        let expected: Double = (1285.0 * 1.5 + 1260.0 * 7.5 + 2240.0 * 30.0) / 1_000_000.0
+        XCTAssertEqual(response.usage.dollars, expected, accuracy: 1e-9)
     }
 
     func testResponseWithoutImagesThrows() {
