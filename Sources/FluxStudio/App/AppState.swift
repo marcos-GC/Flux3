@@ -173,10 +173,6 @@ final class AppState: ObservableObject {
     /// Resultados que han llegado sin seleccionarse (se marcan «Nuevo» en la tira).
     @Published private(set) var unseenResults: Set<URL> = []
     @Published var readyNotice: ReadyNotice?
-    /// Qué hacer con la imagen seleccionada al generar (selector de la caja del prompt; se recuerda).
-    @Published var focusedUse: FocusedImageUse = FocusedImageUse(rawValue: UserDefaults.standard.string(forKey: "focusedUse") ?? "") ?? .ignore {
-        didSet { UserDefaults.standard.set(focusedUse.rawValue, forKey: "focusedUse") }
-    }
     /// Confirmación de «Nuevo» cuando hay algo escrito.
     @Published var confirmNew = false
     /// Imágenes pegadas con ⌘V a la espera de elegir «Editar» o «Referencia».
@@ -345,11 +341,11 @@ final class AppState: ObservableObject {
         return url
     }
 
-    /// Botón de generar. Con una imagen seleccionada se hace lo elegido en la caja del prompt
-    /// (imagen nueva, editarla o usarla como referencia), sin preguntar.
+    /// Botón de generar: siempre una imagen nueva. La imagen seleccionada no se envía; para
+    /// cambiarla está «Editar» y para usarla de guía, el botón «Referencia».
     func requestGenerate() {
         guard canGenerate else { return }
-        generateImage(using: focusedImageForGenerate == nil ? .ignore : focusedUse)
+        generateImage(using: .ignore)
     }
 
     func generateImage(using use: FocusedImageUse) {
