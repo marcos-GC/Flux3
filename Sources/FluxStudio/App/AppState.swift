@@ -19,22 +19,21 @@ struct AppAlert: Identifiable, Equatable {
 
 /// Herramientas del Estudio: todas trabajan sobre la imagen seleccionada.
 enum WorkspaceTool: String, CaseIterable, Identifiable {
-    // El orden es el de la barra lateral y el de los atajos ⌘1…⌘9.
-    case generate, collage, video, edit, erase, outpaint, deblur, tryOn
+    // El orden es el de los atajos ⌘1…⌘8: primero las de la barra lateral, en su orden,
+    // y después los modos de Editar.
+    case generate, edit, collage, tryOn, video, erase, outpaint, deblur
 
     var id: String { rawValue }
 
     /// Grupos del menú Herramientas (todas, con su atajo ⌘1…⌘8).
     static let groups: [ToolGroup] = [
-        ToolGroup(title: "Crear", tools: [.generate, .collage, .video]),
-        ToolGroup(title: "Retocar", tools: [.edit, .erase, .outpaint, .deblur, .tryOn]),
+        ToolGroup(title: "Herramientas", tools: sidebarTools),
+        ToolGroup(title: "Modos de Editar", tools: [.erase, .outpaint, .deblur]),
     ]
 
-    /// Grupos de la barra lateral, más corta: Borrar, Ampliar y Enfocar viven dentro de Editar.
-    static let sidebarGroups: [ToolGroup] = [
-        ToolGroup(title: "Crear", tools: [.generate, .collage, .video]),
-        ToolGroup(title: "Retocar", tools: [.edit, .tryOn]),
-    ]
+    /// Barra lateral, de arriba abajo (tras «Nuevo»). Borrar, Ampliar y Enfocar viven dentro
+    /// de Editar.
+    static let sidebarTools: [WorkspaceTool] = [.generate, .edit, .collage, .tryOn, .video]
 
     /// Modos de Editar, en la barra estrecha de encima de la caja. Cada uno usa su propia API
     /// de BFL (Borrar, Ampliar y Enfocar son más baratas que editar con el modelo de imagen).

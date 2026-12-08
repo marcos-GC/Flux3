@@ -25,19 +25,16 @@ struct SidebarView: View {
             // Si la ventana es baja, las herramientas se desplazan en vez de salirse.
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(spacing: 4) {
-                    ForEach(WorkspaceTool.sidebarGroups) { group in
-                        SidebarGroupLabel(group.title)
-                        ForEach(group.tools) { tool in
-                            let reason = disabledReason(tool)
-                            SidebarItem(
-                                icon: tool.icon,
-                                title: tool.title,
-                                isSelected: state.mode == .generate && state.tool.sidebarTool == tool,
-                                disabled: reason != nil,
-                                help: reason.map { "\(tool.help). \($0)" } ?? "\(tool.help) (⌘\(tool.shortcutNumber))"
-                            ) {
-                                state.selectTool(tool)
-                            }
+                    ForEach(WorkspaceTool.sidebarTools) { tool in
+                        let reason = disabledReason(tool)
+                        SidebarItem(
+                            icon: tool.icon,
+                            title: tool.title,
+                            isSelected: state.mode == .generate && state.tool.sidebarTool == tool,
+                            disabled: reason != nil,
+                            help: reason.map { "\(tool.help). \($0)" } ?? "\(tool.help) (⌘\(tool.shortcutNumber))"
+                        ) {
+                            state.selectTool(tool)
                         }
                     }
                     Divider().frame(width: 40).padding(.vertical, 4)
