@@ -212,6 +212,9 @@ struct SplitCandidate: Identifiable, @unchecked Sendable {
     var isSelected: Bool
     /// Cómo se llamará su capa (lo que se escribió al buscarlo por texto); nil = «Objeto N».
     var label: String?
+    /// Clics con los que SAM 3 lo recortó en «Elegir» (vacío si no salió de un clic). Se guardan
+    /// para afinarlo: ⇧-clic añade una zona y ⌥-clic quita otra, con una petición nueva.
+    var clicks: [PickPoint] = []
 }
 
 /// Estado de «Separar en capas» mientras se eligen los objetos.
@@ -223,6 +226,8 @@ struct SplitSession {
     enum Mode: Hashable { case pick, paint, text }
     var mode: Mode = .pick
     var paints: Bool { mode == .paint }
+    /// El último objeto recortado con un clic (al que se suma lo que se marque con ⇧-clic).
+    var lastClickedID: UUID?
 
     var selectedCount: Int { candidates.filter(\.isSelected).count }
     var detectedCount: Int { candidates.filter { !$0.isManual }.count }
@@ -277,6 +282,8 @@ final class CollageModel: ObservableObject {
     /// Qué está haciendo la petición a fal.ai; nil = ninguna en marcha.
     @Published private(set) var splitStatus: String?
     private var splitTask: Task<Void, Never>?
+    /// La base ya preparada para SAM 3 en «Elegir» (se reutiliza en cada clic de la misma sesión).
+    private var pickUpload: (key: String, uri: String, width: Int, height: Int)?
     /// Modo de «Separar en capas» que se usó la última vez (se vuelve a abrir en él).
     private var lastSplitMode: SplitSession.Mode = .pick
     /// Limpieza de la base que ha fallado o se ha cancelado (para reintentarla).
@@ -1226,8 +1233,9 @@ extension CollageModel {
             guard split?.id == sessionID else { return }
             split?.candidates.insert(contentsOf: found, at: 0)
             split?.isDetecting = false
-            // Sin nada detectado (pasa con muebles dentro de una estancia), directamente a pintar.
-            if found.isEmpty, split?.mode == .pick { split?.mode = .paint }
+            // Sin nada detectado (pasa con muebles dentro de una estancia): con la clave de fal.ai se
+            // sigue en «Elegir», donde un clic recorta el objeto con SAM 3; sin ella, a pintar.
+            if found.isEmpty, split?.mode == .pick, !settings.hasFalKey { split?.mode = .paint }
         }
     }
 
@@ -1503,6 +1511,119 @@ extension CollageModel {
         splitStatus = nil
     }
 
+    /// Coste de cada clic que recorta con SAM 3 en «Elegir».
+    var pickClickCost: Double { LayerSeparation.sam3PerRequest }
+
+    /// Un clic en «Elegir» (u, v normalizados sobre la base). Sobre un objeto ya resaltado lo marca
+    /// o lo desmarca, gratis. Fuera de ellos, con la clave de fal.ai, SAM 3 recorta lo que hay bajo
+    /// el clic y lo deja elegido. ⇧-clic suma esa zona al último objeto recortado; ⌥-clic sobre un
+    /// objeto recortado con clics le quita la zona, y sobre uno detectado por macOS lo descarta.
+    func pick(u: Double, v: Double, adding: Bool, removing: Bool, state: AppState) {
+        guard let session = split, splitStatus == nil else { return }
+        let hit = splitCandidate(u: u, v: v)
+        let point = PickPoint(u: u, v: v, positive: !removing)
+        if removing {
+            guard let hit, let target = session.candidates.first(where: { $0.id == hit }) else { return }
+            if target.clicks.isEmpty {
+                // Detectado por macOS (o pintado): no se puede afinar con clics, se descarta. Así un
+                // bloque que tapa varios muebles deja de interceptar los clics y SAM 3 llega a ellos.
+                removeSplitCandidate(hit)
+            } else {
+                runPointSplit(points: target.clicks + [point], replacing: hit, state: state)
+            }
+            return
+        }
+        if adding, let last = session.lastClickedID,
+           let target = session.candidates.first(where: { $0.id == last }) {
+            // Sobre el propio objeto no hay nada que sumar.
+            if hit != last { runPointSplit(points: target.clicks + [point], replacing: last, state: state) }
+            return
+        }
+        if let hit {
+            toggleSplitCandidate(hit)
+            return
+        }
+        guard settings.hasFalKey else { return }
+        runPointSplit(points: [point], replacing: nil, state: state)
+    }
+
+    /// Recorta con SAM 3 el objeto señalado por `points`. Con `replacing`, el resultado sustituye a
+    /// ese objeto (afinarlo con ⇧/⌥); si no, entra como objeto nuevo ya elegido.
+    private func runPointSplit(points: [PickPoint], replacing: UUID?, state: AppState) {
+        guard let base, let session = split, splitStatus == nil, settings.hasFalKey, !points.isEmpty else { return }
+        guard settings.keyLoaded(.fal) else {
+            settings.loadKey(.fal) { [weak self] in self?.runPointSplit(points: points, replacing: replacing, state: state) }
+            return
+        }
+        let client: FalClient
+        do {
+            client = try settings.makeFalClient()
+        } catch {
+            state.alert = AppAlert(title: "Falta la API key de fal.ai", message: error.localizedDescription, opensSettings: true)
+            return
+        }
+        let image = base.cgImage
+        let width = image.width, height = image.height
+        let sessionID = session.id
+        let uploadKey = "\(sessionID.uuidString)-\(base.fileName)"
+        let cached = pickUpload?.key == uploadKey ? pickUpload : nil
+        splitStatus = cached == nil ? "Preparando imagen" : "Recortando con SAM 3"
+        if state.alert?.title == Self.sam3EmptyTitle { state.alert = nil }
+        splitTask = Task {
+            do {
+                let upload: (uri: String, width: Int, height: Int)
+                if let cached {
+                    upload = (cached.uri, cached.width, cached.height)
+                } else {
+                    upload = try await Task.detached(priority: .userInitiated) { try Self.falImageUpload(image) }.value
+                    pickUpload = (uploadKey, upload.uri, upload.width, upload.height)
+                }
+                try Task.checkCancellation()
+                splitStatus = "Recortando con SAM 3"
+                let request = Sam3PointRequest(imageURL: upload.uri, points: points, width: upload.width, height: upload.height)
+                let response = try await client.run(.sam3Image, body: request, as: Sam3Response.self)
+                var candidate: SplitCandidate?
+                if let first = response.masks.first, let url = URL(string: first.url) {
+                    let data = try await client.download(url)
+                    candidate = await Task.detached(priority: .userInitiated) {
+                        Self.candidate(fromMaskData: data, width: width, height: height, label: nil)
+                    }.value
+                }
+                // La petición ya está hecha (y cobrada), se use o no.
+                state.addFalSpend(pickClickCost)
+                try Task.checkCancellation()
+                guard split?.id == sessionID else { return }
+                splitStatus = nil
+                guard var found = candidate else {
+                    state.alert = AppAlert(
+                        title: Self.sam3EmptyTitle,
+                        message: "No hay ningún objeto claro bajo el clic. Prueba a hacer clic más en el centro del mueble, o márcalo a mano con «Pintar»."
+                    )
+                    return
+                }
+                found.clicks = points
+                found.isSelected = true
+                if let replacing, let index = split?.candidates.firstIndex(where: { $0.id == replacing }) {
+                    found.label = split?.candidates[index].label
+                    split?.candidates[index] = found
+                } else {
+                    split?.candidates.append(found)
+                }
+                split?.lastClickedID = found.id
+            } catch is CancellationError {
+                if split?.id == sessionID { splitStatus = nil }
+            } catch {
+                if split?.id == sessionID { splitStatus = nil }
+                var needsKey = false
+                if let falError = error as? FalError, case .http(let status, _) = falError {
+                    needsKey = status == 401 || status == 403
+                }
+                state.alert = AppAlert(title: "No se ha podido recortar con SAM 3",
+                                       message: error.localizedDescription, opensSettings: needsKey)
+            }
+        }
+    }
+
     /// Selección por texto. Con SAM 3, cada objeto escrito se busca por separado y sus máscaras
     /// entran como objetos ya elegidos (después se separa igual que al marcarlos a mano). Con
     /// Seedream Layerize, el modelo devuelve la base reconstruida y las capas, y se aplican tal cual.
@@ -1608,9 +1729,14 @@ extension CollageModel {
 
     /// La base como `data:` URI (lado largo ≤ 2560 px; JPEG, o PNG si tiene transparencia).
     nonisolated static func falImageURI(_ image: CGImage) throws -> String {
+        try falImageUpload(image).uri
+    }
+
+    /// Lo mismo, con el tamaño en píxeles de la imagen enviada (para llevar los clics a ella).
+    nonisolated static func falImageUpload(_ image: CGImage) throws -> (uri: String, width: Int, height: Int) {
         guard let png = MaskFill.encode(image, format: .png)?.data else { throw ImageEncoder.EncodeError.encodeFailed }
         let encoded = try ImageEncoder.encode(data: png)
-        return LayerSeparation.dataURI(base64: encoded.base64, isPNG: encoded.isPNG)
+        return (LayerSeparation.dataURI(base64: encoded.base64, isPNG: encoded.isPNG), encoded.pixelWidth, encoded.pixelHeight)
     }
 
     nonisolated private static func decodeImage(_ data: Data) -> CGImage? {
@@ -1648,7 +1774,7 @@ extension CollageModel {
     }
 
     /// Una máscara de SAM 3 como objeto elegible, llevada al tamaño de la base.
-    nonisolated static func candidate(fromMaskData data: Data, width: Int, height: Int, label: String) -> SplitCandidate? {
+    nonisolated static func candidate(fromMaskData data: Data, width: Int, height: Int, label: String?) -> SplitCandidate? {
         guard let image = decodeImage(data),
               let gray = GrayMask.fromModelOutput(image, width: width, height: height),
               let mask = gray.cgImage(),

@@ -23,6 +23,33 @@ final class LayerSeparationTests: XCTestCase {
         XCTAssertEqual(body.count, 8)
     }
 
+    func testSam3PointRequestSendsClicksInPixelsOfTheSentImage() throws {
+        let points = [PickPoint(u: 0.5, v: 0.25), PickPoint(u: 1, v: -0.2, positive: false)]
+        let body = try json(Sam3PointRequest(imageURL: "u", points: points, width: 2560, height: 1440))
+        XCTAssertEqual(body["image_url"] as? String, "u")
+        XCTAssertEqual(body["prompt"] as? String, "", "sin texto: segmenta lo señalado")
+        XCTAssertEqual(body["apply_mask"] as? Bool, false)
+        XCTAssertEqual(body["return_multiple_masks"] as? Bool, false)
+        XCTAssertEqual(body["max_masks"] as? Int, 1)
+        XCTAssertEqual(body["output_format"] as? String, "png")
+        let sent = try XCTUnwrap(body["point_prompts"] as? [[String: Any]])
+        XCTAssertEqual(sent.count, 2)
+        XCTAssertEqual(sent[0]["x"] as? Int, 1280)
+        XCTAssertEqual(sent[0]["y"] as? Int, 360)
+        XCTAssertEqual(sent[0]["label"] as? Int, 1)
+        XCTAssertEqual(sent[0]["object_id"] as? Int, 1)
+        // Fuera de la imagen se lleva al borde; ⌥-clic = punto negativo.
+        XCTAssertEqual(sent[1]["x"] as? Int, 2559)
+        XCTAssertEqual(sent[1]["y"] as? Int, 0)
+        XCTAssertEqual(sent[1]["label"] as? Int, 0)
+    }
+
+    func testPickPointPixelHandlesDegenerateSizes() {
+        XCTAssertEqual(PickPoint(u: 0.5, v: 0.5).pixel(width: 0, height: 0).x, 0)
+        XCTAssertEqual(PickPoint(u: .nan, v: 0.999).pixel(width: 100, height: 100).x, 0)
+        XCTAssertEqual(PickPoint(u: .nan, v: 0.999).pixel(width: 100, height: 100).y, 99)
+    }
+
     func testLayerizeRequestPerEngine() throws {
         let pro = try json(LayerizeRequest(imageURL: "u", prompt: "la mesa y la lámpara", engine: .seedreamPro))
         XCTAssertEqual(pro["image_url"] as? String, "u")
