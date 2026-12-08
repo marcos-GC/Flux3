@@ -69,14 +69,9 @@ struct SettingsView: View {
 
                 card {
                     SectionLabel("Modelo de imagen")
-                    Picker("Modelo", selection: $settings.imageModel) {
-                        ForEach(ImageModel.allCases) { Text($0.displayName).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    // Ancho suficiente para los cuatro nombres sin cortarlos.
-                    .frame(maxWidth: 600, alignment: .leading)
-                    Text(settings.imageModel.detail + " El motor (FLUX o Nano Banana) se elige arriba en la barra lateral, y el modelo concreto de FLUX, con el chip del modelo en la barra de Generar, Editar o Collage. Al cambiarlo se ajustan solas las opciones de cada herramienta, el botón «Mejorar» y el «Asistente».")
+                    // Solo informa: el modelo se elige en un único sitio, junto al prompt.
+                    Text("Ahora: \(settings.imageModel.displayName)").font(.ui(size: 13))
+                    Text(settings.imageModel.detail + " Se cambia junto al prompt: el motor (FLUX o Nano Banana), arriba en la barra lateral, y el modelo concreto de FLUX, con el primer chip de la barra de Generar, Editar o Collage. Al cambiarlo se ajustan solas las opciones de cada herramienta, el botón «Mejorar» y el «Asistente».")
                         .font(.ui(size: 11))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)

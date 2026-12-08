@@ -98,6 +98,7 @@ struct AssistantPanel: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .help("Conversaciones guardadas y notas propias para la guía")
+            .accessibilityLabel("Conversaciones guardadas")
             ToolIconButton(icon: "xmark", help: "Cerrar el asistente (⌘L)", tipEdge: .bottom) { store.isOpen = false }
         }
         .foregroundStyle(Theme.textPrimary)

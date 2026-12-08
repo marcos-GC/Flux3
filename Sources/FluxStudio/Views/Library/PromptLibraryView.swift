@@ -272,6 +272,7 @@ struct PromptLibraryMenu: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Prompts guardados: guardar el que has escrito o usar uno guardado")
+        .accessibilityLabel("Prompts guardados")
         .onAppear { library.reloadIfNeeded() }
     }
 }

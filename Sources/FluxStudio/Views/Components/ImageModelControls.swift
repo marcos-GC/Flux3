@@ -15,6 +15,7 @@ struct ImageModelChip: View {
             options: settings.provider.models,
             selection: $settings.imageModel,
             label: { $0.displayName },
+            chipLabel: { $0.shortName },
             detail: { $0.detail },
             showsChevron: true
         )

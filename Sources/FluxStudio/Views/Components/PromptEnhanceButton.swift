@@ -45,6 +45,7 @@ struct PromptEnhanceButton: View {
             .disabled(isWorking || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .keyboardShortcut(usesShortcut ? KeyboardShortcut("e", modifiers: .command) : nil)
             .help("Mejorar el texto con Claude Haiku siguiendo las guías de \(state.imageModel.shortName)" + (usesShortcut ? " (⌘E)" : ""))
+            .accessibilityLabel(isWorking ? "Mejorando el prompt" : "Mejorar el prompt")
             .popover(isPresented: $showNotes, arrowEdge: .top) {
                 VStack(alignment: .leading, spacing: 8) {
                     SectionLabel("Qué ha cambiado Claude")
