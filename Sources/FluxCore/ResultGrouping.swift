@@ -1,7 +1,7 @@
 import Foundation
 
 /// Varias versiones de lo mismo, apiladas en el Historial: las ediciones de una misma imagen de
-/// origen, o lo generado con el mismo prompt y la misma herramienta.
+/// origen, o lo generado con el mismo prompt (aunque sea con otro modelo).
 public struct ResultStack: Identifiable, Equatable, Sendable {
     /// De la más reciente a la más antigua; nunca vacía.
     public var items: [StoredResult]
@@ -32,9 +32,10 @@ public enum ResultGrouping {
         return stacks
     }
 
-    /// Lo que comparten las variantes: la imagen de origen si la hay; si no, herramienta y prompt.
+    /// Lo que comparten las variantes: la imagen de origen si la hay; si no, el prompt. El modelo no
+    /// cuenta: probar el mismo prompt con FLUX 3, 3.1 y Nano Banana da variantes de lo mismo.
     static func key(_ record: GenerationRecord) -> String {
         if let source = record.sourceFile, !source.isEmpty { return "origen\u{1F}" + source }
-        return "prompt\u{1F}" + record.model + "\u{1F}" + record.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        return "prompt\u{1F}" + record.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

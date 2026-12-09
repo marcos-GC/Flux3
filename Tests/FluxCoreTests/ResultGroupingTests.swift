@@ -13,12 +13,12 @@ final class ResultGroupingTests: XCTestCase {
                             metadataURL: URL(fileURLWithPath: "/tmp/\(name).json"))
     }
 
-    func testSamePromptAndToolStackTogether() {
+    func testSamePromptStacksTogetherWhateverTheModel() {
         let stacks = ResultGrouping.stacks([
             item("a", prompt: "salón"), item("b", prompt: "cocina"), item("c", prompt: " salón "),
-            item("d", model: "Collage", prompt: "salón"),
+            item("d", model: "Nano Banana 3", prompt: "salón"),
         ])
-        XCTAssertEqual(stacks.map { $0.items.map(\.record.taskID) }, [["a", "c"], ["b"], ["d"]])
+        XCTAssertEqual(stacks.map { $0.items.map(\.record.taskID) }, [["a", "c", "d"], ["b"]])
         XCTAssertEqual(stacks[0].top.record.taskID, "a")
         XCTAssertEqual(stacks[0].id, "/tmp/a.json")
     }
@@ -29,8 +29,9 @@ final class ResultGroupingTests: XCTestCase {
             item("b", model: "Editar", prompt: "Edición", source: "/fotos/dos.jpg"),
             item("c", model: "Borrar", prompt: "Borrar zona pintada", source: "/fotos/uno.jpg"),
             item("d", model: "Editar", prompt: "Edición"),
+            item("e", prompt: "/fotos/uno.jpg"),
         ])
-        XCTAssertEqual(stacks.map { $0.items.map(\.record.taskID) }, [["a", "c"], ["b"], ["d"]])
+        XCTAssertEqual(stacks.map { $0.items.map(\.record.taskID) }, [["a", "c"], ["b"], ["d"], ["e"]])
     }
 
     func testEmptyListGivesNoStacks() {
