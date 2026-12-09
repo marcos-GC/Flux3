@@ -2,7 +2,7 @@ import AppKit
 import FluxCore
 import SwiftUI
 
-/// Historial: grid de todo lo guardado, con búsqueda y filtro por modo.
+/// Historial: todo lo guardado, por días y con las variantes apiladas, con búsqueda y filtro por modo.
 struct HistoryView: View {
     @EnvironmentObject private var history: HistoryStore
     @EnvironmentObject private var settings: SettingsStore
@@ -11,6 +11,8 @@ struct HistoryView: View {
     @State private var model = HistoryView.allModels
     @State private var selected: StoredResult?
     @State private var onlyFavorites = false
+    /// Pilas desplegadas (por el id de la pila).
+    @State private var expanded: Set<String> = []
 
     static let allModels = "Todos los modos"
 
@@ -25,6 +27,52 @@ struct HistoryView: View {
         }
     }
 
+    /// Una celda de la rejilla: la imagen y, si encabeza una pila, cuántas versiones tiene.
+    private struct Entry: Identifiable {
+        let item: StoredResult
+        /// Pila que encabeza (nil si no es la primera de una pila de varias).
+        var stack: ResultStack?
+        var isOpen = false
+        var id: String { item.id }
+    }
+
+    private struct Day: Identifiable {
+        let day: Date
+        let count: Int
+        let entries: [Entry]
+        var id: Date { day }
+    }
+
+    /// Lo filtrado, por días; dentro de cada día, las variantes de lo mismo van apiladas.
+    private var days: [Day] {
+        HistoryStore.groupByDay(filtered).map { group in
+            let entries = ResultGrouping.stacks(group.items).flatMap { stack -> [Entry] in
+                guard stack.items.count > 1 else { return [Entry(item: stack.top)] }
+                guard expanded.contains(stack.id) else { return [Entry(item: stack.top, stack: stack)] }
+                return stack.items.enumerated().map { index, item in
+                    Entry(item: item, stack: index == 0 ? stack : nil, isOpen: true)
+                }
+            }
+            return Day(day: group.day, count: group.items.count, entries: entries)
+        }
+    }
+
+    private func toggle(_ stack: ResultStack) {
+        if expanded.contains(stack.id) { expanded.remove(stack.id) } else { expanded.insert(stack.id) }
+    }
+
+    static func dayTitle(_ day: Date, now: Date = Date()) -> String {
+        let calendar = Calendar.current
+        if calendar.isDate(day, inSameDayAs: now) { return "Hoy" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(day, inSameDayAs: yesterday) {
+            return "Ayer"
+        }
+        let sameYear = calendar.component(.year, from: day) == calendar.component(.year, from: now)
+        let style = Date.FormatStyle(locale: Locale(identifier: "es_ES")).weekday(.wide).day().month(.wide)
+        let text = day.formatted(sameYear ? style : style.year())
+        return text.prefix(1).uppercased() + text.dropFirst()
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             // Por encima de la rejilla, para que el menú del filtro no quede tapado.
@@ -36,19 +84,26 @@ struct HistoryView: View {
                 empty(icon: "magnifyingglass", title: "Sin resultados", detail: "Prueba con otra búsqueda o filtro.")
             } else {
                 ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 190, maximum: 280), spacing: 16)], spacing: 18) {
-                        ForEach(filtered) { item in
-                            HistoryCell(item: item)
-                                // Doble clic: abrir en el Estudio. Un clic: ficha con los detalles.
-                                .onTapGesture(count: 2) { state.focus(item.fileURL) }
-                                .onTapGesture { selected = item }
-                                .help("Clic: ver detalles · Doble clic: abrir en el Estudio")
-                                // VoiceOver, Control por Voz y teclado: mismas dos acciones.
+                    LazyVStack(alignment: .leading, spacing: 26) {
+                        ForEach(days) { day in
+                            VStack(alignment: .leading, spacing: 12) {
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text(Self.dayTitle(day.day))
+                                        .font(.ui(size: 15, weight: .semibold))
+                                        .foregroundStyle(Theme.textPrimary)
+                                    Text("\(day.count)")
+                                        .font(.ui(size: 12))
+                                        .foregroundStyle(Theme.textSecondary)
+                                }
                                 .accessibilityElement(children: .combine)
-                                .accessibilityLabel("\(ToolNames.display(item.record.model)): \(item.record.prompt)")
-                                .accessibilityAddTraits(.isButton)
-                                .accessibilityAction { selected = item }
-                                .accessibilityAction(named: "Abrir en el Estudio") { state.focus(item.fileURL) }
+                                .accessibilityAddTraits(.isHeader)
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 190, maximum: 280), spacing: 16)],
+                                          alignment: .leading, spacing: 18) {
+                                    ForEach(day.entries) { entry in
+                                        cell(entry)
+                                    }
+                                }
+                            }
                         }
                     }
                     .padding(.horizontal, 32)
@@ -61,6 +116,28 @@ struct HistoryView: View {
             HistoryDetailView(item: item) { selected = nil }
                 .environmentObject(state)
                 .environmentObject(history)
+        }
+    }
+
+    private func cell(_ entry: Entry) -> some View {
+        let item = entry.item
+        let versions = entry.stack?.items.count
+        return HistoryCell(item: item, versions: versions, isOpen: entry.isOpen) {
+            if let stack = entry.stack { toggle(stack) }
+        }
+        // Doble clic: abrir en el Estudio. Un clic: ficha con los detalles.
+        .onTapGesture(count: 2) { state.focus(item.fileURL) }
+        .onTapGesture { selected = item }
+        .help("Clic: ver detalles · Doble clic: abrir en el Estudio")
+        // VoiceOver, Control por Voz y teclado: mismas acciones.
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(ToolNames.display(item.record.model)): \(item.record.prompt)")
+        .accessibilityValue(versions.map { entry.isOpen ? "\($0) versiones, desplegadas" : "\($0) versiones apiladas" } ?? "")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { selected = item }
+        .accessibilityAction(named: "Abrir en el Estudio") { state.focus(item.fileURL) }
+        .accessibilityAction(named: entry.isOpen ? "Plegar las versiones" : "Mostrar todas las versiones") {
+            if let stack = entry.stack { toggle(stack) }
         }
     }
 
@@ -132,6 +209,10 @@ struct HistoryView: View {
 
 private struct HistoryCell: View {
     let item: StoredResult
+    /// Cuántas versiones tiene la pila que encabeza (nil = no encabeza ninguna).
+    var versions: Int?
+    var isOpen = false
+    var toggleStack: () -> Void = {}
     @State private var thumbnail: NSImage?
     @State private var hovering = false
 
@@ -164,13 +245,34 @@ private struct HistoryCell: View {
                     FavoriteButton(fileURL: item.fileURL, visibleWhenOff: hovering, size: 13)
                         .padding(8)
                 }
+                .overlay(alignment: .bottomTrailing) {
+                    if let versions {
+                        Button(action: toggleStack) {
+                            HStack(spacing: 4) {
+                                Icon(isOpen ? "chevron.up" : "square.stack", size: 10, weight: .medium)
+                                Text(isOpen ? "Plegar" : "\(versions)")
+                                    .font(.ui(size: 11, weight: .medium))
+                                    .monospacedDigit()
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 8)
+                            .frame(height: 24)
+                            .background(Capsule().fill(Color.black.opacity(0.62)))
+                        }
+                        .buttonStyle(.plain)
+                        .padding(8)
+                        .help(isOpen ? "Volver a apilar las \(versions) versiones" : "\(versions) versiones de lo mismo: pulsa para verlas todas")
+                    }
+                }
                 .onDrag { fileDragProvider(item.fileURL) }
 
             Text(item.record.prompt)
                 .font(.ui(size: 12))
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(2)
-            Text("\(ToolNames.display(item.record.model)) · \(item.record.createdAt.formatted(date: .abbreviated, time: .shortened))")
+            // El día ya está en el encabezado: aquí basta la hora.
+            Text("\(ToolNames.display(item.record.model)) · \(item.record.createdAt.formatted(date: .omitted, time: .shortened))"
+                 + (versions.map { isOpen ? "" : " · \($0) versiones" } ?? ""))
                 .font(.ui(size: 10))
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)

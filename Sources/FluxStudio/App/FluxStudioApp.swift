@@ -24,7 +24,10 @@ struct FluxStudioApp: App {
                 .environmentObject(state)
                 .environmentObject(state.history)
                 .environmentObject(state.preciseEdit)
-                .onAppear { NSApplication.shared.activate(ignoringOtherApps: true) }
+                .onAppear {
+                    NSApplication.shared.activate(ignoringOtherApps: true)
+                    state.updates.checkAtLaunchIfNeeded()
+                }
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 820)

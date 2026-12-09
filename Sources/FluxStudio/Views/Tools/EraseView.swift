@@ -35,7 +35,8 @@ struct EraseBar: View {
                 }
                 Spacer()
                 ToolSettingsChip(model: model)
-                ToolGenerateControls(runner: runner, enabled: !model.maskIsEmpty, costTool: "Borrar") { model.generate(state: state) }
+                ToolGenerateControls(runner: runner, enabled: !model.maskIsEmpty, costTool: "Borrar",
+                                     blocker: "Pinta lo que quieres borrar") { model.generate(state: state) }
             }
         }
     }
