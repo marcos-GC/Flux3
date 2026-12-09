@@ -1252,7 +1252,9 @@ private struct CollageBar: View {
 
                 Spacer(minLength: 8)
 
-                if !runner.isRunning {
+                if let blocker = model.sendBlocker {
+                    SendBlocker(reason: blocker)
+                } else if !runner.isRunning {
                     CostHint(tool: "Collage", count: model.count,
                              known: model.model.knownPrice(resolution: model.resolution).map { $0 * 100 },
                              usesImageModel: true)
@@ -1281,9 +1283,8 @@ private struct CollageBar: View {
                 .buttonStyle(.plain)
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(!model.canGenerate)
-                .help(model.layers.isEmpty
-                      ? "Añade al menos un objeto encima de la base"
-                      : "Junta el collage y \(model.model.displayName) lo convierte en una foto realista (⌘↩)")
+                .help(model.sendBlocker
+                      ?? "Junta el collage y \(model.model.displayName) lo convierte en una foto realista (⌘↩)")
             }
         }
     }
@@ -1657,7 +1658,7 @@ private struct CollageSplitBar: View {
                 .lineLimit(1)
                 .help("\(model.splitEngine.displayName) cobra por cada capa que genera y no se sabe de antemano cuántas saldrán: el intervalo va de la base con una capa al máximo de 16 capas. No hace falta Borrar: la base limpia la devuelve el modelo.")
         } else if session.mode == .text, let fal {
-            Text("Buscar: \(fal.text) (fal.ai) · Limpiar: ≈ 3 créditos")
+            Text("Buscar: \(fal.text) (fal.ai) · Limpiar: ≈ 0,03 $")
                 .font(.ui(size: 11))
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
@@ -1665,13 +1666,13 @@ private struct CollageSplitBar: View {
                       ? "Qwen Image Layered cuesta unos 0,05 $ por imagen devuelta (\(model.qwenLayers), el fondo incluido). Al separar, rellenar el hueco de la base usa «Borrar» de BFL: una sola petición, unos 0,03 $."
                       : "SAM 3 cuesta unos 0,005 $ por objeto escrito (una petición cada uno). Al separar, rellenar el hueco de la base usa «Borrar» de BFL: una sola petición, unos 0,03 $.")
         } else if session.mode == .pick, settings.hasFalKey {
-            Text("Clic con SAM 3: \(LayerSeparation.estimatedCost(engine: .sam3, objectCount: 1, basePixels: 0).text) (fal.ai) · Limpiar: ≈ 3 créditos")
+            Text("Clic con SAM 3: \(LayerSeparation.estimatedCost(engine: .sam3, objectCount: 1, basePixels: 0).text) (fal.ai) · Limpiar: ≈ 0,03 $")
                 .font(.ui(size: 11))
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
                 .help("Elegir un objeto ya resaltado es gratis. Un clic fuera de ellos (o con ⇧/⌥ para afinar) es una petición a SAM 3 de fal.ai, unos 0,005 $. Al separar, rellenar el hueco de la base usa «Borrar» de BFL: una sola petición, unos 0,03 $.")
         } else {
-            Text("Limpiar la base: ≈ 3 créditos")
+            Text("Limpiar la base: ≈ 0,03 $")
                 .font(.ui(size: 11))
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
@@ -1865,8 +1866,12 @@ private struct CollageInpaintBar: View {
 
                 Spacer(minLength: 8)
 
-                CostHint(tool: "Inpaint", known: model.model.knownPrice(resolution: "1k").map { $0 * 100 },
-                         usesImageModel: true)
+                if let blocker = model.inpaintBlocker {
+                    SendBlocker(reason: blocker)
+                } else {
+                    CostHint(tool: "Inpaint", known: model.model.knownPrice(resolution: "1k").map { $0 * 100 },
+                             usesImageModel: true)
+                }
 
                 Button("Cancelar") { model.cancelInpaint() }
                     .buttonStyle(.plain)
@@ -1887,9 +1892,8 @@ private struct CollageInpaintBar: View {
                 .buttonStyle(.plain)
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(!model.canRunInpaint)
-                .help(model.canRunInpaint
-                      ? "\(model.model.displayName) rellena la zona pintada (⌘↩). El resultado entra como capa nueva «Inpaint – \(name)» y «\(name)» queda oculta; ⌘Z lo deshace."
-                      : "Pinta la zona que debe cambiar y escribe qué quieres en ella")
+                .help(model.inpaintBlocker
+                      ?? "\(model.model.displayName) rellena la zona pintada (⌘↩). El resultado entra como capa nueva «Inpaint – \(name)» y «\(name)» queda oculta; ⌘Z lo deshace.")
             }
         }
     }
@@ -2032,11 +2036,11 @@ private struct CollageExpandBar: View {
                 .disabled(plan == nil)
 
                 if let plan {
-                    Text("Lienzo nuevo: \(plan.canvasWidth) × \(plan.canvasHeight) px · ≈ \(Int((plan.cost * 100).rounded())) créditos (\(Self.money(plan.cost)) $)")
+                    Text("Lienzo nuevo: \(plan.canvasWidth) × \(plan.canvasHeight) px · ≈ \(Self.money(plan.cost)) $")
                         .font(.ui(size: 11))
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)
-                        .help("Ampliar de BFL cuesta unos 10 créditos (0,10 $) por megapíxel del lienzo pedido, con un mínimo de 20 créditos por petición. El lienzo no puede pasar de 4 MP: si el nuevo es mayor, se pide más pequeño y se lleva a su tamaño. El fondo actual se conserva píxel a píxel a su resolución.")
+                        .help("Ampliar de BFL cuesta unos 0,10 $ por megapíxel del lienzo pedido, con un mínimo de 0,20 $ por petición. El lienzo no puede pasar de 4 MP: si el nuevo es mayor, se pide más pequeño y se lleva a su tamaño. El fondo actual se conserva píxel a píxel a su resolución.")
                 } else {
                     Text("Tamaño actual: \(Int(model.canvasSize.width)) × \(Int(model.canvasSize.height)) px")
                         .font(.ui(size: 11))

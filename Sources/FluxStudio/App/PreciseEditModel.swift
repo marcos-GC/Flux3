@@ -741,6 +741,19 @@ final class PreciseEditModel: ObservableObject {
         return hasText || specs.contains { $0.isUsable && $0.kind != .anchor }
     }
 
+    /// Qué falta para poder enviar la edición (nil = se puede).
+    var sendBlocker: String? {
+        if referencesBusy { return "Espera a que terminen de prepararse las referencias" }
+        guard !hasSomethingToDo else { return nil }
+        let hasText = manualPrompt.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
+            || !globalInstruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if isPainting {
+            if maskIsEmpty { return hasText ? "Pinta la zona que quieres cambiar" : "Pinta una zona y escribe qué quieres en ella" }
+            return "Escribe qué quieres en la zona pintada"
+        }
+        return "Escribe un cambio o añade una región"
+    }
+
     var referencesBusy: Bool {
         regions.contains { $0.reference?.isProcessing ?? false } || extraReferences.contains(where: \.isProcessing)
     }

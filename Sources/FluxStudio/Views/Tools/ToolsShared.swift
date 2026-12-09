@@ -34,8 +34,9 @@ struct CostHint: View {
         let last = known == nil
             ? state.history.lastCost(model: name, endpoint: usesImageModel ? state.imageModel.endpoint.path : nil)
             : nil
-        if let each = known ?? last, state.imageModel.isGoogle, tool == nil || usesImageModel {
-            // Nano Banana 3 se paga a Google en dólares, no con créditos de BFL.
+        if let each = known ?? last {
+            // Siempre en dólares, sea cual sea el proveedor (1 crédito de BFL = 0,01 $).
+            let google = state.imageModel.isGoogle && (tool == nil || usesImageModel)
             let dollars = each * Double(max(1, count)) / 100
             Text("≈ \(formatDollars(dollars))")
                 .font(.mono(size: 11))
@@ -43,23 +44,37 @@ struct CostHint: View {
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
                 .fixedSize()
-                .help(known != nil
-                      ? "Coste aproximado de esta petición en tu cuenta de Google: la imagen de salida. Las imágenes de entrada y el razonamiento añaden unos céntimos; el importe exacto se ve al terminar."
-                      : "Lo que costó la última vez con Nano Banana 3, en tu cuenta de Google.")
+                .help(help(known: known != nil, google: google, name: name, dollars: dollars))
                 .accessibilityLabel("Coste aproximado: \(formatDollars(dollars))")
-        } else if let each = known ?? last {
-            let total = each * Double(max(1, count))
-            Text("≈ \(formatCredits(total)) créditos")
-                .font(.mono(size: 11))
-                .monospacedDigit()
-                .foregroundStyle(Theme.textSecondary)
-                .lineLimit(1)
-                .fixedSize()
-                .help(known != nil
-                      ? "Coste aproximado de esta petición (1 crédito = 0,01 $). El importe exacto lo fija BFL al enviarla."
-                      : "Lo que costó la última vez «\(ToolNames.display(name))» (1 crédito = 0,01 $). Puede variar con el tamaño de la imagen; el importe exacto lo fija BFL al enviarla.")
-                .accessibilityLabel("Coste aproximado: \(formatCredits(total)) créditos")
         }
+    }
+
+    private func help(known: Bool, google: Bool, name: String, dollars: Double) -> String {
+        if google {
+            return known
+                ? "Coste aproximado de esta petición en tu cuenta de Google: la imagen de salida. Las imágenes de entrada y el razonamiento añaden unos céntimos; el importe exacto se ve al terminar."
+                : "Lo que costó la última vez con Nano Banana 3, en tu cuenta de Google."
+        }
+        let credits = "\(formatCredits(dollars * 100)) créditos de BFL"
+        return known
+            ? "Coste aproximado de esta petición (\(credits)). El importe exacto lo fija BFL al enviarla."
+            : "Lo que costó la última vez «\(ToolNames.display(name))» (\(credits)). Puede variar con el tamaño de la imagen; el importe exacto lo fija BFL al enviarla."
+    }
+}
+
+/// Qué falta para poder enviar, a la vista junto al botón apagado (en vez de dejarlo sin explicación).
+struct SendBlocker: View {
+    let reason: String
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Icon("info.circle", size: 11)
+            Text(reason).font(.ui(size: 11)).lineLimit(1)
+        }
+        .foregroundStyle(Theme.textSecondary)
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("No se puede enviar todavía: \(reason)")
     }
 }
 
@@ -70,11 +85,15 @@ struct ToolGenerateControls: View {
     /// Herramienta (nombre del Historial) para mostrar el coste aproximado; nil = no se muestra.
     var costTool: String?
     var knownCost: Double?
+    /// Qué falta para poder enviar; se enseña junto al botón mientras está apagado.
+    var blocker: String?
     let action: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
-            if let costTool, !runner.isRunning {
+            if !enabled, let blocker {
+                SendBlocker(reason: blocker)
+            } else if let costTool, !runner.isRunning {
                 CostHint(tool: costTool, known: knownCost)
             }
             if runner.isRunning {
@@ -96,7 +115,7 @@ struct ToolGenerateControls: View {
             .buttonStyle(.plain)
             .keyboardShortcut(.return, modifiers: .command)
             .disabled(!enabled) // se puede lanzar otra aunque haya alguna en marcha
-            .help("Generar (⌘↩)")
+            .help(!enabled ? blocker ?? "Generar (⌘↩)" : "Generar (⌘↩)")
             .accessibilityLabel("Generar")
         }
     }

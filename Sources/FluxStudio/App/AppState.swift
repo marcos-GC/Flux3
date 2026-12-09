@@ -141,6 +141,8 @@ final class AppState: ObservableObject {
     @Published var imageParams = ImageParams()
     @Published var references: [ReferenceImage] = []
     @Published var sessionCredits: Double = 0
+    /// Buscar e instalar versiones nuevas de la app.
+    let updates = UpdateModel()
     /// Gasto aproximado en fal.ai en esta sesión, en dólares (fal no devuelve el coste real).
     @Published private(set) var sessionFalDollars: Double = 0
     /// Gasto en Google (Nano Banana 3) en esta sesión, en dólares, calculado con el consumo que devuelve la API.
@@ -486,7 +488,7 @@ final class AppState: ObservableObject {
                 if endpoint.isGoogle {
                     notice = "\(ToolNames.display(modelName)) cancelado. Si Google ya había empezado a generar, puede cobrarlo."
                 } else if let cost = chargedJobs[jobID], cost > 0 {
-                    notice = "\(ToolNames.display(modelName)) cancelado. BFL ya había aceptado la petición: se han cobrado \(formatCredits(cost)) créditos."
+                    notice = "\(ToolNames.display(modelName)) cancelado. BFL ya había aceptado la petición: se han cobrado \(formatDollars(cost / 100))."
                 } else {
                     notice = "\(ToolNames.display(modelName)) cancelado antes de enviarse: no se ha cobrado."
                 }
@@ -733,6 +735,26 @@ final class AppState: ObservableObject {
     /// Suma al gasto de la sesión una petición a Google (importe en dólares, según el consumo devuelto).
     func addGoogleSpend(_ dollars: Double) {
         sessionGoogleDollars += max(0, dollars)
+    }
+
+    /// Todo lo gastado en la sesión, en dólares: BFL (1 crédito = 0,01 $), Google y fal.ai.
+    var sessionSpentDollars: Double { sessionCredits / 100 + sessionGoogleDollars + sessionFalDollars }
+
+    /// «0,42 $», o «≈ 0,42 $» si incluye lo de fal.ai, que es estimado.
+    var sessionSpentText: String {
+        (sessionFalDollars > 0 ? "≈ " : "") + formatDollars(sessionSpentDollars)
+    }
+
+    /// Desglose por proveedor del gasto de la sesión, para la ayuda y Ajustes.
+    var sessionSpentBreakdown: String {
+        var parts: [String] = []
+        if sessionCredits > 0 {
+            parts.append("BFL: \(formatDollars(sessionCredits / 100)) (\(formatCredits(sessionCredits)) créditos)")
+        }
+        if sessionGoogleDollars > 0 { parts.append("Google: \(formatDollars(sessionGoogleDollars))") }
+        if sessionFalDollars > 0 { parts.append("fal.ai: ≈ \(formatDollars(sessionFalDollars))") }
+        guard !parts.isEmpty else { return "Todavía no se ha gastado nada en esta sesión." }
+        return "Gastado en esta sesión. " + parts.joined(separator: " · ") + "."
     }
 
     /// Suma al gasto de la sesión una petición a fal.ai (importe aproximado, en dólares).
