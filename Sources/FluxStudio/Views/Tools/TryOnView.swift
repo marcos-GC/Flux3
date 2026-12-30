@@ -52,7 +52,8 @@ struct TryOnBar: View {
                     .foregroundStyle(Theme.textSecondary)
                 Spacer()
                 ToolSettingsChip(model: model)
-                ToolGenerateControls(runner: runner, enabled: model.input != nil && model.garment != nil, costTool: "Probador") {
+                ToolGenerateControls(runner: runner, enabled: model.input != nil && model.garment != nil, costTool: "Probador",
+                                     blocker: model.garment == nil ? "Añade la prenda que quieres probar" : "Selecciona una foto de la persona") {
                     model.generate(state: state)
                 }
             }

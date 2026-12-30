@@ -152,7 +152,9 @@ struct PreciseEditBar: View {
 
                 Spacer(minLength: 8)
 
-                if !model.isGenerating {
+                if let blocker = model.sendBlocker {
+                    SendBlocker(reason: blocker)
+                } else if !model.isGenerating {
                     CostHint(tool: "Editar", count: model.count,
                              known: state.imageModel.knownPrice(resolution: model.resolution).map { $0 * 100 },
                              usesImageModel: true)
@@ -178,7 +180,7 @@ struct PreciseEditBar: View {
                 .buttonStyle(.plain)
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(!canGenerate)
-                .help("Generar (⌘↩)")
+                .help(model.sendBlocker ?? "Generar (⌘↩)")
                 .accessibilityLabel("Generar")
             }
         }
@@ -193,7 +195,7 @@ struct PreciseEditBar: View {
 
     private var canGenerate: Bool {
         // Se puede lanzar otra edición aunque haya alguna en marcha.
-        model.hasSomethingToDo && !model.referencesBusy
+        model.sendBlocker == nil
     }
 
     // MARK: Zona pintada

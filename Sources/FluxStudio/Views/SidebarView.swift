@@ -44,26 +44,16 @@ struct SidebarView: View {
                         isSelected: state.mode == .history, help: "Historial: todo lo generado (⌘Y)") { state.mode = .history }
             SidebarItem(icon: AppMode.library.icon, title: AppMode.library.title,
                         isSelected: state.mode == .library, help: "Prompts guardados con su título y explicación (⇧⌘P)") { state.mode = .library }
-            SidebarItem(icon: AppMode.settings.icon, title: AppMode.settings.title,
-                        isSelected: state.mode == .settings, help: "Ajustes: API key, región, carpeta y apariencia (⌘,)") { state.mode = .settings }
+            SettingsSidebarItem(updates: state.updates)
 
             if state.sessionCredits > 0 || state.sessionFalDollars > 0 || state.sessionGoogleDollars > 0 {
                 Divider().padding(.horizontal, 4).padding(.top, 6)
-                VStack(spacing: 3) {
-                    if state.sessionCredits > 0 {
-                        spentRow("Gastado", "\(formatCredits(state.sessionCredits)) créditos")
-                    }
-                    if state.sessionGoogleDollars > 0 {
-                        spentRow("Google", formatDollars(state.sessionGoogleDollars))
-                    }
-                    if state.sessionFalDollars > 0 {
-                        spentRow("fal.ai", "≈ " + formatDollars(state.sessionFalDollars))
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 8)
-                .help("Gastado en esta sesión: créditos de BFL (1 crédito = 0,01 $); aparte, lo de Google por Nano Banana 3 (calculado con el consumo que devuelve su API) y lo estimado en fal.ai (fal no devuelve el importe exacto).")
-                .accessibilityElement(children: .combine)
+                // Una sola cifra y una sola moneda; el desglose por proveedor, al pasar el ratón.
+                spentRow("Gastado", state.sessionSpentText)
+                    .padding(.horizontal, 14)
+                    .padding(.top, 8)
+                    .help(state.sessionSpentBreakdown)
+                    .accessibilityElement(children: .combine)
             }
         }
         .padding(.vertical, 14)
@@ -100,21 +90,35 @@ struct SidebarView: View {
     }
 }
 
-/// «0,15 $» (tres decimales por debajo de diez céntimos).
+/// «0,15 $»; por debajo de diez céntimos, hasta tres decimales («0,03 $», «0,005 $»).
 func formatDollars(_ value: Double) -> String {
-    value.formatted(.number.precision(.fractionLength(value < 0.1 ? 3 : 2)).locale(Locale(identifier: "es_ES"))) + " $"
+    let digits = value < 0.1 ? 2...3 : 2...2
+    return value.formatted(.number.precision(.fractionLength(digits)).locale(Locale(identifier: "es_ES"))) + " $"
 }
 
-/// Coste de un resultado guardado: créditos de BFL o, si se hizo con Nano Banana 3, dólares de Google
-/// (se guarda en créditos equivalentes: 1 crédito = 0,01 $).
+/// Coste de un resultado guardado, siempre en dólares. Se guarda en créditos de BFL o, si se hizo
+/// con otro proveedor, en créditos equivalentes (1 crédito = 0,01 $).
 func formatCost(_ credits: Double, endpoint: String?) -> String {
-    endpoint == BFLEndpoint.nanoBanana3.path
-        ? formatDollars(credits / 100) + " (Google)"
-        : "\(formatCredits(credits)) créditos"
+    formatDollars(credits / 100) + (endpoint == BFLEndpoint.nanoBanana3.path ? " (Google)" : "")
 }
 
 func formatCredits(_ value: Double) -> String {
     value.formatted(.number.precision(.fractionLength(0...2)).locale(Locale(identifier: "es_ES")))
+}
+
+/// Ajustes, con un punto cuando hay una versión nueva de la app esperando.
+private struct SettingsSidebarItem: View {
+    @EnvironmentObject private var state: AppState
+    @ObservedObject var updates: UpdateModel
+
+    var body: some View {
+        SidebarItem(icon: AppMode.settings.icon, title: AppMode.settings.title,
+                    isSelected: state.mode == .settings, indicator: updates.isAvailable,
+                    help: updates.isAvailable
+                        ? "Ajustes (⌘,). Hay una versión nueva de FLUX Studio: se instala desde «Acerca de»."
+                        : "Ajustes: claves, generación, apariencia, archivos y actualizaciones (⌘,)") { state.mode = .settings }
+            .accessibilityValue(updates.isAvailable ? "Hay una actualización" : "")
+    }
 }
 
 /// Abre o cierra el panel del Asistente de prompts.

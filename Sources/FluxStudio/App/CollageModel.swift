@@ -1121,6 +1121,15 @@ final class CollageModel: ObservableObject {
 
     var canGenerate: Bool { base != nil && layers.contains(where: \.isVisible) && cuttingOut.isEmpty }
 
+    /// Qué falta para poder enviar el collage (nil = se puede).
+    var sendBlocker: String? {
+        if base == nil { return "Elige primero una foto de base" }
+        if layers.isEmpty { return "Añade al menos un objeto encima de la base" }
+        if !layers.contains(where: \.isVisible) { return "Todas las capas están ocultas: muestra alguna" }
+        if !cuttingOut.isEmpty { return "Espera a que termine el recorte" }
+        return nil
+    }
+
     func generate(state: AppState) {
         guard canGenerate else { return }
         let collageURL: URL
@@ -2149,6 +2158,16 @@ extension CollageModel {
     }
 
     var hasInpaintMask: Bool { !inpaintMask.maskIsEmpty || inpaintMask.canClosePolygon }
+
+    /// Qué falta para poder rellenar la zona pintada (nil = se puede).
+    var inpaintBlocker: String? {
+        guard let session = inpaint, !canRunInpaint else { return nil }
+        let hasText = !inpaintPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if !hasInpaintMask { return hasText ? "Pinta la zona que debe cambiar" : "Pinta una zona y escribe qué quieres en ella" }
+        if !hasText { return "Escribe qué quieres en la zona pintada" }
+        if session.target == .base, cleaningBase { return "Espera a que termine de limpiarse el fondo" }
+        return nil
+    }
 
     var canRunInpaint: Bool {
         guard let session = inpaint, hasInpaintMask,
